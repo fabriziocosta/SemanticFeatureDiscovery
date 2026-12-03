@@ -186,3 +186,52 @@ def test_supervised_ranking_adds_complementary_question_and_skips_duplicate():
     scores = np.stack([np.full_like(a, .1), a - .1, 1 - a], axis=2)
     ranked = rank_supervised_questions(scores, y, cap=3, min_evidence=.4, redundancy=.15)
     assert {i for i, _ in ranked} in ({0, 2}, {1, 2})
+
+
+def test_explicit_openai_key_reaches_generation_and_scoring_without_logging(monkeypatch, tmp_path):
+    from semantic_feature_discovery import iterative, models
+    from sklearn.pipeline import make_pipeline
+
+    key = "private-mock-key-for-test"
+    opened = []
+
+    class MockClient:
+        def __init__(self, *, api_key, **kwargs):
+            opened.append((api_key, kwargs["timeout"]))
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            self.close()
+
+        def close(self):
+            pass
+
+    monkeypatch.setenv("OPENAI_API_KEY", "different-environment-key")
+    monkeypatch.setattr(iterative, "OpenAI", MockClient)
+    monkeypatch.setattr(models, "OpenAI", MockClient)
+    monkeypatch.setattr(iterative, "generate_questions", lambda *a, **kw: BANK)
+    monkeypatch.setattr(models, "_score_one",
+                        lambda client, text, questions, **kw: FakeDecision().score_document(text, questions))
+    docs = [f"topic{c} message {i}" for c in range(3) for i in range(8)]
+    x = np.repeat(np.eye(3), 8, axis=0)
+    transformer = IterativeSemanticFeatureDiscovery(
+        embedder=IdentityEmbedder(), clusterer=Groups(), n_iter=1, question_cap=2,
+        reference_components=None, within_limit=0, question_cache_dir=tmp_path / "questions",
+        cache_path=tmp_path / "score.sqlite", api_key=key,
+    )
+    t = clone(transformer)
+    assert key not in repr(t)
+    assert key not in repr(t.get_params())
+    assert key not in repr(make_pipeline(t))
+    assert key not in t._repr_html_()
+    assert t.fit_transform(docs, reference_matrix=x).shape == (24, 4)
+    assert {timeout for _, timeout in opened} == {90, 120}
+    assert {value for value, _ in opened} == {key}
+    cache_files = [p for p in tmp_path.rglob("*") if p.is_file()]
+    assert cache_files and all(key.encode() not in p.read_bytes() for p in cache_files)
+    count = len(opened)
+    cached = clone(t).set_params(api_key=None, allow_requests=False)
+    assert cached.fit_transform(docs, reference_matrix=x).shape == (24, 4)
+    assert len(opened) == count

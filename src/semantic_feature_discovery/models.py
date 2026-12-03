@@ -165,8 +165,12 @@ class DecisionBackend(Protocol):
 class OpenAIDecisionsBackend:
     """Default adapter for the OpenAI Decisions endpoint."""
 
-    def __init__(self, client=None, *, base_url="https://api.openai.com/v1", model=DECISION_MODEL):
+    def __init__(self, client=None, *, base_url="https://api.openai.com/v1", model=DECISION_MODEL,
+                 api_key=None):
+        if client is not None and api_key is not None:
+            raise ValueError("Pass either an authenticated client or api_key, not both.")
         self.model = model
+        self._api_key = api_key
         self._owns_client = client is None
         self._client = client
         self._lock = Lock()
@@ -180,7 +184,8 @@ class OpenAIDecisionsBackend:
         # Lazy init means reading cached scores needs no API key.
         with self._lock:
             if self._client is None:
-                self._client = OpenAI(base_url=self.base_url, timeout=90.0, max_retries=2)
+                self._client = OpenAI(api_key=self._api_key, base_url=self.base_url,
+                                      timeout=90.0, max_retries=2)
             client = self._client
         return _score_one(client, text, questions, model=self.model)
 

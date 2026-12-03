@@ -58,10 +58,11 @@ class IterativeSemanticFeatureDiscovery(QuestionFeatureTransformer):
                  question_cache_dir=None, allow_requests=True, workers=6, max_chars=12000,
                  between_limit=5, within_limit=3, within_min_size=20, examples_per_role=2,
                  questions_per_packet=4, screening_per_group=12, min_evidence=0.4,
-                 redundancy=0.15, random_state=42, supervision="unsupervised", cv_folds=5, classifier=None):
+                 redundancy=0.15, random_state=42, supervision="unsupervised", cv_folds=5, classifier=None,
+                 api_key=None):
         super().__init__((), backend_factory=backend_factory, cache_path=cache_path,
                          workers=workers, max_chars=max_chars,
-                         allow_requests=allow_requests, question_cap=question_cap)
+                         allow_requests=allow_requests, question_cap=question_cap, api_key=api_key)
         self.embedder = embedder
         self.clusterer = clusterer
         self.n_iter = n_iter
@@ -89,7 +90,7 @@ class IterativeSemanticFeatureDiscovery(QuestionFeatureTransformer):
         return QuestionFeatureTransformer(
             questions, backend_factory=self.backend_factory, cache_path=self.cache_path,
             workers=self.workers, max_chars=self.max_chars,
-            allow_requests=self.allow_requests, question_cap=400,
+            allow_requests=self.allow_requests, question_cap=400, api_key=self.api_key,
         ).fit(())
 
     @staticmethod
@@ -116,7 +117,8 @@ class IterativeSemanticFeatureDiscovery(QuestionFeatureTransformer):
                                  tuple(q["no_ids"])) for q in json.loads(saved.read_text())]
         if not self.allow_requests:
             raise RuntimeError("Question cache miss; enable requests or supply a question generator.")
-        with OpenAI(base_url="https://api.openai.com/v1", timeout=120, max_retries=1) as client:
+        with OpenAI(api_key=self._api_key_value(), base_url="https://api.openai.com/v1",
+                    timeout=120, max_retries=1) as client:
             questions = generate_questions(client, packet, limit=self.questions_per_packet,
                                            model=self.question_model, mode=mode,
                                            strategy=self.prompt_strategy, allow_empty=True)

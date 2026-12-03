@@ -1,90 +1,78 @@
 # Semantic Feature Discovery
 
-Build interpretable representations of text by giving each feature a question a person can read. A generative model proposes questions. An efficient decision model scores each document, and those scores become coordinates for classification, clustering or exploration.
+Learn document representations whose features you can read. A language model proposes questions that distinguish groups of documents or clarify where a classifier gets confused. A decision model then scores those same questions on each document. The result is a compact feature matrix for classification, clustering and exploration, with a question and an evidence rule behind every pair of columns.
 
-## Research direction
+For example, a question such as **“Does this post describe a hardware compatibility problem?”** might yield applicability **0.90** and product **0.72**. Applicability says how much evidence the post supplies for answering the question; the product says how much support it supplies for **yes**. A post that says nothing about compatibility need not look like a clear **no**.
 
-- **Supervised:** discover questions that distinguish known classes and help explain where predictions fail.
-- **Unsupervised:** use document geometry and iterated minimum spanning trees to choose which clusters to compare and which internal distinctions to explore. Rescore and recluster as the question vocabulary improves.
-- **Feature selection:** rank questions by validated usefulness, reliability and redundancy under a user-set cap (100 by default). Screen candidates on a sample before paying to score the full corpus.
+[Read the research white paper](docs/white-paper.md) for the method, prompt examples, pilot results and proposed experiments.
 
-See the [white paper](docs/white-paper.md) for the full proposal, evaluation design and reusable prompts.
+## How it works
 
-## First experiment: 20 Newsgroups
+1. **Find useful contrasts.** Without labels, embed the reference vectors with iterated minimum spanning tree embedding (IMSTE), cluster them with HDBSCAN, and compare neighbouring clusters and subgroups. With labels, use cross-fitted Random Forest errors to find the class pairs the current features confuse.
+2. **Propose and screen questions.** Show the generator a small packet of typical, difficult and diverse documents. Screen the proposed questions on training documents that did not appear in the prompts. Keep a user-set maximum of 100 questions by default.
+3. **Score, then repeat.** Score selected questions on individual documents. Mix the question features with a lexical reference for the next discovery round. At inference, reuse the frozen question bank; no labels, new questions or clustering are required.
 
-Start in `notebooks/`. Run 00 and 01 first; notebooks 05 and 06 are alternatives to running 02–04 separately:
+Each question contributes **exactly two interleaved columns**: applicability and product. The backend returns yes, no and insufficient-evidence probabilities. Applicability is yes plus no; multiplying applicability by conditional yes gives the yes probability. A refusal remains missing. The cap counts questions, so 100 questions produce at most 200 columns.
 
-| Notebook | Output |
-| --- | --- |
-| [00 · Configuration](notebooks/00_configure_experiment.ipynb) | Write one YAML configuration with an optional maximum class count and a per-class sample cap (100 by default). Set `max_classes` to null for all 20 classes and the per-class cap to null for all posts in the selected classes. |
-| [01 · Prepare](notebooks/01_prepare_news20.ipynb) | Cached text, document IDs, official split labels and sparse TF–IDF vectors. The vectorizer is fitted on training data only. |
-| [02 · Embedding and clustering](notebooks/02_embedding_clustering.ipynb) | HDBSCAN groups in configurable IMSTE coordinates (3D by default), a separate 2D view, and an inlier-only assignment table for discovery. |
-| [03 · Discover questions](notebooks/03_discover_questions.ipynb) | Ranked IMSTE comparisons, sampled document IDs and roles, and, in live mode, separate question banks for between- and within-cluster contrasts. |
-| [04 · Decision features and embedding](notebooks/04_decision_features_embedding.ipynb) | Cached applicability and product features, a cost estimate before scoring, and matched cluster/class plots of one embedding. |
-| [05 · Iterative semantic feature discovery](notebooks/05_iterative_feature_discovery.ipynb) | A TF–IDF baseline plus three discovery and reclustering rounds, with 2D maps and Adjusted Rand Index (ARI) against the true training labels. |
-| [06 · Supervised iterative feature discovery](notebooks/06_supervised_iterative_feature_discovery.ipynb) | Use training-class confusions to discover features, with Random Forests evaluated on the untouched official test split. |
+## Run the News20 experiment
 
-The clustering notebooks share one HDBSCAN configuration. Existing HDBSCAN snapshots still resolve to their cached files.
-
-The notebooks use [20 Newsgroups](https://scikit-learn.org/stable/modules/generated/sklearn.datasets.fetch_20newsgroups.html). The active YAML is `runs/experiment.yaml`; `SFD_CONFIG` can point at a saved snapshot. Each configuration writes its own run directory. Cached documents, vectors, clusters, and model outputs stay local under `data/cache/` and `runs/`. The source data is not redistributed with the project.
-
-Use the same Python 3.10+ environment for installing the project and selecting the notebook kernel:
+From the repository root, install the package and use the same Python environment as your notebook kernel:
 
 ~~~sh
 python -m pip install -e '.[notebooks,test]'
 python -m pytest
 ~~~
 
-## OpenAI generation and scoring
+Start with [00 · Configure](notebooks/00_configure_experiment.ipynb), then [01 · Prepare](notebooks/01_prepare_news20.ipynb). Notebook 00 writes `runs/experiment.yaml`; notebook 01 fetches 20 Newsgroups, fits TF–IDF on training posts only and caches both official splits. For a quick run, try `max_classes = 5` and `num_instances_per_class = 20` in notebook 00. Set either value to `None` to remove that limit. Use `SFD_CONFIG` to select a saved YAML.
 
-[GPT-6.2 Sol](https://developers.openai.com/api/docs/models/gpt-6.2-sol) proposes questions using the Responses API. Notebook 03 loads a domain-general [YAML strategy](prompts/question_discovery.yaml) and sends sampled posts to OpenAI by default. Set `OPENAI_API_KEY` in the environment; set `discovery.run_live: false` in notebook 00 for plan-only mode. Generation is capped by the notebook's pair and question budgets.
+| What you want to do | After 00 and 01 |
+| --- | --- |
+| Inspect one discovery round | [02 · Find clusters](notebooks/02_embedding_clustering.ipynb) → [03 · Generate questions](notebooks/03_discover_questions.ipynb) → [04 · Score and embed](notebooks/04_decision_features_embedding.ipynb). Notebook 04 prints a scoring cost estimate before making decisions. |
+| See how unsupervised geometry changes | [05 · Iterate without labels](notebooks/05_iterative_feature_discovery.ipynb). Maps the TF–IDF baseline and each completed round. Reports training ARI and cluster coverage; the true labels are used only for evaluation and display within this notebook. |
+| Test whether the features help classification | [06 · Iterate with labels](notebooks/06_supervised_iterative_feature_discovery.ipynb). Training classes guide discovery. Once all banks are frozen, the same Random Forest setup compares TF–IDF, questions alone and their combination on the official test split. |
 
-The scorer uses [GPT-6 Luna through the Decisions API](https://developers.openai.com/api/docs/guides/decisions), with several questions per document. It preserves yes, no and insufficient-evidence probabilities as separate entries and caches scores locally. Identical scoring inputs share one request and retain separate output rows. Refusals are missing values. The outputs are model probabilities, not human-calibrated probabilities.
+### Models and API access
 
-The initial supervised command uses disjoint training samples for question generation and ranking. Test documents are not scored unless requested. It prints a request plan by default:
+| Role | Default model | Configure in notebook 00 |
+| --- | --- | --- |
+| Propose questions | `gpt-6.2-sol`, OpenAI Responses API | `discovery.question_model` |
+| Score each question | `gpt-6-luna`, OpenAI Decisions API | `decision.model` and `decision.base_url` |
 
-~~~sh
-python -m experiments.news20
-python -m experiments.news20 --run --candidates 12 --cap 100 --test-per-class 2
-~~~
+The [unsupervised](prompts/question_discovery.yaml) and [supervised](prompts/supervised_question_discovery.yaml) prompt strategies are editable YAML files. Install and run the notebooks from an environment with `OPENAI_API_KEY` set for live requests. The example configuration enables live calls from notebook 03 onward; notebooks 00–02 do not call model APIs. Use `SFD_RUN_OPENAI=0` to prevent model requests: notebook 03 can still plan packets; scoring and iterative notebooks require cache hits. Never put a key in the workspace YAML.
 
-Notebook 03's unsupervised banks are scored by notebook 04. Notebook 00 controls each phase's API opt-in; both live phases are enabled in the example configuration.
+A live run sends sampled prompt text to the generator and uncached scoring inputs to the decision backend. Local caches under `data/cache/` and `runs/` are ignored by Git. Identical scoring inputs share requests without merging document rows. The question cap limits feature width, not total API spend across rounds.
 
-Notebook 04 is a live run by default and scores every retained inlier, reusing cached answers. Set `SFD_RUN_OPENAI=0` for cache-only operation or `SFD_MAX_DOCUMENTS` for a smaller run. Its cost estimate includes a whole-dataset scenario for comparison; it does not submit the test set. Set model and layout options in notebook 00. The offline cost estimate is for the configured dataset; choose the full dataset setting to price that experiment.
+## Use it from Python
 
-## Scikit-learn interface
+~~~python
+from functools import partial
+from getpass import getpass
 
-- `ClusterDiscovery.fit(X)` builds the training reference geometry and clustering. Inspect `embedding_`, `labels_`, and `probabilities_`; there is no implicit prediction rule for new documents.
-- `QuestionFeatureTransformer(questions=bank)` freezes a supplied bank in `fit` and returns a numeric feature matrix from `transform`. Each question yields two columns, applicability and product. `get_feature_names_out()` reports their stable names. Swap the decision backend by supplying a factory.
-- `SemanticFeatureDiscoveryTransformer` runs one discovery round and selects the bank in `fit`. Pass labels for supervised discovery or omit them for HDBSCAN-based discovery. `transform` only scores the fitted bank; it does not recluster or generate questions. Internal screening excludes prompt examples, but is not an external evaluation of the learned geometry.
-
-- `IterativeSemanticFeatureDiscovery` takes configured embedder and clusterer objects. Both are cloned for the lexical baseline and every update. Use `history_` for training layouts, labels and question banks; `transform` scores new documents with the final bank only.
-
-```python
 from imste import IteratedMinimumSpanningTreeEmbedder
 from sklearn.cluster import HDBSCAN
+
 from semantic_feature_discovery.iterative import IterativeSemanticFeatureDiscovery
+from semantic_feature_discovery.models import OpenAIDecisionsBackend
 
 estimator = IterativeSemanticFeatureDiscovery(
     embedder=IteratedMinimumSpanningTreeEmbedder(n_components=3, random_state=42),
     clusterer=HDBSCAN(min_cluster_size=12, min_samples=5),
+    supervision="supervised",
     n_iter=3,
+    question_model="gpt-6.2-sol",
+    backend_factory=partial(OpenAIDecisionsBackend, model="gpt-6-luna"),
+    api_key=getpass("OpenAI API key: "),  # Omit to use OPENAI_API_KEY.
 )
-X_train = estimator.fit_transform(train_posts)
-X_test = estimator.transform(test_posts)
-```
 
-Set `supervision="supervised"` on the iterative transformer and call
-`estimator.fit_transform(train_posts, train_labels)` to enable class-guided
-discovery. Out-of-fold Random Forest predictions prioritise confusing class pairs. Discovery
-uses a fixed training screening split not shown in prompts, and ranks questions
-as two-column blocks. By default, the iterative transformer remains
-unsupervised and ignores `y`; `transform` never needs labels in either mode.
+X_train = estimator.fit_transform(train_posts, train_labels)
+X_new = estimator.transform(new_posts)
+feature_names = estimator.get_feature_names_out()
+~~~
 
-Notebook 05 keeps a lexical anchor so points left unassigned by one round can rejoin later. It reuses per-document/question score caches and saves the maps and metrics for every completed round. ARI is reported with noise grouped, on each round's inliers and on the same documents assigned in every round; these are descriptive training metrics, not a held-out test result.
+Set `supervision="unsupervised"` and omit `train_labels` for label-free discovery. Inspect `history_` for the question banks, training maps and cluster labels for every completed round. Use `QuestionFeatureTransformer` if you already have a bank of questions and only want to score documents. If you pass a custom backend factory together with an explicit key, the factory must accept the `api_key` keyword. Prefer environment-based credentials for estimators you plan to serialize; an explicitly supplied key is held in memory and omitted from the displayed estimator, not encrypted.
 
-Notebook 02 uses `ClusterDiscovery`; notebook 04 uses `QuestionFeatureTransformer` to turn saved decision distributions into one two-column-per-question representation.
+## Research status
 
-## Licence
+This is a research prototype. The live 400-post unsupervised pilot aligned best with the newsgroup labels after the first semantic round; later rounds assigned more posts but did not improve that agreement. This is not a held-out result. To test whether iteration itself helps, compare one round with multiple rounds at the same question and API budgets, choose the round count on validation data, and reserve the official test split for final evaluation.
 
-Project code and documentation are available under the [MIT License](LICENSE). This does not change the terms of any external data or dependencies.
+[MIT licence](LICENSE). Dataset and dependency terms are separate.

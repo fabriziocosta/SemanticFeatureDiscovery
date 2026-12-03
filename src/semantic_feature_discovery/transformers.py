@@ -1,5 +1,6 @@
 """Scikit-learn interfaces for fixed and fitted question vocabularies."""
 from contextlib import ExitStack
+from dataclasses import dataclass
 from pathlib import Path
 import re
 
@@ -15,6 +16,15 @@ from .features import FEATURE_CHANNELS, feature_matrix
 from .models import OpenAIDecisionsBackend, QUESTION_MODEL, Question, generate_questions, score_with_backend
 from .ranking import rank_features
 
+
+@dataclass(frozen=True, repr=False)
+class _APIKey:
+    value: str
+
+    def __repr__(self):
+        return "<redacted API key>"
+
+
 def _texts(X):
     if isinstance(X, str):
         raise ValueError("Pass a sequence of documents, not a single string.")
@@ -29,7 +39,7 @@ class QuestionFeatureTransformer(TransformerMixin, BaseEstimator):
 
     def __init__(self, questions, *, backend_factory=OpenAIDecisionsBackend,
                  cache_path="runs/decisions.sqlite",
-                 workers=4, max_chars=12000, allow_requests=True, question_cap=100):
+                 workers=4, max_chars=12000, allow_requests=True, question_cap=100, api_key=None):
         self.questions = questions
         self.backend_factory = backend_factory
         self.cache_path = cache_path
@@ -37,6 +47,30 @@ class QuestionFeatureTransformer(TransformerMixin, BaseEstimator):
         self.max_chars = max_chars
         self.allow_requests = allow_requests
         self.question_cap = question_cap
+        self.api_key = api_key
+
+    @property
+    def api_key(self):
+        """The parameter uses a redacted representation in sklearn displays."""
+        return self._api_key
+
+    @api_key.setter
+    def api_key(self, key):
+        if isinstance(key, str):
+            if not key.strip():
+                raise ValueError("api_key must be a nonempty string or None.")
+            key = _APIKey(key)
+        elif key is not None and not isinstance(key, _APIKey):
+            raise ValueError("api_key must be a nonempty string or None.")
+        self._api_key = key
+
+    def _api_key_value(self):
+        return self.api_key.value if self.api_key is not None else None
+
+    def _make_backend(self):
+        if self.api_key is None:
+            return self.backend_factory()
+        return self.backend_factory(api_key=self._api_key_value())
 
     def fit(self, X, y=None):
         _texts(X)
@@ -53,7 +87,7 @@ class QuestionFeatureTransformer(TransformerMixin, BaseEstimator):
         """Return raw document × question × outcome probabilities before featurising."""
         check_is_fitted(self, "questions_")
         texts = _texts(X)
-        backend = self.backend_factory()
+        backend = self._make_backend()
         try:
             return score_with_backend(
                 backend, texts, self.questions_, cache_path=Path(self.cache_path),
@@ -101,10 +135,10 @@ class SemanticFeatureDiscoveryTransformer(QuestionFeatureTransformer):
                  reference_vectorizer=None, cluster_discovery=None, cache_path="runs/decisions.sqlite",
                  workers=4, max_chars=12000,
                  allow_requests=True, question_cap=100, candidates_per_comparison=6,
-                 screening_per_group=12, random_state=42):
+                 screening_per_group=12, random_state=42, api_key=None):
         super().__init__((), backend_factory=backend_factory, cache_path=cache_path,
                          workers=workers, max_chars=max_chars,
-                         allow_requests=allow_requests, question_cap=question_cap)
+                         allow_requests=allow_requests, question_cap=question_cap, api_key=api_key)
         self.question_generator = question_generator
         self.question_model = question_model
         self.prompt_strategy = prompt_strategy
@@ -166,8 +200,11 @@ class SemanticFeatureDiscoveryTransformer(QuestionFeatureTransformer):
 
         questions, provenance = {}, {}
         with ExitStack() as stack:
-            client = (stack.enter_context(OpenAI(base_url="https://api.openai.com/v1", timeout=120))
-                      if self.question_generator is None else None)
+            client = None
+            if self.question_generator is None:
+                client = stack.enter_context(OpenAI(
+                    api_key=self._api_key_value(), base_url="https://api.openai.com/v1", timeout=120,
+                ))
             for mode, examples in packets:
                 if client is not None:
                     asked = generate_questions(client, examples, limit=self.candidates_per_comparison,
@@ -185,7 +222,7 @@ class SemanticFeatureDiscoveryTransformer(QuestionFeatureTransformer):
         # Decisions accepts at most 400 questions per request.
         if len(bank) > 400:
             raise ValueError("Use a smaller candidate pool for the screening round.")
-        backend = self.backend_factory()
+        backend = self._make_backend()
         try:
             screening_scores = score_with_backend(
                 backend, [texts[i] for i in screen], bank, cache_path=Path(self.cache_path),

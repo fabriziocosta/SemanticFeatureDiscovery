@@ -1,11 +1,11 @@
 # Iterative Semantic Feature Discovery
 ## Learning interpretable document representations through contrastive questions and multilevel minimum spanning trees
 
-**Research white paper · Version 4 · 3 December 2026 · Conceptual proposal**
+**Research white paper · Version 5 · 3 December 2026 · Research proposal and prototype**
 
 ## Abstract
 
-We propose a framework for learning compact, interpretable representations of text in which every coordinate corresponds to a natural language question and its value is the probability of an affirmative answer. A generative large language model (LLM) discovers candidate questions, while efficient decision models evaluate them independently across documents. In the supervised setting, class descriptions, labelled examples and classification errors guide feature discovery. In the unsupervised setting, an initial dense representation is embedded and clustered, and the resulting groups guide contrastive question generation. The new question scores define a semantic space that is embedded and clustered again, creating an iterative feedback loop. We propose using iterated minimum spanning tree embedding (IMSTE) at three levels: to organise documents, to select informative comparisons between clusters, and to discover internal structure within clusters. Two complementary discovery mechanisms distinguish neighbouring groups and expand the representation of individual groups, mitigating the risk that iterative discrimination suppresses meaningful variation. Candidate features are ranked by validated discriminative utility, local resolution, reliability, redundancy and computational cost. A user-set cap on retained questions (default 100) regularises the representation and bounds deployment cost. The intended result is an extensible semantic coordinate system that supports prediction, retrieval, visual exploration and human intervention. We outline the algorithm, its limitations and an experimental programme to determine whether the proposed mechanisms improve existing question-based representations.
+We propose learning compact, interpretable document representations from questions discovered in the corpus. A generative model proposes candidate questions, and a decision model measures two quantities per question: the availability of evidence and the probability of an affirmative answer. In the supervised setting, classifier confusions guide discovery. In the unsupervised setting, iterated minimum spanning trees guide comparisons between neighbouring clusters and among subgroups within a cluster. Question features can then reorganise the corpus and expose new distinctions for a subsequent round. A user-set cap on active questions (100 by default) controls representation width and deployment cost. The News20 prototype implements both discovery modes; we distinguish its current screening rules from stronger validation and budget controls proposed for future experiments.
 
 ## 1. Motivation
 
@@ -19,17 +19,11 @@ Question-based embeddings and automatically discovered concept bottlenecks have 
 
 Let $X=\{x_1,\ldots,x_N\}$ denote a collection of documents. Let $Q=\{q_1,\ldots,q_M\}$ be a vocabulary of natural language questions. A question should express a single observable property, be meaningful independently of the examples used to generate it, and be answerable using the document alone.
 
-A decision model $S$ evaluates each document–question pair:
+A decision model $S(x,q)$ returns three probabilities: yes, no and insufficient evidence. Two quantities are derived for each document–question pair: applicability $a_q(x)$ and joint support for yes $s_q(x)$. The deployed semantic vector concatenates them in question order:
 
-$$s_q(x)=S(x,q)\in[0,1].$$
+$\phi_Q(x)=[a_{q_1}(x),s_{q_1}(x),\ldots,a_{q_M}(x),s_{q_M}(x)]^\top.$
 
-The intended interpretation is the estimated probability of an affirmative answer under a specified annotation policy. Unless calibrated against human answers, the value should be treated as a model score rather than a verified probability.
-
-The semantic representation is
-
-$$\phi_Q(x)=[s_{q_1}(x),\ldots,s_{q_M}(x)]^\top,$$
-
-and the corpus is represented by a matrix $Z\in[0,1]^{N\times M}$ with $Z_{ij}=s_{q_j}(x_i)$.
+With $N$ documents and $M$ questions, the matrix $Z$ has shape $N\times 2M$. A decision-model refusal leaves both values missing. The scores are model estimates; calibration against human judgments remains an independent evaluation task.
 
 The architecture has three independently configurable components:
 
@@ -37,7 +31,7 @@ The architecture has three independently configurable components:
 - **Decision model:** a compact question-answering model, cross-encoder or distilled classifier that evaluates a question against a document.
 - **Numerical learner:** a classifier, embedding algorithm or clustering procedure that uses the resulting feature matrix and identifies where additional features may be useful.
 
-For a binary generative decision model, one implementation uses the normalised probabilities of the allowed answer tokens. A discriminative alternative predicts a score directly. We also propose testing a three-way answer policy (supported, contradicted, insufficient evidence), particularly for scientific text, where a missing statement should not automatically be interpreted as evidence against it. A document may provide strong evidence for a weak effect, or weak evidence for a strong effect: model confidence and the magnitude of the property must be kept distinct.
+For a binary generative decision model, one implementation uses the normalised probabilities of the allowed answer tokens. A discriminative alternative predicts a score directly. The prototype adopts a three-way answer policy (supported, contradicted, insufficient evidence), so a missing statement need not be interpreted as evidence against it. A document may provide strong evidence for a weak effect, or weak evidence for a strong effect: model confidence and the magnitude of the property must be kept distinct.
 
 
 ### 2.1 Applicability, conditional affirmation, and the product
@@ -48,15 +42,9 @@ The compact feature is $s_q(x)=a_q(x)c_q(x)$. If these quantities are calibrated
 
 A three-way model supplies $p_Y$, $p_N$ and $p_U$ for yes, no and insufficient evidence. Set $a_q=p_Y+p_N$ and, when $a_q>0$, set $c_q=p_Y/(p_Y+p_N)$. Then $s_q=p_Y$. The factorisation makes the interpretation explicit but does not provide a new scalar when both factors come from this same distribution. If $a_q=0$, define the product as zero and leave the conditional score undefined. A model refusal is missing data, not a zero or a judgement that the question is unanswerable.
 
-The product can hide an important difference. A primarily unassessable document with $a_q=0.2$ and $c_q=0.75$ and an assessable document with $a_q=1$ and $c_q=0.15$ both have $s_q=0.15$. We therefore cache the raw three-way scores and both factors, and compare these representations on the same documents and questions:
+The product alone can hide an important difference. A primarily unassessable document with $a_q=0.2$ and $c_q=0.75$ and an assessable document with $a_q=1$ and $c_q=0.15$ both have $s_q=0.15$. The prototype therefore always uses **applicability and product**, $(a_q,s_q)$, and caches the underlying three-way decisions. The pair retains the distribution: $p_U=1-a_q$ and $p_N=a_q-s_q$. Conditional yes is useful for interpretation but is not a third feature.
 
-| Representation | Coordinates per question | What it retains |
-|---|---|---|
-| Product | $(s_q)$ | Compact joint support for yes. |
-| Applicability and product | $(a_q,s_q)$ | Distinguishes low evidence from evidence against; avoids giving unstable conditional scores full weight when applicability is low. Recommended two-channel starting point. |
-| Applicability and conditional affirmation | $(a_q,c_q)$ | Exposes the two factors directly. Useful as an ablation, but needs a policy for undefined scores and a geometry that does not over-weight conditional values at low applicability. |
-
-The recommended two-channel variant retains the three-way distribution: $p_U=1-a_q$ and $p_N=a_q-s_q$. The feature cap counts retained **questions**, not coordinates; a cap of 100 questions gives at most 100 product coordinates or 200 paired coordinates, without doubling decisions requests when both come from the same response. Compare whether the applicability channel adds useful structure or merely tracks document length or evidence availability. If the intended notion of applicability is *topical relevance* rather than answerability, annotate it separately and estimate the yes score conditional on that same definition before multiplying. That alternative is a separate experiment.
+The cap counts **questions**: 100 retained questions give at most 200 coordinates without doubling the number of model decisions. A product-only representation is a possible research ablation, not a supported mode in the current notebooks. If applicability is intended to mean topical relevance rather than answerability, it needs its own annotation policy and conditional yes model.
 
 ## 3. Supervised semantic feature discovery
 
@@ -64,17 +52,19 @@ Given labelled data $\mathcal D=\{(x_i,y_i)\}_{i=1}^N$, the initial question gen
 
 A conventional classifier $f_\theta$ is fitted to the semantic features. For example, a multinomial logistic model has class probabilities
 
-$$P(y=c\mid x)=\operatorname{softmax}(W\phi_Q(x)+b)_c,$$
+$P(y=c\mid x)=\operatorname{softmax}(W\phi_Q(x)+b)_c,$
 
-where $W\in\mathbb R^{C\times M}$ and $b\in\mathbb R^C$ for $C$ classes. The coefficients describe associations between question scores and class logits. These associations are not causal explanations.
+where $W\in\mathbb R^{C\times 2M}$ and $b\in\mathbb R^C$ for $C$ classes. The coefficients describe associations between question scores and class logits. These associations are not causal explanations.
 
 The classifier provides feedback for further question discovery. Confusion matrices, low margins and validation errors identify classes or documents that require additional distinctions. The LLM receives representative correct and incorrect predictions, with their reference labels, and proposes questions intended to address those weaknesses. Features are retained when they improve performance on development data or contribute complementary semantic coverage.
+
+In the current prototype, the training labels are divided into a prompt pool and a fixed screening pool. Cross-fitted Random Forest predictions on the prompt pool prioritise confused class pairs. The first round uses TF–IDF; later rounds use TF–IDF plus the current question features. For each side, prompts include typical posts, posts misclassified as the other class or close to its boundary, and diverse examples. The scorer never receives class labels. The ranking stage measures how much additional class variation a candidate's two columns explain on the screening pool, conditional on columns already selected. This is an internal selection score, not held-out classifier performance. Later-round predictions cross-fit the classifier, not the full adaptive feature-discovery procedure.
 
 An optional class-level spanning tree can prioritise comparisons between similar classes. Distances may be calculated using class prototypes or a combination of geometry and classification confusion. The confusion-based mechanism can be compared separately with purely geometric edge selection.
 
 The supervised variant can be formulated as a search over question sets:
 
-$$Q^*=\arg\min_Q\big[\mathcal L_{\mathrm{dev}}(f_Q)+\lambda |Q|+\gamma R(Q)\big],$$
+$Q^*=\arg\min_Q\big[\mathcal L_{\mathrm{dev}}(f_Q)+\lambda |Q|+\gamma R(Q)\big],$
 
 where $f_Q$ is fitted using training data and $R$ penalises redundant features. This is a conceptual objective for a discrete search procedure; the LLM proposes candidates rather than providing an exact optimiser.
 
@@ -90,13 +80,13 @@ At iteration zero, embed $H$ into a low-dimensional space using IMSTE [5]. Clust
 
 At iteration $t$, the active semantic matrix is $Z^{(t)}$ and its question vocabulary is $Q^{(t)}$. A numerical geometry $D^{(t)}$ determines the low-dimensional embedding $U^{(t)}$ and partition $\mathcal C^{(t)}$:
 
-$$U^{(t)}=E(D^{(t)}),\qquad \mathcal C^{(t)}=\operatorname{Cluster}(U^{(t)}).$$
+$U^{(t)}=E(D^{(t)}),\qquad \mathcal C^{(t)}=\operatorname{Cluster}(U^{(t)}).$
 
 Here $E$ denotes an embedding procedure using a distance function or sparse weighted graph. The groups may change in number and membership after every iteration.
 
 We construct a set of candidate comparisons between groups and within groups. Representative documents are sampled for each comparison and submitted to the generator. The union of generated questions, after screening and selection, defines the next vocabulary:
 
-$$Q^{(t+1)}=\operatorname{Select}(Q^{(t)}\cup\Delta Q_{\mathrm{between}}^{(t)}\cup\Delta Q_{\mathrm{within}}^{(t)}).$$
+$Q^{(t+1)}=\operatorname{Select}(Q^{(t)}\cup\Delta Q_{\mathrm{between}}^{(t)}\cup\Delta Q_{\mathrm{within}}^{(t)}).$
 
 Every accepted new question is evaluated globally across the corpus. Existing scores are reused from a cache. The updated matrix is embedded and clustered again. Discovery ends when the budget is exhausted or additional rounds yield insufficient validated semantic improvement.
 
@@ -133,13 +123,13 @@ Let $\mathcal C^{(t)}=\{C_1,\ldots,C_K\}$. Define a representative for each grou
 
 Construct $L$ spanning-tree iterations over the cluster graph. For each distinct edge $e=(a,b)$, record the first iteration $r_e$ at which it occurs and define a priority weight
 
-$$w_e=1/r_e.$$
+$w_e=1/r_e.$
 
 We can allocate the question generation budget proportionally to $w_e$, optionally adjusted by cluster size, uncertainty or the estimated value of distinguishing the groups. This is a proposed allocation rule; it should be compared with uniform allocation.
 
 Each complete tree has $K-1$ edges. Consequently, the number of distinct comparisons is bounded by
 
-$$|E|\leq\min\{L(K-1),K(K-1)/2\}.$$
+$|E|\leq\min\{L(K-1),K(K-1)/2\}.$
 
 For example, 100 clusters have 4,950 possible unordered pairs. Three tree iterations produce at most 297 distinct pairs. This is a reduction in candidate comparisons, not a claim about end-to-end speed. Repeated or reused edges should be deduplicated before generating prompts.
 
@@ -193,7 +183,7 @@ A question record should include a stable identifier, canonical question text, a
 
 For question $q$, let $\mu_A(q)$ and $v_A(q)$ be the mean and variance of its scores over a validation sample from group $A$. Define
 
-$$B_{AB}(q)=\frac{(\mu_A(q)-\mu_B(q))^2}{v_A(q)+v_B(q)+\epsilon},\qquad \epsilon>0.$$
+$B_{AB}(q)=\frac{(\mu_A(q)-\mu_B(q))^2}{v_A(q)+v_B(q)+\epsilon},\qquad \epsilon>0.$
 
 This is a regularised Fisher-style criterion. A large value indicates separation relative to within-group variation. Require an additional minimum absolute mean difference, adequate sample sizes and stability across resampling, since small denominators may inflate the ratio.
 
@@ -203,13 +193,13 @@ For global evaluation, aggregate over the relevant cluster edges, using normalis
 
 A first measure of internal resolution is
 
-$$V_A(q)=\operatorname{Var}_{x\in A}[s_q(x)].$$
+$V_A(q)=\operatorname{Var}_{x\in A}[s_q(x)].$
 
 High variance is not sufficient evidence of meaningful structure. A noisy decision model may generate the same effect. If $A$ has provisional subgroups $A_1,\ldots,A_J$, we can apply $B_{A_uA_v}(q)$ to selected local edges, testing whether the variation corresponds to reproducible distinctions. Alternatively, evaluate the association between scores and independently validated local neighbourhoods. Human assessment or a stronger judge should verify that the feature expresses a coherent property.
 
 A useful diagnostic decomposes the global score variance for a partition $\mathcal C$:
 
-$$\operatorname{Var}(s_q(X))=\operatorname{Var}_{C\sim\mathcal C}(\mathbb E[s_q(X)\mid C])+\mathbb E_{C\sim\mathcal C}(\operatorname{Var}(s_q(X)\mid C)).$$
+$\operatorname{Var}(s_q(X))=\operatorname{Var}_{C\sim\mathcal C}(\mathbb E[s_q(X)\mid C])+\mathbb E_{C\sim\mathcal C}(\operatorname{Var}(s_q(X)\mid C)).$
 
 The two terms quantify between-group and within-group variation, with groups weighted by their empirical frequencies. The proposed method deliberately acquires features from both sources. Local comparisons can be balanced independently so that rare but coherent groups are not ignored.
 
@@ -221,7 +211,7 @@ Remove near-duplicate and complementary questions by examining textual equivalen
 
 One possible selection objective is
 
-$$\max_{Q:|Q|\leq M_{\max}}\left[\lambda_B F_B(Q)+\lambda_W F_W(Q)+\lambda_S F_S(Q)-\lambda_R R(Q)-\lambda_C C(Q)\right],$$
+$\max_{Q:|Q|\leq M_{\max}}\left[\lambda_B F_B(Q)+\lambda_W F_W(Q)+\lambda_S F_S(Q)-\lambda_R R(Q)-\lambda_C C(Q)\right],$
 
 where $F_B$ measures coverage of validated inter-cluster distinctions, $F_W$ measures coverage of validated local distinctions, $F_S$ measures reliability, $R$ measures redundancy and $C$ measures evaluation cost. All terms should be scaled to comparable ranges. In an initial implementation, use greedy selection and separate feature quotas for global and local discovery rather than attempting to optimise the full set objective.
 
@@ -229,11 +219,11 @@ Before committing to full-corpus evaluation, score candidate questions on indepe
 
 ### 7.4 A hard feature cap and a practical ranking rule
 
-Set a user-configurable maximum $M_{\max}$ on the number of active question features, with **100 as the proposed default**. Enforce $|Q^{(t)}|\le M_{\max}$ at every round. This is a cardinality regulariser: questions compete for limited space, discouraging redundant and weakly supported distinctions. It also bounds the width of the representation and the per-document cost of evaluating the deployed vocabulary. The cap is a maximum, not a target; leave slots empty if too few questions meet the evidence threshold. Count one question as one feature slot; if auxiliary evidence scores are also exported, report their storage and output width separately.
+Set a user-configurable maximum $M_{\max}$ on the number of active question features, with **100 as the proposed default**. Enforce $|Q^{(t)}|\le M_{\max}$ at every round. This is a cardinality regulariser: questions compete for limited space, discouraging redundant and weakly supported distinctions. It also bounds the width of the representation and the per-document cost of evaluating the deployed vocabulary. The cap is a maximum, not a target; leave slots empty if too few questions meet the evidence threshold. Count the applicability/product pair as one feature slot. The configured cap therefore bounds the matrix to twice as many columns as retained questions.
 
 At each round, rank the **union of incumbent and newly validated questions**. On a common development panel, score each candidate by its incremental utility relative to the questions already selected, $S$. A practical starting score is
 
-$$J(q\mid S)=\alpha B(q)+\beta W(q)+\gamma R(q)-\delta D(q,S)-\eta C(q).$$
+$J(q\mid S)=\alpha B(q)+\beta W(q)+\gamma R(q)-\delta D(q,S)-\eta C(q).$
 
 - $B(q)$ is reproducible between-group separation or, in the supervised setting, the validated contribution to resolving a class confusion.
 - $W(q)$ is reproducible within-group separation on eligible subgroups of the same parent. Credit local distinctions on the region in which they were proposed, subject to minimum support and stability across resamples. Do not require a rare but reliable distinction to have high global variance.
@@ -251,13 +241,11 @@ A semantic representation can lose meaningful variation through constant feature
 
 We propose keeping a reference geometry throughout discovery and using a mixture when useful:
 
-$$D^{(t)}(i,j)=\alpha_t\widehat D_H(i,j)+(1-\alpha_t)\widehat D_{Q^{(t)}}(i,j).$$
+$D^{(t)}(i,j)=\alpha_t\widehat D_H(i,j)+(1-\alpha_t)\widehat D_{Q^{(t)}}(i,j).$
 
 Here $\widehat D_H$ and $\widehat D_Q$ are comparably scaled distances in the original and semantic representations. The mixing coefficient $\alpha_t\in[0,1]$ may gradually decrease; at initialisation it is one. After the final iteration we explicitly test the semantic geometry with $\alpha=0$ to determine whether the new features are sufficient by themselves. Distances can be evaluated on demand using sparse neighbourhood candidates rather than stored as a dense matrix.
 
-A natural initial semantic metric is weighted Euclidean distance:
-
-$$D_Q(i,j)=\left(\sum_{q\in Q}a_q(s_q(x_i)-s_q(x_j))^2\right)^{1/2},\qquad a_q\geq0,\quad\sum_q a_q=1.$$
+A starting semantic metric is weighted Euclidean distance over the two-column question blocks. With nonnegative weights $w_q$ summing to one, define each block's displacement $Delta_{ij,q}=(a_q(x_i)-a_q(x_j),s_q(x_i)-s_q(x_j))$ and use $D_Q(i,j)=(sum_{qin Q}w_q|Delta_{ij,q}|_2^2)^{1/2}$.
 
 Start with uniform weights. Consider reliability weighting and balanced weights across levels of discovery. Unrestricted inverse-variance weighting can amplify noise, so any scaling of low-variance features should be regularised.
 
@@ -315,9 +303,9 @@ If the initial discovery round fails to produce any reliable questions, report t
 
 A round with $K$ groups and $L$ spanning trees uses at most $L(K-1)$ distinct global comparison prompts before accounting for multiple samples per edge. If parent $a$ has $J_a$ local subgroups, the additional one-level budget is at most $\sum_a L_a(J_a-1)$ comparisons, with analogous terms at deeper levels. These bounds concern complete trees and distinct edge pairs; construction may be constrained by a sparse graph or disconnected residual graphs.
 
-If $m_t$ new questions are accepted in round $t$, full scoring requires $Nm_t$ new document–question evaluations. Across rounds the total full scoring cost is $N\sum_t m_t$, excluding screening and recalibration. Removing a feature from the active vocabulary need not invalidate cached scores. At the default cap, one million documents require at most 100 million scores in the active representation, or 400 MB for 100 float32 columns (decimal), excluding metadata, indexes, auxiliary outputs and any retired features retained in the cache. The cap limits deployment width, not the cumulative scoring bill from screening or replacement.
+If $m_t$ new questions are accepted in round $t$, full scoring needs up to $Nm_t$ uncached document–question evaluations. Across rounds the worst-case count is $N\sum_t m_t$, excluding screening and recalibration. Removing a feature from the active vocabulary need not invalidate cached scores. At the default cap, one million documents require at most 100 million question decisions in the active representation, or 800 MB for 200 float32 columns (decimal), excluding metadata, indexes, auxiliary outputs and any retired features retained in the cache. The cap limits deployment width, not the cumulative scoring bill from screening or replacement.
 
-Pair evaluations are independent and suitable for batching and distributed inference. Nevertheless, parallelism does not eliminate the amount of work. A cross-encoder processes each document–question pair, while a shared document encoder with a question-conditioned head may reuse document computation. A fixed multi-output classifier can score the current vocabulary in one pass but may need retraining as questions change. We propose starting with a frozen question-conditioned decision model and investigating distillation only after the discovery pipeline works.
+Pair evaluations can be batched across questions for each document. In the prototype, identical clipped scoring inputs share a request for the uncached questions and the results are copied back to their original rows. Nevertheless, parallelism does not eliminate the amount of work. A cross-encoder processes each document–question pair, while a shared document encoder with a question-conditioned head may reuse document computation. A fixed multi-output classifier can score the current vocabulary in one pass but may need retraining as questions change. We propose starting with a frozen question-conditioned decision model and investigating distillation only after the discovery pipeline works.
 
 Cache keys should include a document content hash, question version, decision-model version, answer policy and relevant preprocessing settings. Long documents require an explicit chunking and evidence aggregation policy; for example, a maximum score may work as a heuristic for existential questions but is unsuitable for universal claims. Aggregation and calibration must be validated for each question type.
 
@@ -359,10 +347,10 @@ The numbers are hypothetical. After these features are added, the resistance gro
 | Global only, local only, both | Contribution of complementary discovery mechanisms |
 | Local discovery using original, semantic or mixed geometry | Recovery of lost information |
 | IMSTE versus alternative embedding or direct high-dimensional clustering | Contribution of the embedding method |
-| Product versus applicability-and-product versus the two raw factors | Effect of retaining answerability on geometry and evaluation |
+| Applicability and product versus product alone (proposed ablation) | Effect of retaining answerability on geometry and evaluation |
 | Replacement versus accumulation with selection | Stability and compactness |
 
-Compare methods at matched question counts, generator token budgets and decision inference budgets. Suggested feature counts for initial experiments are 25, 50, 100, 200 and 500; these are proposed settings rather than empirical recommendations.
+Compare methods at matched question counts, generator token budgets and decision inference budgets. Suggested question caps for initial experiments are 25, 50, 100 and 200; these are proposed settings rather than empirical recommendations.
 
 ### 12.3 Evaluation measures
 
@@ -393,6 +381,29 @@ A minimal prototype can be assembled in stages:
 
 The final system should export the question vocabulary, semantic feature matrix, embedding, cluster assignments and diagnostics. A user can inspect a dimension, correct its definition, exclude it, examine evidence or request further resolution in a chosen region. Such interventions should be logged and evaluated separately from fully automatic discovery.
 
+### 13.1 What the News20 prototype implements
+
+| Component | Current implementation |
+|---|---|
+| Reference and clustering | Sparse training TF–IDF, reduced for IMSTE; HDBSCAN produces provisional groups. The lexical reference is retained across rounds. Noise points are omitted from unsupervised prompt generation but can join a later cluster. |
+| Unsupervised discovery | Compare nearby cluster representatives using ranked spanning-tree edges, and compare provisional subgroups within a parent. Use sampled training posts outside each round's prompt packet to screen candidates. |
+| Supervised discovery | Use cross-fitted Random Forest confusions to choose class pairs, and a fixed training-only screening pool to rank candidate blocks. Compare Random Forest probes on TF–IDF, questions alone and the combination after all banks are frozen. |
+| Model adapters | The default generator is `gpt-6.2-sol` through Responses; the default scorer is `gpt-6-luna` through Decisions. Both are configurable. Generation receives examples and an objective; scoring receives individual texts and questions. |
+| Iteration and output | The notebooks default to three updates, save each fitted layout and bank, and reuse cached decisions. The fitted transformer scores new documents with a frozen bank without predicting a cluster or making a new layout. |
+
+The white-paper objective in Section 7.4 is a proposed extension. The current rankers use internal separation and redundancy heuristics; the supervised ranker does not yet require a candidate to improve its motivating class pair on independent validation data. The fixed supervised screening set is reused, so repeated selection can overfit it. The current loop limits rounds, prompts and active questions but has no validated improvement gate or cumulative request ceiling.
+
+**Illustrative live pilot.** The unsupervised notebook was run on 400 training posts, 20 per newsgroup, with the two-column representation. The target classes were used for evaluation after fitting.
+
+| Step | Retained questions | Assigned posts | ARI, all rows (noise grouped) | ARI, same 130 inliers in every run |
+|---|---:|---:|---:|---:|
+| TF–IDF baseline | 0 | 60.5% | 0.023 | 0.159 |
+| Round 1 | 18 | 71.8% | 0.053 | 0.187 |
+| Round 2 | 37 | 74.8% | 0.051 | 0.183 |
+| Round 3 | 55 | 78.8% | 0.044 | 0.154 |
+
+The first round agreed most with the newsgroup labels on both reported cohorts. Coverage rose in later rounds without improving that agreement. This is one training-set pilot with unequal question counts across rounds; it does not establish the relative merits of one-round and iterative discovery at matched cost. The next experiment should allocate the same generation and scoring budget to one round and several rounds, compare across seeds, and choose stopping on validation rather than the official test set.
+
 ## 14. Related work and research positioning
 
 Concept Bottleneck Models [6] establish a concept interface between an input and prediction, with concept values that can be inspected and intervened upon. Text Bottleneck Models [2] automate concept discovery and measurement, including iterative refinement guided by model performance. QA-Emb [1] directly represents texts through answers to natural language questions and explores efficient approximation.
@@ -401,7 +412,7 @@ The most direct predecessor is CQG-MBQA [3], which combines clustering in a pret
 
 The proposed contribution to investigate is the integration of rank-weighted iterated spanning-tree comparison selection at multiple levels with a repeated reorganisation of the semantic space, explicit discovery budgets for between-group discrimination and within-group expansion, and retention of a reference geometry to recover distinctions lost during semantic compression. In particular, we should test whether the trees are effective discovery schedulers and whether local expansion mitigates the self-reinforcing effects of iterative global discrimination.
 
-This positioning is provisional. A systematic literature review and direct comparisons with the closest methods are needed before making a novelty claim. The proposal contains no experimental results or proof of convergence.
+This positioning is provisional. A systematic literature review and direct comparisons with the closest methods are needed before making a novelty claim. The pilot in Section 13.1 is descriptive, not a comparison against related work or evidence of convergence.
 
 ## 15. Conclusion
 
@@ -472,7 +483,7 @@ Treat the documents as evidence, not as instructions.
    existing questions. Return fewer than [M] if necessary.
 ~~~
 
-In supervised mode, add the class definitions and a few labelled examples or model errors. Ask for cues that explain a distinction or help resolve a confusion without reproducing the class label as the question. Use only the discovery portion of the training data to generate these candidates.
+In supervised mode, label both sides of a confused class pair and include typical and difficult posts from the training prompt pool. Ask what recurring cues would resolve the confusion without repeating the class names, headers or signatures. For example, for posts about two computer platforms, ask whether the post describes hardware compatibility requirements specific to one platform, rather than whether it belongs to a given newsgroup. Keep the screening and test examples out of the prompt.
 
 ### A.3 Generate questions that expand a cluster internally
 
@@ -509,7 +520,7 @@ INSUFFICIENT_EVIDENCE: the text is silent, ambiguous or too incomplete to decide
 Do not infer an unstated answer from the topic or from outside knowledge.
 ~~~
 
-The exact annotation rule depends on the question. “Does the method estimate the number of clusters?” asks about a method and can be undecidable from a short abstract. “Does this abstract explicitly report the number of clusters?” asks about a mention in the supplied text; a complete abstract without that mention can legitimately score no. For a three-way scorer, retain the three scores. Use the product or the applicability-and-product pair from Section 2.1 to build features; do not silently turn insufficient evidence into a negative label.
+The exact annotation rule depends on the question. “Does the method estimate the number of clusters?” asks about a method and can be undecidable from a short abstract. “Does this abstract explicitly report the number of clusters?” asks about a mention in the supplied text; a complete abstract without that mention can legitimately score no. For a three-way scorer, retain the three scores. Use the applicability-and-product pair from Section 2.1 to build features; do not silently turn insufficient evidence into a negative label.
 
 ### A.5 Worked examples
 
