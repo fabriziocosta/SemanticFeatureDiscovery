@@ -119,3 +119,30 @@ def test_unsupervised_transformer_uses_training_geometry_and_freezes_questions(t
     np.testing.assert_array_equal(t.cluster_labels_, [0] * 8 + [1] * 8)
     assert t.transform(["hockey", "garden"]).shape == (2, 2)
     assert calls == ["between_groups"]
+
+
+def test_removed_clustering_option_keeps_hdbscan_cache_paths(tmp_path):
+    import yaml
+    from sklearn.cluster import HDBSCAN
+    from experiments.news20.config import load_experiment, make_clusterer
+
+    clusters = {"min_samples": 3, "min_cluster_size": 8, "selection_method": "eom"}
+    base = {
+        "seed": 42, "num_instances_per_class": 20, "max_classes": None,
+        "paths": {"dataset_cache": "data/cache", "runs": "runs"},
+        "prepare": {}, "discovery": {}, "decision": {},
+    }
+    path = tmp_path / "test.yaml"
+
+    def load(clustering):
+        path.write_text(yaml.safe_dump({**base, "clustering": clustering}))
+        return load_experiment(tmp_path, path)
+
+    legacy = load({**clusters, "method": "hdbscan", "dbscan_eps": 0.22})
+    current = load(clusters)
+    assert legacy.root == current.root
+    assert legacy.config["clustering"] == current.config["clustering"] == clusters
+    assert isinstance(make_clusterer(clusters), HDBSCAN)
+    assert make_clusterer(clusters).min_cluster_size == 8
+    with pytest.raises(ValueError, match="use HDBSCAN"):
+        load({**clusters, "method": "dbscan", "dbscan_eps": 0.22})

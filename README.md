@@ -24,6 +24,8 @@ Start in `notebooks/`. Run 00 and 01 first; notebooks 05 and 06 are alternatives
 | [05 · Iterative semantic feature discovery](notebooks/05_iterative_feature_discovery.ipynb) | A TF–IDF baseline plus three discovery and reclustering rounds, with 2D maps and Adjusted Rand Index (ARI) against the true training labels. |
 | [06 · Supervised iterative feature discovery](notebooks/06_supervised_iterative_feature_discovery.ipynb) | Use training-class confusions to discover features, with Random Forests evaluated on the untouched official test split. |
 
+The clustering notebooks share one HDBSCAN configuration. Existing HDBSCAN snapshots still resolve to their cached files.
+
 The notebooks use [20 Newsgroups](https://scikit-learn.org/stable/modules/generated/sklearn.datasets.fetch_20newsgroups.html). The active YAML is `runs/experiment.yaml`; `SFD_CONFIG` can point at a saved snapshot. Each configuration writes its own run directory. Cached documents, vectors, clusters, and model outputs stay local under `data/cache/` and `runs/`. The source data is not redistributed with the project.
 
 Use the same Python 3.10+ environment for installing the project and selecting the notebook kernel:
@@ -37,7 +39,7 @@ python -m pytest
 
 [GPT-6.2 Sol](https://developers.openai.com/api/docs/models/gpt-6.2-sol) proposes questions using the Responses API. Notebook 03 loads a domain-general [YAML strategy](prompts/question_discovery.yaml) and sends sampled posts to OpenAI by default. Set `OPENAI_API_KEY` in the environment; set `discovery.run_live: false` in notebook 00 for plan-only mode. Generation is capped by the notebook's pair and question budgets.
 
-The scorer uses [GPT-6 Luna through the Decisions API](https://developers.openai.com/api/docs/guides/decisions), with several questions per document. It preserves yes, no and insufficient-evidence probabilities as separate entries and caches scores locally. Refusals are missing values. The outputs are model probabilities, not human-calibrated probabilities.
+The scorer uses [GPT-6 Luna through the Decisions API](https://developers.openai.com/api/docs/guides/decisions), with several questions per document. It preserves yes, no and insufficient-evidence probabilities as separate entries and caches scores locally. Identical scoring inputs share one request and retain separate output rows. Refusals are missing values. The outputs are model probabilities, not human-calibrated probabilities.
 
 The initial supervised command uses disjoint training samples for question generation and ranking. Test documents are not scored unless requested. It prints a request plan by default:
 

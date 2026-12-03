@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 
 import yaml
+from sklearn.cluster import HDBSCAN
 
 from .dataset import cache_name
 
@@ -34,6 +35,14 @@ def data_options(config):
             **config["prepare"]}
 
 
+def make_clusterer(options):
+    """Build the News20 notebooks' HDBSCAN estimator from shared settings."""
+    return HDBSCAN(
+        min_samples=options["min_samples"], min_cluster_size=options["min_cluster_size"],
+        cluster_selection_method=options["selection_method"], n_jobs=-1, copy=True,
+    )
+
+
 def load_experiment(root, filename=None):
     root = Path(root)
     path = Path(filename or os.getenv("SFD_CONFIG", str(root / "runs/experiment.yaml")))
@@ -53,6 +62,14 @@ def load_experiment(root, filename=None):
     # Preserve paths from the original notebook defaults after dropping the
     # obsolete feature_modes option. It is used only for cache compatibility.
     fingerprint["decision"].setdefault("feature_modes", ["product", "applicability_product"])
+    # Old HDBSCAN snapshots may include a method and an unused DBSCAN radius.
+    # Keep their artifact paths intact, but do not expose either as a setting.
+    phase = config["clustering"]
+    method = phase.pop("method", "hdbscan")
+    if method != "hdbscan":
+        raise ValueError(f"Unsupported clustering method {method!r}; use HDBSCAN and rerun notebook 02.")
+    old_radius = phase.pop("dbscan_eps", 0.22)
+    fingerprint["clustering"] = {**phase, "method": "hdbscan", "dbscan_eps": old_radius}
     key = hashlib.sha256(json.dumps(fingerprint, sort_keys=True).encode()).hexdigest()[:12]
     files = config["paths"]
     run = root / files["runs"] / f"news20-{'all' if cap is None else cap}-per-class-{key}"

@@ -54,3 +54,45 @@ def test_generic_backend_is_swappable_and_cache_is_backend_specific(tmp_path):
 
 def test_empty_input_still_has_two_columns_per_question():
     assert feature_matrix(np.empty((0, 4, 3))).shape == (0, 8)
+
+
+def test_cold_cache_deduplicates_clipped_inputs_and_fans_out(tmp_path):
+    from semantic_feature_discovery.models import Question, score_with_backend
+
+    class Stub:
+        cache_identity = ("dedup", "v1")
+
+        def __init__(self):
+            self.calls = []
+
+        def score_document(self, text, questions):
+            self.calls.append((text, tuple(q.id for q in questions)))
+            return [None if text == "other" else [.75, .2, .05] for _ in questions]
+
+    bank = (Question("Does it ask for advice?", "Look for a request."),
+            Question("Does it name a city?", "Look for a city name."))
+    path = tmp_path / "scores.sqlite"
+    backend = Stub()
+    # Seed a partial hit before scoring a mixture of duplicates, blanks and refusals.
+    score_with_backend(backend, ["hello"], bank[:1], cache_path=path, max_chars=5)
+    backend.calls.clear()
+    docs = ["hello first", "other one", "hello second", "   ", "other two", "hello"]
+    progress = []
+    got = score_with_backend(
+        backend, iter(docs), bank, cache_path=path, max_chars=5, workers=4,
+        progress_callback=lambda done, total: progress.append((done, total)),
+    )
+    assert sorted(backend.calls) == [
+        ("hello", (bank[1].id,)), ("other", (bank[0].id, bank[1].id)),
+    ]
+    assert got.shape == (6, 2, 3)
+    np.testing.assert_allclose(got[[0, 2, 5]], np.broadcast_to([.75, .2, .05], (3, 2, 3)))
+    assert np.isnan(got[[1, 4]]).all()
+    np.testing.assert_allclose(got[3], [[0, 0, 1], [0, 0, 1]])
+    assert [total for _, total in progress] == [len(docs)] * 3
+    assert [done for done, _ in progress] == [1, 4, 6]
+    np.testing.assert_allclose(
+        score_with_backend(backend, docs, bank, cache_path=path, max_chars=5, allow_requests=False),
+        got,
+    )
+    assert len(backend.calls) == 2

@@ -199,7 +199,7 @@ class OpenAIDecisionsBackend:
                             "questions": [_question_payload(q) for q in questions]},
                            ensure_ascii=False, separators=(",", ":"))
         fixed_tokens = len(encoding.encode_ordinary(batch))
-        sizes = [len(encoding.encode_ordinary(text)) for text in documents if text.strip()]
+        sizes = [len(encoding.encode_ordinary(text)) for text in dict.fromkeys(documents) if text.strip()]
         tokens = sum(sizes) + len(sizes) * fixed_tokens
         return {
             "requests": len(sizes), "input_tokens": tokens,
@@ -225,64 +225,76 @@ def score_documents(client, documents, questions, *, cache_path: Path, workers=4
 
 def score_with_backend(backend: DecisionBackend, documents, questions, *, cache_path: Path,
                        workers=4, max_chars=12000, allow_requests=True, progress_callback=None):
-    """Return (documents, questions, 3). Refusals are NaN, not negative."""
+    """Return (documents, questions, 3), batching exact scoring-input duplicates.
+
+    Group by the clipped text used in the request and cache key, then restore
+    the original order and multiplicity. Refusals remain NaN, not negative.
+    """
     questions = tuple(questions)
     if (not 1 <= len(questions) <= 400 or len({q.id for q in questions}) != len(questions)
             or workers < 1 or max_chars < 1):
         raise ValueError("Use 1–400 unique questions and positive workers/max_chars.")
-    clipped = [str(x)[:max_chars] for x in documents]
+    rows_by_text = {}
+    n_docs = 0
+    for i, document in enumerate(documents):
+        rows_by_text.setdefault(str(document)[:max_chars], []).append(i)
+        n_docs += 1
     cache_path = Path(cache_path)
     cache_path.parent.mkdir(parents=True, exist_ok=True)
-    matrix = np.full((len(clipped), len(questions), len(OUTCOMES)), np.nan, dtype=np.float32)
+    matrix = np.full((n_docs, len(questions), len(OUTCOMES)), np.nan, dtype=np.float32)
+    identity = tuple(backend.cache_identity)
+    question_ids = [q.id for q in questions]
     pending = []
     completed = 0
+
+    def advance(rows):
+        nonlocal completed
+        completed += len(rows)
+        if progress_callback is not None:
+            progress_callback(completed, n_docs)
+
     with closing(sqlite3.connect(cache_path)) as db, ThreadPoolExecutor(max_workers=workers) as pool:
         db.execute("CREATE TABLE IF NOT EXISTS scores (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
-        for i, text in enumerate(clipped):
+        for text, rows in rows_by_text.items():
             if not text.strip():
-                matrix[i, :, :] = (0, 0, 1)
-                completed += 1
-                if progress_callback is not None:
-                    progress_callback(completed, len(clipped))
+                matrix[rows] = (0, 0, 1)
+                advance(rows)
                 continue
             missing = []
-            for j, q in enumerate(questions):
-                key = _digest((*backend.cache_identity, text, q.id))
-                row = db.execute("SELECT value FROM scores WHERE key=?", (key,)).fetchone()
-                if row is None:
-                    missing.append((j, q, key))
+            for j, q_id in enumerate(question_ids):
+                key = _digest((*identity, text, q_id))
+                cached = db.execute("SELECT value FROM scores WHERE key=?", (key,)).fetchone()
+                if cached is None:
+                    missing.append((j, key))
                 else:
-                    value = json.loads(row[0])
+                    value = json.loads(cached[0])
                     if value is not None:
-                        matrix[i, j] = value
+                        matrix[rows, j] = value
             if missing:
-                pending.append((i, missing))
+                pending.append((text, rows, missing))
             else:
-                completed += 1
-                if progress_callback is not None:
-                    progress_callback(completed, len(clipped))
+                advance(rows)
         if pending and not allow_requests:
             raise RuntimeError(
-                f"Cache misses for {len(pending):,} documents; enable model requests to score them."
+                f"Cache misses for {n_docs - completed:,} documents "
+                f"({len(pending):,} unique inputs); enable model requests to score them."
             )
         # Bound in-flight requests and do not enqueue the whole corpus on errors.
         for start in range(0, len(pending), workers):
             batch = pending[start:start + workers]
-            futures = [pool.submit(backend.score_document, clipped[i], [q for _, q, _ in missing])
-                       for i, missing in batch]
-            for (i, missing), future in zip(batch, futures):
-                for (j, _, key), value in zip(missing, future.result(), strict=True):
+            futures = [pool.submit(backend.score_document, text, [questions[j] for j, _ in missing])
+                       for text, _, missing in batch]
+            for (_, rows, missing), future in zip(batch, futures):
+                for (j, key), value in zip(missing, future.result(), strict=True):
                     if value is not None:
                         probs = np.asarray(value, dtype=float)
                         if (probs.shape != (len(OUTCOMES),) or not np.isfinite(probs).all()
                                 or np.any((probs < 0) | (probs > 1))
                                 or not np.isclose(probs.sum(), 1, atol=0.01, rtol=0)):
                             raise RuntimeError("Decision backend returned invalid probabilities.")
-                        matrix[i, j] = probs
+                        matrix[rows, j] = probs
                         value = probs.tolist()
                     db.execute("INSERT OR REPLACE INTO scores VALUES (?, ?)", (key, json.dumps(value)))
                 db.commit()
-                completed += 1
-                if progress_callback is not None:
-                    progress_callback(completed, len(clipped))
+                advance(rows)
     return matrix
