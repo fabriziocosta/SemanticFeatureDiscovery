@@ -3,14 +3,14 @@ import numpy as np
 from semantic_feature_discovery.features import embedding_input, factorize_scores, feature_matrix
 
 
-def test_product_and_two_channels_preserve_expected_distinction():
+def test_applicability_distinguishes_identical_products():
     scores = [[[0.15, 0.05, 0.8], [0, 0, 1]],
               [[0.15, 0.85, 0], [np.nan, np.nan, np.nan]]]
     a, c, product = factorize_scores(scores)
     np.testing.assert_allclose(a, [[0.2, 0], [1, np.nan]])
     np.testing.assert_allclose(c, [[0.75, np.nan], [0.15, np.nan]])
     np.testing.assert_allclose(product, [[0.15, 0], [0.15, np.nan]])
-    np.testing.assert_allclose(feature_matrix(scores, "applicability_product"),
+    np.testing.assert_allclose(feature_matrix(scores),
                                [[0.2, 0.15, 0, 0], [1, 0.15, np.nan, np.nan]])
 
 
@@ -49,3 +49,8 @@ def test_generic_backend_is_swappable_and_cache_is_backend_specific(tmp_path):
     np.testing.assert_allclose(score_with_backend(b, ["Post."], q, cache_path=cache),
                                [[[0.6, 0.2, 0.2]]])
     assert a.calls == b.calls == 1
+
+
+
+def test_empty_input_still_has_two_columns_per_question():
+    assert feature_matrix(np.empty((0, 4, 3))).shape == (0, 8)

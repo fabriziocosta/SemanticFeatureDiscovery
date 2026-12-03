@@ -1,4 +1,4 @@
-"""Shared configuration and paths for notebooks 00–04."""
+"""Shared configuration and paths for the News20 notebooks."""
 from dataclasses import dataclass
 import hashlib
 import json
@@ -50,6 +50,9 @@ def load_experiment(root, filename=None):
     # Toggling permission to make API calls should not invalidate saved results.
     for phase in ("discovery", "decision"):
         fingerprint[phase] = {k: v for k, v in config[phase].items() if k != "run_live"}
+    # Preserve paths from the original notebook defaults after dropping the
+    # obsolete feature_modes option. It is used only for cache compatibility.
+    fingerprint["decision"].setdefault("feature_modes", ["product", "applicability_product"])
     key = hashlib.sha256(json.dumps(fingerprint, sort_keys=True).encode()).hexdigest()[:12]
     files = config["paths"]
     run = root / files["runs"] / f"news20-{'all' if cap is None else cap}-per-class-{key}"

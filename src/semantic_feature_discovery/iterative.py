@@ -15,7 +15,7 @@ from .clustering import ClusterDiscovery
 from .discovery import attach_text, plan_comparisons
 from .models import OpenAIDecisionsBackend, QUESTION_MODEL, Question, generate_questions
 from .ranking import rank_features
-from .transformers import MODES, QuestionFeatureTransformer, _texts
+from .transformers import QuestionFeatureTransformer, _texts
 
 
 @dataclass(frozen=True)
@@ -46,7 +46,7 @@ class IterativeSemanticFeatureDiscovery(QuestionFeatureTransformer):
 
     def __init__(self, *, embedder, clusterer, n_iter=3, question_cap=100,
                  reference_vectorizer=None, reference_components=50, anchor_weight=0.6,
-                 feature_mode="applicability_product", question_generator=None,
+                 question_generator=None,
                  question_model=QUESTION_MODEL, prompt_strategy=None,
                  backend_factory=OpenAIDecisionsBackend, cache_path="runs/decisions.sqlite",
                  question_cache_dir=None, allow_requests=True, workers=6, max_chars=12000,
@@ -54,7 +54,7 @@ class IterativeSemanticFeatureDiscovery(QuestionFeatureTransformer):
                  questions_per_packet=4, screening_per_group=12, min_evidence=0.4,
                  redundancy=0.15, random_state=42):
         super().__init__((), backend_factory=backend_factory, cache_path=cache_path,
-                         feature_mode=feature_mode, workers=workers, max_chars=max_chars,
+                         workers=workers, max_chars=max_chars,
                          allow_requests=allow_requests, question_cap=question_cap)
         self.embedder = embedder
         self.clusterer = clusterer
@@ -79,7 +79,7 @@ class IterativeSemanticFeatureDiscovery(QuestionFeatureTransformer):
     def _bank(self, questions):
         return QuestionFeatureTransformer(
             questions, backend_factory=self.backend_factory, cache_path=self.cache_path,
-            feature_mode=self.feature_mode, workers=self.workers, max_chars=self.max_chars,
+            workers=self.workers, max_chars=self.max_chars,
             allow_requests=self.allow_requests, question_cap=400,
         ).fit(())
 
@@ -178,8 +178,7 @@ class IterativeSemanticFeatureDiscovery(QuestionFeatureTransformer):
                 or not 0 < self.anchor_weight < 1 or self.screening_per_group < 2
                 or min(self.between_limit, self.within_limit) < 0 or self.examples_per_role < 1
                 or self.within_min_size < 4 or not 1 <= self.questions_per_packet <= 100
-                or not 0 <= self.min_evidence <= 1 or self.redundancy < 0
-                or self.feature_mode not in MODES):
+                or not 0 <= self.min_evidence <= 1 or self.redundancy < 0):
             raise ValueError("Invalid iteration, geometry, screening or question settings.")
         if self.embedder is None or self.clusterer is None:
             raise ValueError("Pass configured embedder and clusterer objects.")

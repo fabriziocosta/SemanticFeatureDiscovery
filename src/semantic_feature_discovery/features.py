@@ -31,24 +31,18 @@ def factorize_scores(scores):
     return applicability, conditional, product
 
 
-def feature_matrix(scores, mode="product"):
-    """Return a 2-D embedding input before imputation.
+FEATURE_CHANNELS = ("applicability", "product")
 
-    Two-channel features are interleaved per question. The applicability-
-    conditional mode is included as an ablation, not recommended at low evidence.
-    """
-    applicability, conditional, product = factorize_scores(scores)
+
+def feature_matrix(scores):
+    """Return two interleaved columns per question: applicability and product."""
+    applicability, _, product = factorize_scores(scores)
     if product.ndim != 2:
         raise ValueError("Expected document × question × answer scores.")
-    if mode == "product":
-        return product
-    if mode == "applicability_product":
-        second = product
-    elif mode == "applicability_conditional":
-        second = conditional
-    else:
-        raise ValueError(f"Unknown feature mode: {mode}")
-    return np.stack((applicability, second), axis=-1).reshape(len(product), -1)
+    n_documents, n_questions = product.shape
+    return np.stack((applicability, product), axis=-1).reshape(
+        n_documents, n_questions * len(FEATURE_CHANNELS)
+    )
 
 
 def embedding_input(matrix):

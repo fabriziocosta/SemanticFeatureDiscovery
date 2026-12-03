@@ -11,16 +11,9 @@ from sklearn.utils.validation import check_is_fitted
 
 from .clustering import ClusterDiscovery
 from .discovery import plan_comparisons
-from .features import feature_matrix
+from .features import FEATURE_CHANNELS, feature_matrix
 from .models import OpenAIDecisionsBackend, QUESTION_MODEL, Question, generate_questions, score_with_backend
 from .ranking import rank_features
-
-MODES = {
-    "product": ("product",),
-    "applicability_product": ("applicability", "product"),
-    "applicability_conditional": ("applicability", "conditional_yes"),
-}
-
 
 def _texts(X):
     if isinstance(X, str):
@@ -35,12 +28,11 @@ class QuestionFeatureTransformer(TransformerMixin, BaseEstimator):
     """Score a fixed question bank. fit neither discovers questions nor makes API calls."""
 
     def __init__(self, questions, *, backend_factory=OpenAIDecisionsBackend,
-                 cache_path="runs/decisions.sqlite", feature_mode="applicability_product",
+                 cache_path="runs/decisions.sqlite",
                  workers=4, max_chars=12000, allow_requests=True, question_cap=100):
         self.questions = questions
         self.backend_factory = backend_factory
         self.cache_path = cache_path
-        self.feature_mode = feature_mode
         self.workers = workers
         self.max_chars = max_chars
         self.allow_requests = allow_requests
@@ -53,10 +45,8 @@ class QuestionFeatureTransformer(TransformerMixin, BaseEstimator):
                 or any(not isinstance(q, Question) for q in bank)
                 or len({q.id for q in bank}) != len(bank)):
             raise ValueError("Expected a nonempty bank of unique Questions within the cap.")
-        if self.feature_mode not in MODES:
-            raise ValueError(f"Unknown feature mode: {self.feature_mode}")
         self.questions_ = bank
-        self.n_features_out_ = len(bank) * len(MODES[self.feature_mode])
+        self.n_features_out_ = len(bank) * len(FEATURE_CHANNELS)
         return self
 
     def score_distributions(self, X, *, progress_callback=None):
@@ -75,12 +65,12 @@ class QuestionFeatureTransformer(TransformerMixin, BaseEstimator):
                 backend.close()
 
     def transform_scores(self, scores):
-        """Reuse a cached distribution tensor with this transformer's feature mode."""
+        """Convert a cached distribution tensor to applicability and product."""
         check_is_fitted(self, "questions_")
         scores = np.asarray(scores)
         if scores.ndim != 3 or scores.shape[1] != len(self.questions_):
             raise ValueError("Score tensor question axis does not match the fitted bank.")
-        return feature_matrix(scores, mode=self.feature_mode)
+        return feature_matrix(scores)
 
     def transform(self, X):
         return self.transform_scores(self.score_distributions(X))
@@ -88,7 +78,7 @@ class QuestionFeatureTransformer(TransformerMixin, BaseEstimator):
     def get_feature_names_out(self, input_features=None):
         check_is_fitted(self, "questions_")
         return np.asarray([f"{q.id}__{c}" for q in self.questions_
-                           for c in MODES[self.feature_mode]], dtype=object)
+                           for c in FEATURE_CHANNELS], dtype=object)
 
     def __sklearn_tags__(self):
         tags = super().__sklearn_tags__()
@@ -109,11 +99,11 @@ class SemanticFeatureDiscoveryTransformer(QuestionFeatureTransformer):
     def __init__(self, *, backend_factory=OpenAIDecisionsBackend, question_generator=None,
                  question_model=QUESTION_MODEL, prompt_strategy=None,
                  reference_vectorizer=None, cluster_discovery=None, cache_path="runs/decisions.sqlite",
-                 feature_mode="applicability_product", workers=4, max_chars=12000,
+                 workers=4, max_chars=12000,
                  allow_requests=True, question_cap=100, candidates_per_comparison=6,
                  screening_per_group=12, random_state=42):
         super().__init__((), backend_factory=backend_factory, cache_path=cache_path,
-                         feature_mode=feature_mode, workers=workers, max_chars=max_chars,
+                         workers=workers, max_chars=max_chars,
                          allow_requests=allow_requests, question_cap=question_cap)
         self.question_generator = question_generator
         self.question_model = question_model
@@ -208,7 +198,7 @@ class SemanticFeatureDiscoveryTransformer(QuestionFeatureTransformer):
         if not ranking:
             raise ValueError("No questions met the development evidence and utility thresholds.")
         frozen = QuestionFeatureTransformer(
-            tuple(bank[i] for i, _ in ranking), feature_mode=self.feature_mode,
+            tuple(bank[i] for i, _ in ranking),
             question_cap=self.question_cap,
         ).fit(texts)
         self.questions_ = frozen.questions_
