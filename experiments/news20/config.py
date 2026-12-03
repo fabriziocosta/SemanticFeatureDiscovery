@@ -31,7 +31,8 @@ class Experiment:
 
 
 def data_options(config):
-    return {"per_class": config["num_instances_per_class"], "seed": config["seed"],
+    return {"max_classes": config.get("max_classes"),
+            "per_class": config["num_instances_per_class"], "seed": config["seed"],
             **config["prepare"]}
 
 
@@ -52,10 +53,14 @@ def load_experiment(root, filename=None):
         raise FileNotFoundError("Run notebook 00 first (or set SFD_CONFIG to an existing YAML).")
     config = yaml.safe_load(path.read_text(encoding="utf-8"))
     cap = config["num_instances_per_class"]
+    max_classes = config.get("max_classes")
     if cap is not None and (type(cap) is not int or cap < 1):
         raise ValueError("num_instances_per_class must be a positive integer or null.")
-    phase_keys = {"prepare", "clustering", "discovery", "decision", "seed", "num_instances_per_class"}
-    fingerprint = {key: config[key] for key in phase_keys}
+    if max_classes is not None and (type(max_classes) is not int or max_classes < 1):
+        raise ValueError("max_classes must be a positive integer or null.")
+    phase_keys = {"prepare", "clustering", "discovery", "decision", "seed",
+                  "num_instances_per_class", "max_classes"}
+    fingerprint = {key: config.get(key) for key in phase_keys}
     # Toggling permission to make API calls should not invalidate saved results.
     for phase in ("discovery", "decision"):
         fingerprint[phase] = {k: v for k, v in config[phase].items() if k != "run_live"}
@@ -72,5 +77,7 @@ def load_experiment(root, filename=None):
     fingerprint["clustering"] = {**phase, "method": "hdbscan", "dbscan_eps": old_radius}
     key = hashlib.sha256(json.dumps(fingerprint, sort_keys=True).encode()).hexdigest()[:12]
     files = config["paths"]
-    run = root / files["runs"] / f"news20-{'all' if cap is None else cap}-per-class-{key}"
+    class_tag = "all-classes" if max_classes is None else f"max-{max_classes}-classes"
+    sample_tag = "all-per-class" if cap is None else f"{cap}-per-class"
+    run = root / files["runs"] / f"news20-{class_tag}-{sample_tag}-{key}"
     return Experiment(config, root / files["dataset_cache"] / cache_name(**data_options(config)), run)

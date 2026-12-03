@@ -19,27 +19,34 @@ except ImportError:  # Data preparation remains usable without notebook extras.
 
 from semantic_feature_discovery.cache import load_documents, load_vectors
 
-CACHE_NAME = "news20-tfidf-v1"
+CACHE_NAME = "news20-tfidf-v2"
 SPLITS = ("train", "test")
 REMOVE = ("headers", "footers", "quotes")
 
 
-def cache_name(*, per_class=None, seed=42, remove=REMOVE, ngram_range=(1, 2),
-               min_df=2, sublinear_tf=True):
-    if per_class is None and tuple(remove) == REMOVE and tuple(ngram_range) == (1, 2) and min_df == 2 and sublinear_tf:
+def cache_name(*, max_classes=None, per_class=None, seed=42, remove=REMOVE,
+               ngram_range=(1, 2), min_df=2, sublinear_tf=True):
+    if (max_classes is None and per_class is None and tuple(remove) == REMOVE
+            and tuple(ngram_range) == (1, 2) and min_df == 2 and sublinear_tf):
         return CACHE_NAME
-    key = hashlib.sha256(json.dumps([per_class, seed if per_class is not None else None,
-                                     remove, ngram_range, min_df, sublinear_tf]).encode()).hexdigest()[:10]
-    return f"{CACHE_NAME}-{per_class or 'all'}pc-{key}"
+    key = hashlib.sha256(json.dumps([
+        max_classes, per_class, seed if per_class is not None else None,
+        remove, ngram_range, min_df, sublinear_tf,
+    ]).encode()).hexdigest()[:10]
+    class_part = "all-classes" if max_classes is None else f"{max_classes}-classes"
+    sample_part = "all-per-class" if per_class is None else f"{per_class}-per-class"
+    return f"{CACHE_NAME}-{class_part}-{sample_part}-{key}"
 
 
-def prepare_news20(cache_root: Path, *, per_class=None, seed=42, remove=REMOVE,
+def prepare_news20(cache_root: Path, *, max_classes=None, per_class=None, seed=42, remove=REMOVE,
                    ngram_range=(1, 2), min_df=2, sublinear_tf=True) -> tuple[Path, bool]:
     """Return (cache path, cache hit). Build in a temporary directory first."""
     cache_root = Path(cache_root)
+    if max_classes is not None and (isinstance(max_classes, bool) or not isinstance(max_classes, int) or max_classes < 1):
+        raise ValueError("max_classes must be a positive integer or None.")
     if per_class is not None and (isinstance(per_class, bool) or not isinstance(per_class, int) or per_class < 1):
         raise ValueError("num_instances_per_class must be a positive integer or None.")
-    name = cache_name(per_class=per_class, seed=seed, remove=remove, ngram_range=ngram_range,
+    name = cache_name(max_classes=max_classes, per_class=per_class, seed=seed, remove=remove, ngram_range=ngram_range,
                       min_df=min_df, sublinear_tf=sublinear_tf)
     target = cache_root / name
     expected = ["manifest.json", "features.json"] + [
@@ -58,19 +65,28 @@ def prepare_news20(cache_root: Path, *, per_class=None, seed=42, remove=REMOVE,
                                      dtype=np.float32)
         sizes = {}
         target_names = None
+        selected_classes = None
         for split in tqdm(SPLITS, desc="Preparing 20 Newsgroups", unit="split"):
             dataset = fetch_20newsgroups(subset=split, remove=tuple(remove), shuffle=False)
             if target_names is not None and dataset.target_names != target_names:
                 raise RuntimeError("Newsgroup label order differs across splits.")
             target_names = dataset.target_names
+            current_classes = list(target_names if max_classes is None else target_names[:max_classes])
+            if selected_classes is not None and current_classes != selected_classes:
+                raise RuntimeError("Selected Newsgroup classes differ across splits.")
+            selected_classes = current_classes
             labels = np.asarray(dataset.target)
+            selected_label_ids = np.array([target_names.index(name) for name in selected_classes])
+            selected_mask = np.isin(labels, selected_label_ids)
+            eligible = np.flatnonzero(selected_mask)
             if per_class is None:
-                indices = np.arange(len(labels))
+                indices = eligible
             else:
                 rng = np.random.default_rng(seed + SPLITS.index(split))
                 indices = np.sort(np.concatenate([
-                    rng.choice(group, size=min(per_class, len(group)), replace=False)
-                    for label in np.unique(labels) for group in [np.flatnonzero(labels == label)]
+                    rng.choice(np.flatnonzero(labels == label),
+                               size=min(per_class, int(np.sum(labels == label))), replace=False)
+                    for label in selected_label_ids
                 ]))
             texts = [dataset.data[i] for i in indices]
             features = (vectorizer.fit_transform(texts) if split == "train"
@@ -86,7 +102,9 @@ def prepare_news20(cache_root: Path, *, per_class=None, seed=42, remove=REMOVE,
             json.dumps(vectorizer.get_feature_names_out().tolist()), encoding="utf-8"
         )
         (work / "manifest.json").write_text(json.dumps({
-            "version": name, "num_instances_per_class": per_class, "seed": seed, "dataset": "20 Newsgroups by date", "splits": sizes,
+            "version": name, "max_classes": max_classes, "selected_classes": selected_classes,
+            "num_instances_per_class": per_class, "seed": seed,
+            "dataset": "20 Newsgroups by date", "splits": sizes,
             "target_names": target_names, "removed": list(remove), "shuffle": False,
             "vectorizer": {"type": "tfidf", "ngram_range": list(ngram_range), "min_df": min_df,
                            "sublinear_tf": sublinear_tf, "dtype": "float32", "fit_split": "train"},
