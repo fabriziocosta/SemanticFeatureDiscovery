@@ -29,7 +29,7 @@ Start with [00 · Configure](notebooks/00_configure_experiment.ipynb), then [01 
 | --- | --- |
 | Inspect one discovery round | [02 · Find clusters](notebooks/02_embedding_clustering.ipynb) → [03 · Generate questions](notebooks/03_discover_questions.ipynb) → [04 · Score and embed](notebooks/04_decision_features_embedding.ipynb). Notebook 04 prints a scoring cost estimate before making decisions. |
 | See how unsupervised geometry changes | [05 · Iterate without labels](notebooks/05_iterative_feature_discovery.ipynb). Maps the TF–IDF baseline and each completed round. Reports training ARI and cluster coverage; the true labels are used only for evaluation and display within this notebook. |
-| Test whether the features help classification | [06 · Iterate with labels](notebooks/06_supervised_iterative_feature_discovery.ipynb). Training classes guide discovery. Once all banks are frozen, the same Random Forest setup compares TF–IDF, questions alone and their combination on the official test split. Training cluster homogeneity also credits pure splits within a class. |
+| Test whether the features help classification | [06 · Iterate with labels](notebooks/06_supervised_iterative_feature_discovery.ipynb). Training classes guide discovery. Once all banks are frozen, the same Random Forest setup compares TF–IDF, questions alone and their combination on the official test split. Training cluster homogeneity credits pure splits. The final section plots each question by true test class and reports pairwise AUROC. |
 
 ### Models and API access
 

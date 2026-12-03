@@ -23,3 +23,36 @@ def test_noise_is_excluded_from_homogeneity_but_kept_in_coverage_and_ari():
     none = partition_metrics(targets, [-1] * len(targets))
     assert none["homogeneity_assigned"] is None
     assert none["coverage"] == 0 and none["n_clusters"] == 0
+
+
+def test_pairwise_auc_preserves_direction_and_support_with_missing_scores():
+    from semantic_feature_discovery.evaluation import pairwise_class_separation
+
+    rows = pairwise_class_separation(
+        ["a", "a", "a", "b", "b", "b", "c", "c", "c"],
+        [0.7, 0.8, float("nan"), 0.1, 0.2, 0.3, 0.9, 0.95, 1.0],
+    )
+    ab, ac, bc = rows
+    assert ab["auc"] == ac["auc"] == bc["auc"] == 1.0
+    assert ab["higher_score_class"] == "a"
+    assert ac["higher_score_class"] == bc["higher_score_class"] == "c"
+    assert ab["scored_a"] == 2 and ab["total_a"] == 3
+
+
+def test_pairwise_auc_counts_ties_and_omits_undersupported_pairs():
+    from semantic_feature_discovery.evaluation import pairwise_class_separation
+
+    ab, ac, bc = pairwise_class_separation(
+        ["a", "a", "b", "b", "c", "c"], [0.3, 0.3, 0.3, 0.3, 1, float("nan")],
+    )
+    assert ab["auc"] == 0.5 and ab["higher_score_class"] is None
+    assert ac["auc"] is None and bc["auc"] is None
+    assert ac["scored_b"] == 1 and ac["total_b"] == 2
+
+
+def test_pair_auc_is_rank_probability_with_half_credit_for_ties():
+    from semantic_feature_discovery.evaluation import pairwise_class_separation
+
+    pair, = pairwise_class_separation([0, 0, 1, 1], [0.1, 0.4, 0.4, 0.7])
+    assert pair["auc"] == pytest.approx(0.875)
+    assert pair["higher_score_class"] == "1"
