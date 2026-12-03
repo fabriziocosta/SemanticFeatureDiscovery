@@ -7,6 +7,10 @@ import json
 import math
 from pathlib import Path
 import sqlite3
+from threading import Lock
+from typing import Protocol
+
+from openai import OpenAI
 
 import numpy as np
 
@@ -115,8 +119,8 @@ def _question_payload(q):
     }
 
 
-def _score_one(client, text, questions):
-    body = {"model": DECISION_MODEL, "input": text,
+def _score_one(client, text, questions, *, model):
+    body = {"model": model, "input": text,
             "questions": [_question_payload(q) for q in questions]}
     # Generated Python SDK versions may lag the Decisions endpoint. Use the
     # public SDK extension method to retain its auth, timeout and retry handling.
@@ -142,9 +146,81 @@ def _score_one(client, text, questions):
     return result
 
 
+class DecisionBackend(Protocol):
+    """Scoring contract independent of provider, endpoint and model."""
+
+    @property
+    def cache_identity(self) -> tuple[str, ...]:
+        """Include provider, model and scoring-policy version."""
+
+    def score_document(self, text: str, questions: list[Question]) -> list[list[float] | None]:
+        """Return ordered [yes, no, insufficient evidence] probabilities or None."""
+
+
+class OpenAIDecisionsBackend:
+    """Default adapter for the OpenAI Decisions endpoint."""
+
+    def __init__(self, client=None, *, base_url="https://api.openai.com/v1", model=DECISION_MODEL):
+        self.model = model
+        self._owns_client = client is None
+        self._client = client
+        self._lock = Lock()
+        self.base_url = str(client.base_url if client is not None else base_url).rstrip("/") + "/"
+
+    @property
+    def cache_identity(self):
+        return (self.base_url, self.model, POLICY_VERSION)
+
+    def score_document(self, text, questions):
+        # Lazy init means reading cached scores needs no API key.
+        with self._lock:
+            if self._client is None:
+                self._client = OpenAI(base_url=self.base_url, timeout=90.0, max_retries=2)
+            client = self._client
+        return _score_one(client, text, questions, model=self.model)
+
+    def estimate_cost(self, documents, questions):
+        """Local estimate for the published first-party endpoint; no requests."""
+        if self.base_url != "https://api.openai.com/v1/" or self.model != DECISION_MODEL:
+            return None
+        import tiktoken
+
+        try:
+            encoding = tiktoken.encoding_for_model(self.model)
+        except KeyError:
+            encoding = tiktoken.get_encoding("o200k_base")
+        # Serialised questions are a proxy for per-request API framing.
+        batch = json.dumps({"model": self.model, "input": "",
+                            "questions": [_question_payload(q) for q in questions]},
+                           ensure_ascii=False, separators=(",", ":"))
+        fixed_tokens = len(encoding.encode_ordinary(batch))
+        sizes = [len(encoding.encode_ordinary(text)) for text in documents if text.strip()]
+        tokens = sum(sizes) + len(sizes) * fixed_tokens
+        return {
+            "requests": len(sizes), "input_tokens": tokens,
+            "usd": tokens * 0.10 / 1_000_000,
+            "rate_usd_per_million": 0.10,
+            "source": "https://developers.openai.com/api/docs/guides/decisions#pricing-and-availability",
+            "as_of": "2026-12-03", "tokenizer": encoding.name,
+        }
+
+    def close(self):
+        with self._lock:
+            if self._owns_client and self._client is not None:
+                self._client.close()
+                self._client = None
+
+
 def score_documents(client, documents, questions, *, cache_path: Path, workers=4,
                     max_chars=12000):
-    """Return shape (documents, questions, 3). Refusals are NaN, not negative."""
+    """Compatibility wrapper for callers passing an existing OpenAI client."""
+    return score_with_backend(OpenAIDecisionsBackend(client), documents, questions,
+                              cache_path=cache_path, workers=workers, max_chars=max_chars)
+
+
+def score_with_backend(backend: DecisionBackend, documents, questions, *, cache_path: Path,
+                       workers=4, max_chars=12000, allow_requests=True):
+    """Return (documents, questions, 3). Refusals are NaN, not negative."""
     questions = tuple(questions)
     if (not 1 <= len(questions) <= 400 or len({q.id for q in questions}) != len(questions)
             or workers < 1 or max_chars < 1):
@@ -162,7 +238,7 @@ def score_documents(client, documents, questions, *, cache_path: Path, workers=4
                 continue
             missing = []
             for j, q in enumerate(questions):
-                key = _digest((str(client.base_url), DECISION_MODEL, POLICY_VERSION, text, q.id))
+                key = _digest((*backend.cache_identity, text, q.id))
                 row = db.execute("SELECT value FROM scores WHERE key=?", (key,)).fetchone()
                 if row is None:
                     missing.append((j, q, key))
@@ -172,15 +248,25 @@ def score_documents(client, documents, questions, *, cache_path: Path, workers=4
                         matrix[i, j] = value
             if missing:
                 pending.append((i, missing))
+        if pending and not allow_requests:
+            raise RuntimeError(
+                f"Cache misses for {len(pending):,} documents; enable model requests to score them."
+            )
         # Bound in-flight requests and do not enqueue the whole corpus on errors.
         for start in range(0, len(pending), workers):
             batch = pending[start:start + workers]
-            futures = [pool.submit(_score_one, client, clipped[i], [q for _, q, _ in missing])
+            futures = [pool.submit(backend.score_document, clipped[i], [q for _, q, _ in missing])
                        for i, missing in batch]
             for (i, missing), future in zip(batch, futures):
-                for (j, _, key), value in zip(missing, future.result()):
+                for (j, _, key), value in zip(missing, future.result(), strict=True):
                     if value is not None:
-                        matrix[i, j] = value
+                        probs = np.asarray(value, dtype=float)
+                        if (probs.shape != (len(OUTCOMES),) or not np.isfinite(probs).all()
+                                or np.any((probs < 0) | (probs > 1))
+                                or not np.isclose(probs.sum(), 1, atol=0.01, rtol=0)):
+                            raise RuntimeError("Decision backend returned invalid probabilities.")
+                        matrix[i, j] = probs
+                        value = probs.tolist()
                     db.execute("INSERT OR REPLACE INTO scores VALUES (?, ?)", (key, json.dumps(value)))
                 db.commit()
     return matrix
