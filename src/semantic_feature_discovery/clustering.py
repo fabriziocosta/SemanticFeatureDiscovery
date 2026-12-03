@@ -19,7 +19,7 @@ class ClusterDiscovery(BaseEstimator):
 
     def __init__(self, *, reference_components=50, n_components=3, n_epochs=60,
                  embedder=None, clusterer=None, min_cluster_size=60, min_samples=12,
-                 cluster_selection_method="eom", random_state=42):
+                 cluster_selection_method="eom", random_state=42, normalize_reference=True):
         self.reference_components = reference_components
         self.n_components = n_components
         self.n_epochs = n_epochs
@@ -29,6 +29,7 @@ class ClusterDiscovery(BaseEstimator):
         self.min_samples = min_samples
         self.cluster_selection_method = cluster_selection_method
         self.random_state = random_state
+        self.normalize_reference = normalize_reference
 
     def fit(self, X, y=None):
         X = check_array(X, accept_sparse="csr", dtype=(np.float32, np.float64))
@@ -49,7 +50,8 @@ class ClusterDiscovery(BaseEstimator):
             if data.shape[1] > 1:
                 raise ValueError("Set reference_components before clustering sparse data.")
             data = data.toarray()
-        data = normalize(data)
+        if self.normalize_reference:
+            data = normalize(data)
         embedder = clone(self.embedder) if self.embedder is not None else None
         if embedder is None:
             coordinates = imste_layout(data, n_components=self.n_components,

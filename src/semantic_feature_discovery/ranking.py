@@ -1,31 +1,51 @@
 """Simple development-set ranking for the first supervised prototype."""
+from functools import lru_cache
+
 import numpy as np
 
 
-def rank_features(scores, labels, *, cap=100, min_evidence=0.4, redundancy=0.15):
-    """Rank by class separation × evidence coverage, penalising redundancy."""
+def rank_features(scores, labels, *, cap=100, min_evidence=0.4, redundancy=0.15, contrasts=None):
+    """Rank by separation × evidence coverage, penalising redundancy.
+
+    Optional contrasts contain per-row local labels; -1 excludes a row. Use
+    the best replicated contrast rather than drowning local signals in all
+    other documents. By default use the supplied labels as a single contrast.
+    """
     scores = np.asarray(scores, dtype=float)
     labels = np.asarray(labels)
     if (scores.ndim != 3 or scores.shape[2] != 3 or len(labels) != len(scores)
             or cap < 1 or not 0 <= min_evidence <= 1 or redundancy < 0):
         raise ValueError("Invalid scores, labels or feature ranking options.")
     assessable = np.isfinite(scores).all(axis=2) & (scores[:, :, 2] < 0.5)
-    groups = [labels == name for name in np.unique(labels)]
+    contrast_labels = [labels] if contrasts is None else [np.asarray(c) for c in contrasts]
+    if any(c.shape != (len(labels),) for c in contrast_labels):
+        raise ValueError("Contrast labels must align with scoring rows.")
+    partitions = []
+    for contrast in contrast_labels:
+        scope = np.ones(len(labels), dtype=bool) if contrasts is None else contrast >= 0
+        partitions.append((int(scope.sum()), scope,
+                           [contrast == v for v in np.unique(contrast[scope])]))
     eligible = []
     for j in range(scores.shape[1]):
-        mask = assessable[:, j]
-        values = scores[mask, j, 0]
-        if not len(values) or mask.mean() < min_evidence:
-            continue
-        variance = np.sum((values - values.mean()) ** 2)
-        counts = [int((mask & group).sum()) for group in groups]
-        if variance <= 1e-12 or sum(n >= 2 for n in counts) < 2:
-            continue
-        between = sum(n * (scores[mask & g, j, 0].mean() - values.mean()) ** 2
-                      for n, g in zip(counts, groups) if n)
-        utility = mask.mean() * between / variance
-        eligible.append((j, float(utility)))
+        best = 0.0
+        for size, scope, groups in partitions:
+            mask = assessable[:, j] & scope
+            n = int(mask.sum())
+            if not n or n / size < min_evidence:
+                continue
+            values = scores[mask, j, 0]
+            mean = values.mean()
+            variance = np.sum((values - mean) ** 2)
+            counts = [int((mask & group).sum()) for group in groups]
+            if variance <= 1e-12 or sum(n >= 2 for n in counts) < 2:
+                continue
+            between = sum(n_g * (scores[mask & g, j, 0].mean() - mean) ** 2
+                          for n_g, g in zip(counts, groups) if n_g)
+            best = max(best, n / size * between / variance)
+        if best > 0:
+            eligible.append((j, float(best)))
 
+    @lru_cache(maxsize=None)
     def correlation(i, j):
         valid = assessable[:, i] & assessable[:, j]
         if valid.sum() < 3:
