@@ -1,4 +1,4 @@
-"""Iterate unsupervised question discovery using cloneable sklearn components."""
+"""Iterate question discovery using cloneable sklearn components."""
 from dataclasses import asdict, dataclass
 import hashlib
 import json
@@ -10,11 +10,13 @@ import numpy as np
 from openai import OpenAI
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.base import clone
+from sklearn.utils.validation import check_array, check_is_fitted
 
 from .clustering import ClusterDiscovery
 from .discovery import attach_text, plan_comparisons
 from .models import OpenAIDecisionsBackend, QUESTION_MODEL, Question, generate_questions
 from .ranking import rank_features
+from .supervision import class_comparisons, rank_supervised_questions, validate_labels
 from .transformers import QuestionFeatureTransformer, _texts
 
 
@@ -32,13 +34,17 @@ class DiscoveryRound:
     dropped: int = 0
     prompt_indices: tuple[int, ...] = ()
     screening_indices: tuple[int, ...] = ()
+    class_pairs: tuple[tuple[str, str, float], ...] = ()
 
 
 class IterativeSemanticFeatureDiscovery(QuestionFeatureTransformer):
-    """Unsupervised sklearn transformer with a lexical baseline and n_iter updates.
+    """Sklearn transformer with a lexical baseline and n_iter updates.
 
     Pass configured, cloneable embedder and clusterer prototypes. Each geometry
-    fit clones both. y is accepted for Pipeline compatibility but never used.
+    fit clones both. Set supervision="supervised" to use y in fit. Otherwise
+    y is ignored. Supervised pairs use out-of-fold confusions, and the
+    same label-balanced screening rows are kept out of prompts at every step.
+    classifier defaults to Random Forest; an alternative must support predict_proba.
     The original reference block anchors every iteration; noise doesn't enter
     prompts but all training rows are rescored and can rejoin a later cluster.
     transform uses only the final bank and never fits an embedding or clusterer.
@@ -52,7 +58,7 @@ class IterativeSemanticFeatureDiscovery(QuestionFeatureTransformer):
                  question_cache_dir=None, allow_requests=True, workers=6, max_chars=12000,
                  between_limit=5, within_limit=3, within_min_size=20, examples_per_role=2,
                  questions_per_packet=4, screening_per_group=12, min_evidence=0.4,
-                 redundancy=0.15, random_state=42):
+                 redundancy=0.15, random_state=42, supervision="unsupervised", cv_folds=5, classifier=None):
         super().__init__((), backend_factory=backend_factory, cache_path=cache_path,
                          workers=workers, max_chars=max_chars,
                          allow_requests=allow_requests, question_cap=question_cap)
@@ -75,6 +81,9 @@ class IterativeSemanticFeatureDiscovery(QuestionFeatureTransformer):
         self.min_evidence = min_evidence
         self.redundancy = redundancy
         self.random_state = random_state
+        self.supervision = supervision
+        self.cv_folds = cv_folds
+        self.classifier = classifier
 
     def _bank(self, questions):
         return QuestionFeatureTransformer(
@@ -169,9 +178,9 @@ class IterativeSemanticFeatureDiscovery(QuestionFeatureTransformer):
         return np.column_stack((np.sqrt(self.anchor_weight) * anchor,
                                 np.sqrt(1 - self.anchor_weight) * semantic / norm))
 
-    def _fit(self, X, *, reference_matrix, progress_callback):
+    def _fit(self, X, y, *, reference_matrix, progress_callback):
         for attr in ("questions_", "n_features_out_", "history_", "cluster_discovery_",
-                     "cluster_labels_", "embedding_", "vectorizer_", "n_iter_", "stop_reason_"):
+                     "cluster_labels_", "embedding_", "vectorizer_", "n_iter_", "stop_reason_", "classes_"):
             self.__dict__.pop(attr, None)
         if (not isinstance(self.n_iter, Integral) or isinstance(self.n_iter, bool) or self.n_iter < 1
                 or not isinstance(self.question_cap, Integral) or not 1 <= self.question_cap <= 400
@@ -183,9 +192,25 @@ class IterativeSemanticFeatureDiscovery(QuestionFeatureTransformer):
         if self.embedder is None or self.clusterer is None:
             raise ValueError("Pass configured embedder and clusterer objects.")
 
+        if self.supervision not in ("unsupervised", "supervised"):
+            raise ValueError("supervision must be 'unsupervised' or 'supervised'.")
+        supervised = self.supervision == "supervised"
+        if supervised and (not isinstance(self.cv_folds, Integral) or self.cv_folds < 2
+                           or self.between_limit < 1):
+            raise ValueError("Supervised discovery requires cv_folds >= 2 and between_limit >= 1.")
+        if supervised and self.classifier is not None and not hasattr(self.classifier, "predict_proba"):
+            raise ValueError("The supervised classifier must expose predict_proba.")
+
         texts = self._redact(_texts(X))
         if not texts:
             raise ValueError("Pass at least one document.")
+        if supervised:
+            classes, labels = validate_labels(y, len(texts))
+            valid_labels = np.where([bool(t.strip()) for t in texts], labels, -1)
+            prompt_fixed, screen_fixed = self._split(valid_labels, self.random_state)
+            if (len(np.unique(labels[prompt_fixed])) != len(classes)
+                    or len(np.unique(labels[screen_fixed])) != len(classes)):
+                raise ValueError("Supervised discovery needs four nonempty documents per class.")
         vectorizer = None
         if reference_matrix is None:
             vectorizer = (clone(self.reference_vectorizer) if self.reference_vectorizer is not None
@@ -193,6 +218,9 @@ class IterativeSemanticFeatureDiscovery(QuestionFeatureTransformer):
             reference_matrix = vectorizer.fit_transform(texts)
         elif reference_matrix.shape[0] != len(texts):
             raise ValueError("reference_matrix must have one row per document in the same order.")
+
+        if supervised:
+            reference_matrix = check_array(reference_matrix, accept_sparse="csr", dtype=float)
 
         def notify(step, event, **info):
             if progress_callback is not None:
@@ -206,16 +234,27 @@ class IterativeSemanticFeatureDiscovery(QuestionFeatureTransformer):
         reason = "completed"
         for step in range(1, self.n_iter + 1):
             seed = self.random_state + step if self.random_state is not None else None
-            prompt, screen = self._split(fitted.labels_, seed)
+            if supervised:
+                prompt, screen = prompt_fixed, screen_fixed
+            else:
+                prompt, screen = self._split(fitted.labels_, seed)
             if not len(prompt):
                 reason = "no groups large enough for separate prompts and screening"
                 break
             lookup = {f"row-{i}": int(i) for i in prompt}
-            plans = plan_comparisons(
-                list(lookup), fitted.labels_[prompt], fitted.reference_[prompt],
-                between_limit=self.between_limit, within_limit=self.within_limit,
-                within_min_size=self.within_min_size, per_role=self.examples_per_role, seed=seed,
-            )
+            if supervised:
+                plans = class_comparisons(
+                    reference_matrix, output, fitted.reference_, fitted.labels_,
+                    labels, classes, prompt,
+                    limit=self.between_limit, per_role=self.examples_per_role,
+                    folds=self.cv_folds, seed=self.random_state, classifier=self.classifier,
+                )
+            else:
+                plans = plan_comparisons(
+                    list(lookup), fitted.labels_[prompt], fitted.reference_[prompt],
+                    between_limit=self.between_limit, within_limit=self.within_limit,
+                    within_min_size=self.within_min_size, per_role=self.examples_per_role, seed=seed,
+                )
             if not plans:
                 reason = "no eligible comparison packets"
                 break
@@ -223,16 +262,17 @@ class IterativeSemanticFeatureDiscovery(QuestionFeatureTransformer):
             contrasts, shown = [], set()
             notify(step, "planning", packets=len(plans), screening=len(screen))
             for plan in plans:
-                contrast = self._contrast(plan, fitted, screen, lookup)
-                if min((contrast == 0).sum(), (contrast == 1).sum()) < 2:
-                    continue
+                if not supervised:
+                    contrast = self._contrast(plan, fitted, screen, lookup)
+                    if min((contrast == 0).sum(), (contrast == 1).sum()) < 2:
+                        continue
+                    contrasts.append(contrast)
                 packet = [{**ex, "text": texts[lookup[ex["id"]]][:self.max_chars]}
                           for ex in plan["examples"]]
                 shown.update(lookup[ex["id"]] for ex in packet)
                 for q in self._generate(packet, plan["mode"]):
                     candidates.setdefault(q.id, q)
-                contrasts.append(contrast)
-            if not candidates or not contrasts:
+            if not candidates or (not supervised and not contrasts):
                 reason = "no candidates with eligible screening contrasts"
                 break
 
@@ -244,9 +284,13 @@ class IterativeSemanticFeatureDiscovery(QuestionFeatureTransformer):
                 self._bank(pool[i:i+400]).score_distributions(screening_texts)
                 for i in range(0, len(pool), 400)
             ], axis=1)
-            ranked = rank_features(scores, fitted.labels_[screen], contrasts=contrasts,
-                                   cap=self.question_cap, min_evidence=self.min_evidence,
-                                   redundancy=self.redundancy)
+            ranking_opts = dict(cap=self.question_cap, min_evidence=self.min_evidence,
+                                redundancy=self.redundancy)
+            if supervised:
+                ranked = rank_supervised_questions(scores, labels[screen], **ranking_opts)
+            else:
+                ranked = rank_features(scores, fitted.labels_[screen], contrasts=contrasts,
+                                       **ranking_opts)
             if not ranked:
                 reason = "no questions passed screening"
                 break
@@ -263,6 +307,8 @@ class IterativeSemanticFeatureDiscovery(QuestionFeatureTransformer):
             history.append(DiscoveryRound(
                 step, fitted.labels_, fitted.embedding_, kept, ranking, len(set(candidates) - old),
                 len(new-old), len(old-new), tuple(sorted(shown)), tuple(map(int, screen)),
+                tuple((p["class_names"][0], p["class_names"][1], p["oof_confusion"])
+                      for p in plans) if supervised else (),
             ))
             bank, output = kept, matrix
             notify(step, "geometry", clusters=len(np.unique(fitted.labels_[fitted.labels_ >= 0])),
@@ -275,11 +321,35 @@ class IterativeSemanticFeatureDiscovery(QuestionFeatureTransformer):
             # Preserve diagnostics (including the lexical baseline) on a failed pilot.
             raise ValueError(f"No semantic update could be fitted: {reason}.")
         self.questions_, self.n_features_out_ = bank, output.shape[1]
+        if supervised:
+            self.classes_ = classes
         return output
 
+    def transform_rounds(self, X, *, allow_requests=None):
+        """Return step -> feature matrix for every frozen semantic bank.
+
+        Score the union of questions once per document, in backend-sized
+        chunks, and slice into each round's feature order. Step 0 is lexical
+        and has no question features. No layout, clustering, or label is used.
+        """
+        check_is_fitted(self, "questions_")
+        texts = self._redact(_texts(X))
+        rounds = self.history_[1:]
+        union = tuple({q.id: q for step in rounds for q in step.questions}.values())
+        blocks = []
+        for start in range(0, len(union), 400):
+            transformer = self._bank(union[start:start + 400])
+            if allow_requests is not None:
+                transformer.set_params(allow_requests=allow_requests)
+            blocks.append(transformer.transform(texts))
+        values = np.hstack(blocks)
+        columns = {q.id: (2 * i, 2 * i + 1) for i, q in enumerate(union)}
+        return {step.step: values[:, [i for q in step.questions for i in columns[q.id]]]
+                for step in rounds}
+
     def fit(self, X, y=None, *, reference_matrix=None, progress_callback=None):
-        self._fit(X, reference_matrix=reference_matrix, progress_callback=progress_callback)
+        self._fit(X, y, reference_matrix=reference_matrix, progress_callback=progress_callback)
         return self
 
     def fit_transform(self, X, y=None, *, reference_matrix=None, progress_callback=None):
-        return self._fit(X, reference_matrix=reference_matrix, progress_callback=progress_callback)
+        return self._fit(X, y, reference_matrix=reference_matrix, progress_callback=progress_callback)

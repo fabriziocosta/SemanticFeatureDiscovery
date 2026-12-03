@@ -12,7 +12,7 @@ See the [white paper](docs/white-paper.md) for the full proposal, evaluation des
 
 ## First experiment: 20 Newsgroups
 
-Start in `notebooks/`. Run 00 and 01 first; notebook 05 is an alternative to running 02–04 separately:
+Start in `notebooks/`. Run 00 and 01 first; notebooks 05 and 06 are alternatives to running 02–04 separately:
 
 | Notebook | Output |
 | --- | --- |
@@ -22,6 +22,7 @@ Start in `notebooks/`. Run 00 and 01 first; notebook 05 is an alternative to run
 | [03 · Discover questions](notebooks/03_discover_questions.ipynb) | Ranked IMSTE comparisons, sampled document IDs and roles, and, in live mode, separate question banks for between- and within-cluster contrasts. |
 | [04 · Decision features and embedding](notebooks/04_decision_features_embedding.ipynb) | Cached applicability and product features, a cost estimate before scoring, and matched cluster/class plots of one embedding. |
 | [05 · Iterative semantic feature discovery](notebooks/05_iterative_feature_discovery.ipynb) | A TF–IDF baseline plus three discovery and reclustering rounds, with 2D maps and Adjusted Rand Index (ARI) against the true training labels. |
+| [06 · Supervised iterative feature discovery](notebooks/06_supervised_iterative_feature_discovery.ipynb) | Use training-class confusions to discover features, with Random Forests evaluated on the untouched official test split. |
 
 The notebooks use [20 Newsgroups](https://scikit-learn.org/stable/modules/generated/sklearn.datasets.fetch_20newsgroups.html). The active YAML is `runs/experiment.yaml`; `SFD_CONFIG` can point at a saved snapshot. Each configuration writes its own run directory. Cached documents, vectors, clusters, and model outputs stay local under `data/cache/` and `runs/`. The source data is not redistributed with the project.
 
@@ -70,6 +71,13 @@ estimator = IterativeSemanticFeatureDiscovery(
 X_train = estimator.fit_transform(train_posts)
 X_test = estimator.transform(test_posts)
 ```
+
+Set `supervision="supervised"` on the iterative transformer and call
+`estimator.fit_transform(train_posts, train_labels)` to enable class-guided
+discovery. Out-of-fold Random Forest predictions prioritise confusing class pairs. Discovery
+uses a fixed training screening split not shown in prompts, and ranks questions
+as two-column blocks. By default, the iterative transformer remains
+unsupervised and ignores `y`; `transform` never needs labels in either mode.
 
 Notebook 05 keeps a lexical anchor so points left unassigned by one round can rejoin later. It reuses per-document/question score caches and saves the maps and metrics for every completed round. ARI is reported with noise grouped, on each round's inliers and on the same documents assigned in every round; these are descriptive training metrics, not a held-out test result.
 

@@ -52,7 +52,12 @@ def generate_questions(client, examples, *, limit=12, model=QUESTION_MODEL, mode
                        strategy=None, allow_empty=False):
     """Generate single-document questions, retaining cited discovery IDs."""
     objectives = {
-        "supervised": "Distinguish the supplied classes.",
+        "supervised": (
+            "Distinguish the supplied classes by recurring semantic properties. Use the typical "
+            "posts to identify shared themes and the hard posts to find what the classifier "
+            "misses. Do not name the classes or use headers, signatures, identifiers, or "
+            "source labels as shortcuts."
+        ),
         "between_groups": "Distinguish the neighbouring groups by recurring differences.",
         "within_group": "Hold the parent theme fixed; distinguish concrete, recurring differences.",
     }

@@ -118,3 +118,71 @@ def test_rank_can_keep_a_question_that_only_splits_a_subgroup():
     assert rank_features(scores, parent) == []
     ranked = rank_features(scores, parent, contrasts=[np.array([0, 0, 1, 1, -1, -1, -1, -1])])
     assert ranked[0][0] == 0 and ranked[0][1] == pytest.approx(1)
+
+
+def test_supervised_rounds_use_labels_and_a_permanent_screen(tmp_path):
+    FakeDecision.calls.clear()
+    docs = [f"topic{c} message {i}" for c in range(3) for i in range(8)]
+    y = np.repeat(["first", "second", "third"], 8)
+    x = np.repeat(np.eye(3), 8, axis=0)
+    modes = []
+
+    def generator(examples, *, mode, limit):
+        modes.append(mode)
+        assert {e["label"] for e in examples} <= set(y)
+        assert len({e["label"] for e in examples}) == 2
+        assert {"typical", "hard"} <= {e["role"] for e in examples}
+        return BANK
+
+    t = clone(IterativeSemanticFeatureDiscovery(
+        embedder=IdentityEmbedder(), clusterer=Groups(), supervision="supervised",
+        cv_folds=4, n_iter=3, question_cap=2, reference_components=None,
+        question_generator=generator, backend_factory=FakeDecision,
+        cache_path=tmp_path / "supervised.sqlite",
+    ))
+    with pytest.raises(ValueError, match="requires one class label"):
+        t.fit(docs, reference_matrix=x)
+    z = t.fit_transform(docs, y, reference_matrix=x)
+    assert t.n_iter_ == 3 and z.shape == (24, 4)
+    assert set(modes) == {"supervised"}
+    np.testing.assert_array_equal(t.classes_, np.unique(y))
+    screen = t.history_[1].screening_indices
+    assert len(screen) == 6
+    for step in t.history_[1:]:
+        assert step.screening_indices == screen
+        assert not set(step.prompt_indices).intersection(screen)
+        assert step.class_pairs
+    calls = len(FakeDecision.calls)
+    held = t.transform_rounds(["topic0 new", "topic2 new"])
+    assert len(held) == 3 and held[3].shape == (2, 4)
+    assert len(FakeDecision.calls) == calls + 2
+    np.testing.assert_allclose(held[3], t.transform(["topic0 new", "topic2 new"]))
+    np.testing.assert_allclose(t.transform_rounds(docs, allow_requests=False)[3], z)
+
+
+def test_confusion_pairs_prioritize_errors_over_geometry(monkeypatch):
+    from semantic_feature_discovery import supervision
+
+    y = np.repeat(np.arange(3), 4)
+    predicted = np.repeat([2, 1, 0], 4)
+    monkeypatch.setattr(supervision, "oof_class_probabilities",
+                        lambda *a, **k: (np.arange(3), np.eye(3)[predicted]))
+    x = y[:, None].astype(float)
+    plan, = supervision.class_comparisons(
+        x, None, x, y, y, np.array(["A", "B", "C"]), np.arange(len(y)),
+        limit=1, per_role=1, folds=2, seed=42,
+    )
+    assert plan["class_names"] == ["A", "C"]
+    assert plan["oof_confusion"] == 1.0
+
+
+def test_supervised_ranking_adds_complementary_question_and_skips_duplicate():
+    from semantic_feature_discovery.supervision import rank_supervised_questions
+
+    y = np.repeat([0, 1, 2], 4)
+    # Constant yes; the assessability of the first two duplicate blocks
+    # discriminates class 0. The third block adds class 1 information.
+    a = np.stack([np.where(y == c, .95, .3) for c in (0, 0, 1)], axis=1)
+    scores = np.stack([np.full_like(a, .1), a - .1, 1 - a], axis=2)
+    ranked = rank_supervised_questions(scores, y, cap=3, min_evidence=.4, redundancy=.15)
+    assert {i for i, _ in ranked} in ({0, 2}, {1, 2})
