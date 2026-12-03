@@ -56,3 +56,30 @@ def test_pair_auc_is_rank_probability_with_half_credit_for_ties():
     pair, = pairwise_class_separation([0, 0, 1, 1], [0.1, 0.4, 0.4, 0.7])
     assert pair["auc"] == pytest.approx(0.875)
     assert pair["higher_score_class"] == "1"
+
+
+def test_class_vs_rest_uses_one_direction_across_all_other_classes():
+    from semantic_feature_discovery.evaluation import class_vs_rest_separation, pairwise_class_separation
+
+    # B perfectly separates from A and C in opposite directions. It is
+    # not identifiable by consistently high (or consistently low) scores.
+    pairs = pairwise_class_separation(
+        ["a", "a", "b", "b", "c", "c"], [0.1, 0.2, 0.4, 0.5, 0.8, 0.9]
+    )
+    report = class_vs_rest_separation(pairs)
+    assert report["a"] == {"auc": 1.0, "direction": "lower", "scored": 2, "total": 2}
+    assert report["b"]["auc"] == 0.5 and report["b"]["direction"] is None
+    assert report["c"]["auc"] == 1.0 and report["c"]["direction"] == "higher"
+
+
+def test_class_vs_rest_weights_rivals_equally_and_requires_valid_comparisons():
+    from semantic_feature_discovery.evaluation import class_vs_rest_separation, pairwise_class_separation
+
+    labels = ["a"] * 2 + ["b"] * 20 + ["c"] * 2
+    scores = [0.5] * 2 + [0.1] * 20 + [0.5] * 2
+    report = class_vs_rest_separation(pairwise_class_separation(labels, scores))
+    assert report["a"]["auc"] == 0.75  # Mean of 1 vs B and 0.5 vs C, not pooled.
+    scores[-1] = float("nan")
+    assert all(r["auc"] is None for r in
+               class_vs_rest_separation(pairwise_class_separation(labels, scores)).values())
+    assert class_vs_rest_separation([]) == {}
