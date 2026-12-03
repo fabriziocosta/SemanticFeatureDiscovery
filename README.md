@@ -12,18 +12,39 @@ See the [white paper](docs/white-paper.md) for the full proposal, evaluation des
 
 ## First experiment: 20 Newsgroups
 
-The [baseline notebook](notebooks/00_20newsgroups_baseline.ipynb) compares TF–IDF with a small, fixed bank of lexical question indicators. It uses the official train/test split and ranks the questions on a separate development set. It runs locally without an API key. LLM-generated questions, semantic scoring and the IMSTE loop are planned, not implemented in this notebook.
+Start in `notebooks/` and run these in order:
 
-From the repository root, with Python 3.10 or newer:
+| Notebook | Output |
+| --- | --- |
+| [01 · Prepare](notebooks/01_prepare_news20.ipynb) | Cached text, document IDs, official split labels and sparse TF–IDF vectors. The vectorizer is fitted on training data only. |
+| [02 · IMSTE and DBSCAN](notebooks/02_imste_dbscan.ipynb) | Density groups in configurable IMSTE coordinates (3D by default), a separate 2D view, and an inlier-only assignment table for discovery. |
+| [03 · Discover questions](notebooks/03_discover_questions.ipynb) | Ranked IMSTE comparisons, sampled document IDs and roles, and, in live mode, separate question banks for between- and within-cluster contrasts. |
+
+The notebooks use [20 Newsgroups](https://scikit-learn.org/stable/modules/generated/sklearn.datasets.fetch_20newsgroups.html). Cached documents, vectors, clusters, and model outputs stay local under `data/cache/` and `runs/`. The source data is not redistributed with the project.
+
+Install on Python 3.10 or newer and select that environment as the notebook kernel:
 
 ~~~sh
 python3 -m venv .venv
 source .venv/bin/activate
-python -m pip install -r requirements-notebooks.txt
-jupyter nbconvert --to notebook --execute notebooks/00_20newsgroups_baseline.ipynb --output-dir /tmp
+python -m pip install -e '.[notebooks,test]'
+python -m pytest
 ~~~
 
-The dataset is fetched and cached by scikit-learn on the first run; it is not included in the repository. See the [dataset documentation](https://scikit-learn.org/stable/modules/generated/sklearn.datasets.fetch_20newsgroups.html) for its provenance and loader options.
+## OpenAI generation and scoring
+
+[GPT-6.2 Sol](https://developers.openai.com/api/docs/models/gpt-6.2-sol) proposes questions using the Responses API. Notebook 03 loads a domain-general [YAML strategy](prompts/question_discovery.yaml) and only sends sampled posts when live mode is enabled. Set `OPENAI_API_KEY` in the environment, then set `SFD_RUN_OPENAI=1` or turn on `RUN_OPENAI` in the notebook. Generation is capped by the notebook's pair and question budgets.
+
+The scorer uses [GPT-6 Luna through the Decisions API](https://developers.openai.com/api/docs/guides/decisions), with several questions per document. It preserves yes, no and insufficient-evidence probabilities as separate entries and caches scores locally. Refusals are missing values. The outputs are model probabilities, not human-calibrated probabilities.
+
+The initial supervised command uses disjoint training samples for question generation and ranking. Test documents are not scored unless requested. It prints a request plan by default:
+
+~~~sh
+python -m experiments.news20
+python -m experiments.news20 --run --candidates 12 --cap 100 --test-per-class 2
+~~~
+
+Notebook 03's unsupervised banks are candidates for a later screening and scoring notebook. Neither protocol sends documents or incurs API costs by default.
 
 ## Licence
 

@@ -7,3 +7,11 @@ __pycache__/
 *.py[cod]
 .pytest_cache/
 .ruff_cache/
+/data/cache/
+/runs/
+
+# Local package and notebook outputs
+*.egg-info/
+.ipynb_checkpoints/
+/dist/
+/build/
