@@ -10,6 +10,11 @@ import scipy.sparse as sp
 import sklearn
 from sklearn.datasets import fetch_20newsgroups
 from sklearn.feature_extraction.text import TfidfVectorizer
+try:
+    from tqdm.auto import tqdm
+except ImportError:  # Data preparation remains usable without notebook extras.
+    def tqdm(iterable, **kwargs):
+        return iterable
 
 from semantic_feature_discovery.cache import load_documents, load_vectors
 
@@ -38,7 +43,7 @@ def prepare_news20(cache_root: Path) -> tuple[Path, bool]:
                                      dtype=np.float32)
         sizes = {}
         target_names = None
-        for split in SPLITS:
+        for split in tqdm(SPLITS, desc="Preparing 20 Newsgroups", unit="split"):
             dataset = fetch_20newsgroups(subset=split, remove=REMOVE, shuffle=False)
             if target_names is not None and dataset.target_names != target_names:
                 raise RuntimeError("Newsgroup label order differs across splits.")

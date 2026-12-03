@@ -23,18 +23,16 @@ Start in `notebooks/` and run these in order:
 
 The notebooks use [20 Newsgroups](https://scikit-learn.org/stable/modules/generated/sklearn.datasets.fetch_20newsgroups.html). Cached documents, vectors, clusters, and model outputs stay local under `data/cache/` and `runs/`. The source data is not redistributed with the project.
 
-Install on Python 3.10 or newer and select that environment as the notebook kernel:
+Use the same Python 3.10+ environment for installing the project and selecting the notebook kernel:
 
 ~~~sh
-python3 -m venv .venv
-source .venv/bin/activate
 python -m pip install -e '.[notebooks,test]'
 python -m pytest
 ~~~
 
 ## OpenAI generation and scoring
 
-[GPT-6.2 Sol](https://developers.openai.com/api/docs/models/gpt-6.2-sol) proposes questions using the Responses API. Notebook 03 loads a domain-general [YAML strategy](prompts/question_discovery.yaml) and only sends sampled posts when live mode is enabled. Set `OPENAI_API_KEY` in the environment, then set `SFD_RUN_OPENAI=1` or turn on `RUN_OPENAI` in the notebook. Generation is capped by the notebook's pair and question budgets.
+[GPT-6.2 Sol](https://developers.openai.com/api/docs/models/gpt-6.2-sol) proposes questions using the Responses API. Notebook 03 loads a domain-general [YAML strategy](prompts/question_discovery.yaml) and sends sampled posts to OpenAI by default. Set `OPENAI_API_KEY` in the environment; set `RUN_OPENAI = False` in the notebook for plan-only mode. Generation is capped by the notebook's pair and question budgets.
 
 The scorer uses [GPT-6 Luna through the Decisions API](https://developers.openai.com/api/docs/guides/decisions), with several questions per document. It preserves yes, no and insufficient-evidence probabilities as separate entries and caches scores locally. Refusals are missing values. The outputs are model probabilities, not human-calibrated probabilities.
 

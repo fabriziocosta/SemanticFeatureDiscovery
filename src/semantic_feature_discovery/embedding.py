@@ -2,6 +2,12 @@
 from dataclasses import dataclass
 
 import numpy as np
+
+try:
+    from tqdm.auto import tqdm
+except ImportError:  # Keep the core package usable without notebook extras.
+    def tqdm(iterable, **kwargs):
+        return iterable
 from sklearn.cluster import DBSCAN
 from sklearn.metrics import silhouette_score
 from sklearn.neighbors import NearestNeighbors
@@ -14,7 +20,7 @@ def imste_layout(X, *, n_components, n_epochs, seed):
     return IteratedMinimumSpanningTreeEmbedder(
         n_components=n_components, n_epochs=n_epochs, n_msts=3,
         metric="euclidean", mst_method="famst", mst_neighbors=min(15, len(X) - 1),
-        gravity_strength=0.0, mean_shift_iterations=0, random_state=seed,
+        gravity_strength=0.0, mean_shift_iterations=0, random_state=seed, verbose=True,
     ).fit_transform(X)
 
 
@@ -36,7 +42,7 @@ def dbscan_search(X, *, min_samples, eps, quantiles, seed):
     radii = [float(eps)] if eps is not None else np.unique(np.quantile(dists, quantiles))
     rng = np.random.default_rng(seed)
     rows = []
-    for radius in radii:
+    for radius in tqdm(radii, desc="DBSCAN radius sweep", unit="radius"):
         if radius <= 0:
             continue
         labels = DBSCAN(eps=float(radius), min_samples=min_samples, n_jobs=-1).fit_predict(X)

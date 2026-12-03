@@ -219,7 +219,7 @@ def score_documents(client, documents, questions, *, cache_path: Path, workers=4
 
 
 def score_with_backend(backend: DecisionBackend, documents, questions, *, cache_path: Path,
-                       workers=4, max_chars=12000, allow_requests=True):
+                       workers=4, max_chars=12000, allow_requests=True, progress_callback=None):
     """Return (documents, questions, 3). Refusals are NaN, not negative."""
     questions = tuple(questions)
     if (not 1 <= len(questions) <= 400 or len({q.id for q in questions}) != len(questions)
@@ -230,11 +230,15 @@ def score_with_backend(backend: DecisionBackend, documents, questions, *, cache_
     cache_path.parent.mkdir(parents=True, exist_ok=True)
     matrix = np.full((len(clipped), len(questions), len(OUTCOMES)), np.nan, dtype=np.float32)
     pending = []
+    completed = 0
     with closing(sqlite3.connect(cache_path)) as db, ThreadPoolExecutor(max_workers=workers) as pool:
         db.execute("CREATE TABLE IF NOT EXISTS scores (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
         for i, text in enumerate(clipped):
             if not text.strip():
                 matrix[i, :, :] = (0, 0, 1)
+                completed += 1
+                if progress_callback is not None:
+                    progress_callback(completed, len(clipped))
                 continue
             missing = []
             for j, q in enumerate(questions):
@@ -248,6 +252,10 @@ def score_with_backend(backend: DecisionBackend, documents, questions, *, cache_
                         matrix[i, j] = value
             if missing:
                 pending.append((i, missing))
+            else:
+                completed += 1
+                if progress_callback is not None:
+                    progress_callback(completed, len(clipped))
         if pending and not allow_requests:
             raise RuntimeError(
                 f"Cache misses for {len(pending):,} documents; enable model requests to score them."
@@ -269,4 +277,7 @@ def score_with_backend(backend: DecisionBackend, documents, questions, *, cache_
                         value = probs.tolist()
                     db.execute("INSERT OR REPLACE INTO scores VALUES (?, ?)", (key, json.dumps(value)))
                 db.commit()
+                completed += 1
+                if progress_callback is not None:
+                    progress_callback(completed, len(clipped))
     return matrix
