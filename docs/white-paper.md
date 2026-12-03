@@ -1,7 +1,7 @@
 # Iterative Semantic Feature Discovery
 ## Learning interpretable document representations through contrastive questions and multilevel minimum spanning trees
 
-**Research white paper · Version 3 · 3 December 2026 · Conceptual proposal**
+**Research white paper · Version 4 · 3 December 2026 · Conceptual proposal**
 
 ## Abstract
 
@@ -38,6 +38,25 @@ The architecture has three independently configurable components:
 - **Numerical learner:** a classifier, embedding algorithm or clustering procedure that uses the resulting feature matrix and identifies where additional features may be useful.
 
 For a binary generative decision model, one implementation uses the normalised probabilities of the allowed answer tokens. A discriminative alternative predicts a score directly. We also propose testing a three-way answer policy (supported, contradicted, insufficient evidence), particularly for scientific text, where a missing statement should not automatically be interpreted as evidence against it. A document may provide strong evidence for a weak effect, or weak evidence for a strong effect: model confidence and the magnitude of the property must be kept distinct.
+
+
+### 2.1 Applicability, conditional affirmation, and the product
+
+For a document and question, distinguish **applicability** $a_q(x)$ from **conditional affirmation** $c_q(x)$. Here applicability means that the supplied document contains enough evidence for an answer, not merely that it concerns the same topic. The conditional score asks how strongly the model favours yes given that the question is answerable. Both lie in $[0,1]$ when defined.
+
+The compact feature is $s_q(x)=a_q(x)c_q(x)$. If these quantities are calibrated estimates of the corresponding event and conditional event, this product is the joint probability that the document is assessable and supports yes. The second factor is not confidence in whichever answer the model chose: a confident no should have a low conditional yes score.
+
+A three-way model supplies $p_Y$, $p_N$ and $p_U$ for yes, no and insufficient evidence. Set $a_q=p_Y+p_N$ and, when $a_q>0$, set $c_q=p_Y/(p_Y+p_N)$. Then $s_q=p_Y$. The factorisation makes the interpretation explicit but does not provide a new scalar when both factors come from this same distribution. If $a_q=0$, define the product as zero and leave the conditional score undefined. A model refusal is missing data, not a zero or a judgement that the question is unanswerable.
+
+The product can hide an important difference. A primarily unassessable document with $a_q=0.2$ and $c_q=0.75$ and an assessable document with $a_q=1$ and $c_q=0.15$ both have $s_q=0.15$. We therefore cache the raw three-way scores and both factors, and compare these representations on the same documents and questions:
+
+| Representation | Coordinates per question | What it retains |
+|---|---|---|
+| Product | $(s_q)$ | Compact joint support for yes. |
+| Applicability and product | $(a_q,s_q)$ | Distinguishes low evidence from evidence against; avoids giving unstable conditional scores full weight when applicability is low. Recommended two-channel starting point. |
+| Applicability and conditional affirmation | $(a_q,c_q)$ | Exposes the two factors directly. Useful as an ablation, but needs a policy for undefined scores and a geometry that does not over-weight conditional values at low applicability. |
+
+The recommended two-channel variant retains the three-way distribution: $p_U=1-a_q$ and $p_N=a_q-s_q$. The feature cap counts retained **questions**, not coordinates; a cap of 100 questions gives at most 100 product coordinates or 200 paired coordinates, without doubling decisions requests when both come from the same response. Compare whether the applicability channel adds useful structure or merely tracks document length or evidence availability. If the intended notion of applicability is *topical relevance* rather than answerability, annotate it separately and estimate the yes score conditional on that same definition before multiplying. That alternative is a separate experiment.
 
 ## 3. Supervised semantic feature discovery
 
@@ -340,7 +359,7 @@ The numbers are hypothetical. After these features are added, the resistance gro
 | Global only, local only, both | Contribution of complementary discovery mechanisms |
 | Local discovery using original, semantic or mixed geometry | Recovery of lost information |
 | IMSTE versus alternative embedding or direct high-dimensional clustering | Contribution of the embedding method |
-| Binary versus continuous versus three-way answers | Contribution of score representation |
+| Product versus applicability-and-product versus the two raw factors | Effect of retaining answerability on geometry and evaluation |
 | Replacement versus accumulation with selection | Stability and compactness |
 
 Compare methods at matched question counts, generator token budgets and decision inference budgets. Suggested feature counts for initial experiments are 25, 50, 100, 200 and 500; these are proposed settings rather than empirical recommendations.
@@ -490,7 +509,7 @@ INSUFFICIENT_EVIDENCE: the text is silent, ambiguous or too incomplete to decide
 Do not infer an unstated answer from the topic or from outside knowledge.
 ~~~
 
-The exact annotation rule depends on the question. “Does the method estimate the number of clusters?” asks about a method and can be undecidable from a short abstract. “Does this abstract explicitly report the number of clusters?” asks about a mention in the supplied text; a complete abstract without that mention can legitimately score no. For a three-way scorer, retain the three scores, or preserve the affirmative score and a separate evidence-availability signal. Do not silently turn insufficient evidence into a negative label.
+The exact annotation rule depends on the question. “Does the method estimate the number of clusters?” asks about a method and can be undecidable from a short abstract. “Does this abstract explicitly report the number of clusters?” asks about a mention in the supplied text; a complete abstract without that mention can legitimately score no. For a three-way scorer, retain the three scores. Use the product or the applicability-and-product pair from Section 2.1 to build features; do not silently turn insufficient evidence into a negative label.
 
 ### A.5 Worked examples
 
