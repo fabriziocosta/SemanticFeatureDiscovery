@@ -46,6 +46,8 @@ Set `decision.workers` to cap in-flight scoring requests per process (default 6)
 
 The [unsupervised](prompts/question_discovery.yaml) and [supervised](prompts/supervised_question_discovery.yaml) prompt strategies are editable YAML files. The notebooks make live calls from notebook 03 onward when enabled. Set `SFD_RUN_MODELS=0` to prevent model requests (`SFD_RUN_OPENAI=0` still works). Notebook 03 can still plan packets; scoring and iterative notebooks require cache hits. Never put an API key in the workspace YAML.
 
+On macOS, notebook 00 enables `credentials.openrouter_macos_keychain` so a live OpenRouter notebook can use the `openrouter.ai` generic password item when `OPENROUTER_API_KEY` is missing. The environment variable takes precedence. Disable the setting to use environment credentials only. The key is never written to experiment files or printed.
+
 A live run sends sampled prompt text to the generator and uncached scoring inputs to the decision backend. Local caches under `data/cache/` and `runs/` are ignored by Git. Identical scoring inputs share requests without merging document rows. The question cap limits feature width, not total API spend across rounds.
 
 ## Use it from Python
