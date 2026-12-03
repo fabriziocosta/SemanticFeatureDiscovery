@@ -1,5 +1,6 @@
 """Prepare reusable text and vector artefacts without fitting on test data."""
 
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -23,10 +24,24 @@ SPLITS = ("train", "test")
 REMOVE = ("headers", "footers", "quotes")
 
 
-def prepare_news20(cache_root: Path) -> tuple[Path, bool]:
+def cache_name(*, per_class=None, seed=42, remove=REMOVE, ngram_range=(1, 2),
+               min_df=2, sublinear_tf=True):
+    if per_class is None and tuple(remove) == REMOVE and tuple(ngram_range) == (1, 2) and min_df == 2 and sublinear_tf:
+        return CACHE_NAME
+    key = hashlib.sha256(json.dumps([per_class, seed if per_class is not None else None,
+                                     remove, ngram_range, min_df, sublinear_tf]).encode()).hexdigest()[:10]
+    return f"{CACHE_NAME}-{per_class or 'all'}pc-{key}"
+
+
+def prepare_news20(cache_root: Path, *, per_class=None, seed=42, remove=REMOVE,
+                   ngram_range=(1, 2), min_df=2, sublinear_tf=True) -> tuple[Path, bool]:
     """Return (cache path, cache hit). Build in a temporary directory first."""
     cache_root = Path(cache_root)
-    target = cache_root / CACHE_NAME
+    if per_class is not None and (isinstance(per_class, bool) or not isinstance(per_class, int) or per_class < 1):
+        raise ValueError("num_instances_per_class must be a positive integer or None.")
+    name = cache_name(per_class=per_class, seed=seed, remove=remove, ngram_range=ngram_range,
+                      min_df=min_df, sublinear_tf=sublinear_tf)
+    target = cache_root / name
     expected = ["manifest.json", "features.json"] + [
         f"{split}.{suffix}" for split in SPLITS for suffix in ("jsonl", "npz")
     ]
@@ -37,22 +52,33 @@ def prepare_news20(cache_root: Path) -> tuple[Path, bool]:
 
     cache_root.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=".news20-", dir=cache_root) as scratch:
-        work = Path(scratch) / CACHE_NAME
+        work = Path(scratch) / name
         work.mkdir()
-        vectorizer = TfidfVectorizer(ngram_range=(1, 2), min_df=2, sublinear_tf=True,
+        vectorizer = TfidfVectorizer(ngram_range=tuple(ngram_range), min_df=min_df, sublinear_tf=sublinear_tf,
                                      dtype=np.float32)
         sizes = {}
         target_names = None
         for split in tqdm(SPLITS, desc="Preparing 20 Newsgroups", unit="split"):
-            dataset = fetch_20newsgroups(subset=split, remove=REMOVE, shuffle=False)
+            dataset = fetch_20newsgroups(subset=split, remove=tuple(remove), shuffle=False)
             if target_names is not None and dataset.target_names != target_names:
                 raise RuntimeError("Newsgroup label order differs across splits.")
             target_names = dataset.target_names
-            features = (vectorizer.fit_transform(dataset.data) if split == "train"
-                        else vectorizer.transform(dataset.data))
+            labels = np.asarray(dataset.target)
+            if per_class is None:
+                indices = np.arange(len(labels))
+            else:
+                rng = np.random.default_rng(seed + SPLITS.index(split))
+                indices = np.sort(np.concatenate([
+                    rng.choice(group, size=min(per_class, len(group)), replace=False)
+                    for label in np.unique(labels) for group in [np.flatnonzero(labels == label)]
+                ]))
+            texts = [dataset.data[i] for i in indices]
+            features = (vectorizer.fit_transform(texts) if split == "train"
+                        else vectorizer.transform(texts))
             sp.save_npz(work / f"{split}.npz", features.tocsr())
             with (work / f"{split}.jsonl").open("w", encoding="utf-8") as out:
-                for i, (text, label) in enumerate(zip(dataset.data, dataset.target)):
+                for i, text in zip(indices, texts):
+                    label = labels[i]
                     out.write(json.dumps({"id": f"{split}-{i:05d}", "text": text,
                                           "label": target_names[int(label)]}) + "\n")
             sizes[split] = list(features.shape)
@@ -60,10 +86,10 @@ def prepare_news20(cache_root: Path) -> tuple[Path, bool]:
             json.dumps(vectorizer.get_feature_names_out().tolist()), encoding="utf-8"
         )
         (work / "manifest.json").write_text(json.dumps({
-            "version": CACHE_NAME, "dataset": "20 Newsgroups by date", "splits": sizes,
-            "target_names": target_names, "removed": REMOVE, "shuffle": False,
-            "vectorizer": {"type": "tfidf", "ngram_range": [1, 2], "min_df": 2,
-                           "sublinear_tf": True, "dtype": "float32", "fit_split": "train"},
+            "version": name, "num_instances_per_class": per_class, "seed": seed, "dataset": "20 Newsgroups by date", "splits": sizes,
+            "target_names": target_names, "removed": list(remove), "shuffle": False,
+            "vectorizer": {"type": "tfidf", "ngram_range": list(ngram_range), "min_df": min_df,
+                           "sublinear_tf": sublinear_tf, "dtype": "float32", "fit_split": "train"},
             "scikit_learn": sklearn.__version__,
         }, indent=2) + "\n", encoding="utf-8")
         try:

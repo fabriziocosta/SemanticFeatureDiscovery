@@ -16,12 +16,13 @@ Start in `notebooks/` and run these in order:
 
 | Notebook | Output |
 | --- | --- |
+| [00 · Configuration](notebooks/00_configure_experiment.ipynb) | Write one YAML configuration, including a default cap of 20 posts per class in each official split. Set it to null for the full dataset. |
 | [01 · Prepare](notebooks/01_prepare_news20.ipynb) | Cached text, document IDs, official split labels and sparse TF–IDF vectors. The vectorizer is fitted on training data only. |
-| [02 · Embedding and clustering](notebooks/02_embedding_clustering.ipynb) | Density groups in configurable IMSTE coordinates (3D by default), a separate 2D view, and an inlier-only assignment table for discovery. |
+| [02 · Embedding and clustering](notebooks/02_embedding_clustering.ipynb) | HDBSCAN groups in configurable IMSTE coordinates (3D by default), a separate 2D view, and an inlier-only assignment table for discovery. |
 | [03 · Discover questions](notebooks/03_discover_questions.ipynb) | Ranked IMSTE comparisons, sampled document IDs and roles, and, in live mode, separate question banks for between- and within-cluster contrasts. |
 | [04 · Decision features and embedding](notebooks/04_decision_features_embedding.ipynb) | Cached decision vectors, a cost estimate before scoring, and matched cluster/class plots for the product and two-channel feature spaces. |
 
-The notebooks use [20 Newsgroups](https://scikit-learn.org/stable/modules/generated/sklearn.datasets.fetch_20newsgroups.html). Cached documents, vectors, clusters, and model outputs stay local under `data/cache/` and `runs/`. The source data is not redistributed with the project.
+The notebooks use [20 Newsgroups](https://scikit-learn.org/stable/modules/generated/sklearn.datasets.fetch_20newsgroups.html). The active YAML is `runs/experiment.yaml`; `SFD_CONFIG` can point at a saved snapshot. Each configuration writes its own run directory. Cached documents, vectors, clusters, and model outputs stay local under `data/cache/` and `runs/`. The source data is not redistributed with the project.
 
 Use the same Python 3.10+ environment for installing the project and selecting the notebook kernel:
 
@@ -32,7 +33,7 @@ python -m pytest
 
 ## OpenAI generation and scoring
 
-[GPT-6.2 Sol](https://developers.openai.com/api/docs/models/gpt-6.2-sol) proposes questions using the Responses API. Notebook 03 loads a domain-general [YAML strategy](prompts/question_discovery.yaml) and sends sampled posts to OpenAI by default. Set `OPENAI_API_KEY` in the environment; set `RUN_OPENAI = False` in the notebook for plan-only mode. Generation is capped by the notebook's pair and question budgets.
+[GPT-6.2 Sol](https://developers.openai.com/api/docs/models/gpt-6.2-sol) proposes questions using the Responses API. Notebook 03 loads a domain-general [YAML strategy](prompts/question_discovery.yaml) and sends sampled posts to OpenAI by default. Set `OPENAI_API_KEY` in the environment; set `discovery.run_live: false` in notebook 00 for plan-only mode. Generation is capped by the notebook's pair and question budgets.
 
 The scorer uses [GPT-6 Luna through the Decisions API](https://developers.openai.com/api/docs/guides/decisions), with several questions per document. It preserves yes, no and insufficient-evidence probabilities as separate entries and caches scores locally. Refusals are missing values. The outputs are model probabilities, not human-calibrated probabilities.
 
@@ -43,9 +44,17 @@ python -m experiments.news20
 python -m experiments.news20 --run --candidates 12 --cap 100 --test-per-class 2
 ~~~
 
-Notebook 03's unsupervised banks are candidates for a later screening and scoring notebook. Neither protocol sends documents or incurs API costs by default.
+Notebook 03's unsupervised banks are scored by notebook 04. Notebook 00 controls each phase's API opt-in; both live phases are enabled in the example configuration.
 
-Notebook 04 is a live run by default and scores every retained inlier, reusing cached answers. Set `SFD_RUN_OPENAI=0` for cache-only operation or `SFD_MAX_DOCUMENTS` for a smaller run. Its cost estimate includes a whole-dataset scenario for comparison; it does not submit the test set. Replace the decision backend or layout adapter in the configuration cell.
+Notebook 04 is a live run by default and scores every retained inlier, reusing cached answers. Set `SFD_RUN_OPENAI=0` for cache-only operation or `SFD_MAX_DOCUMENTS` for a smaller run. Its cost estimate includes a whole-dataset scenario for comparison; it does not submit the test set. Set model and layout options in notebook 00. The offline cost estimate is for the configured dataset; choose the full dataset setting to price that experiment.
+
+## Scikit-learn interface
+
+- `ClusterDiscovery.fit(X)` builds the training reference geometry and clustering. Inspect `embedding_`, `labels_`, and `probabilities_`; there is no implicit prediction rule for new documents.
+- `QuestionFeatureTransformer(questions=bank)` freezes a supplied bank in `fit` and returns a numeric feature matrix from `transform`. `get_feature_names_out()` reports stable column names. Swap the decision backend by supplying a factory.
+- `SemanticFeatureDiscoveryTransformer` runs one discovery round and selects the bank in `fit`. Pass labels for supervised discovery or omit them for HDBSCAN-based discovery. `transform` only scores the fitted bank; it does not recluster or generate questions. Internal screening excludes prompt examples, but is not an external evaluation of the learned geometry.
+
+Notebook 02 uses `ClusterDiscovery`; notebook 04 uses `QuestionFeatureTransformer` and can compare two feature representations using the same saved distributions.
 
 ## Licence
 
