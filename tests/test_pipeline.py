@@ -23,7 +23,7 @@ def test_openai_request_contract_provenance_distributions_and_cache(tmp_path):
                 {"text": "Does it mention skating?", "decision_rule": "Check the post.",
                  "yes_ids": ["missing"], "no_ids": ["b"]},
             ]
-            assert body["model"] == "gpt-6.2-sol" and body["store"] is False
+            assert body["model"] == "gpt-6-luna" and body["store"] is False
             assert body["text"]["format"]["strict"]
             return httpx.Response(200, json={"id": "resp_test", "object": "response",
                 "status": "completed", "output": [{"id": "msg_test", "type": "message",

@@ -33,12 +33,12 @@ Start with [00 · Configure](notebooks/00_configure_experiment.ipynb), then [01 
 
 ### Models and API access
 
-Choose `QUESTION_PROVIDER` and `DECISION_PROVIDER` independently in [notebook 00](notebooks/00_configure_experiment.ipynb), then run it to save the active YAML. OpenAI remains the default.
+Choose `QUESTION_PROVIDER` and `DECISION_PROVIDER` independently in [notebook 00](notebooks/00_configure_experiment.ipynb), then run it to save the active YAML. Notebook 00 selects OpenRouter by default; the Python API and CLI still default to OpenAI.
 
 | Provider | Question generation | Decision scoring | API key |
 | --- | --- | --- | --- |
-| `openai` | `gpt-6.2-sol` (Responses) | `gpt-6-luna` (Decisions) | `OPENAI_API_KEY` |
-| `openrouter` | `openai/gpt-6.2-sol` (Chat Completions) | [`typesafe/jev-1.14`](https://openrouter.ai/typesafe/jev-1.14) (Decisions) | `OPENROUTER_API_KEY` |
+| `openai` | `gpt-6-luna` (Responses) | `gpt-6-luna` (Decisions) | `OPENAI_API_KEY` |
+| `openrouter` | `openai/gpt-6-luna` (Chat Completions) | [`typesafe/jev-1.14`](https://openrouter.ai/typesafe/jev-1.14) (Decisions) | `OPENROUTER_API_KEY` |
 
 Override either model in notebook 00. OpenRouter question models must support strict JSON Schema. Jev scores all uncached questions for a document in one request, with the same yes/no/insufficient-evidence probabilities and two feature columns as OpenAI. The providers do not share cached model outputs.
 
@@ -65,7 +65,7 @@ estimator = IterativeSemanticFeatureDiscovery(
     clusterer=HDBSCAN(min_cluster_size=12, min_samples=5),
     supervision="supervised",
     n_iter=3,
-    question_model="gpt-6.2-sol",
+    question_model="gpt-6-luna",
     backend_factory=partial(OpenAIDecisionsBackend, model="gpt-6-luna"),
     api_key=getpass("OpenAI API key: "),  # Omit to use OPENAI_API_KEY.
 )

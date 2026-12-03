@@ -20,9 +20,9 @@ from openai import APIConnectionError, APIStatusError, OpenAI
 
 import numpy as np
 
-QUESTION_MODEL = "gpt-6.2-sol"
+QUESTION_MODEL = "gpt-6-luna"
 DECISION_MODEL = "gpt-6-luna"
-OPENROUTER_QUESTION_MODEL = "openai/gpt-6.2-sol"
+OPENROUTER_QUESTION_MODEL = "openai/gpt-6-luna"
 JEV_MODEL = "typesafe/jev-1.14"
 OPENAI_URL = "https://api.openai.com/v1"
 OPENROUTER_CHAT_URL = "https://openrouter.ai/api/v1"
