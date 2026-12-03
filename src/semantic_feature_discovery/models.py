@@ -1,21 +1,34 @@
-"""OpenAI adapters: Responses for discovery, Decisions for scoring."""
-from concurrent.futures import ThreadPoolExecutor
+"""Question generation and decision scoring adapters for OpenAI and OpenRouter."""
+from collections import deque
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from contextlib import closing
 from dataclasses import dataclass
+from email.utils import parsedate_to_datetime
+from functools import partial
 import hashlib
 import json
+import logging
 import math
+import os
 from pathlib import Path
 import sqlite3
 from threading import Lock
+import time
 from typing import Protocol
 
-from openai import OpenAI
+from openai import APIConnectionError, APIStatusError, OpenAI
 
 import numpy as np
 
 QUESTION_MODEL = "gpt-6.2-sol"
 DECISION_MODEL = "gpt-6-luna"
+OPENROUTER_QUESTION_MODEL = "openai/gpt-6.2-sol"
+JEV_MODEL = "typesafe/jev-1.14"
+OPENAI_URL = "https://api.openai.com/v1"
+OPENROUTER_CHAT_URL = "https://openrouter.ai/api/v1"
+OPENROUTER_DECISIONS_URL = "https://openrouter.ai/api/alpha"
+PROVIDERS = ("openai", "openrouter")
+_LOG = logging.getLogger(__name__)
 OUTCOMES = ("yes", "no", "insufficient_evidence")
 POLICY_VERSION = "sfd-choice-v1"
 _SCHEMA = {
@@ -48,8 +61,30 @@ def _digest(value) -> str:
     return hashlib.sha256(json.dumps(value, ensure_ascii=False).encode("utf-8")).hexdigest()
 
 
-def generate_questions(client, examples, *, limit=12, model=QUESTION_MODEL, mode="supervised",
-                       strategy=None, allow_empty=False):
+def resolve_question_model(provider, model=None):
+    if provider not in PROVIDERS:
+        raise ValueError(f"Unknown question provider {provider!r}; choose one of {PROVIDERS}.")
+    return model or (QUESTION_MODEL if provider == "openai" else OPENROUTER_QUESTION_MODEL)
+
+
+def _openrouter_key(api_key):
+    key = api_key or os.getenv("OPENROUTER_API_KEY")
+    if not key:
+        raise ValueError("Set OPENROUTER_API_KEY or pass an explicit OpenRouter API key.")
+    return key
+
+
+def question_client(provider="openai", *, api_key=None):
+    """Open a generator client without falling back to another provider's key."""
+    resolve_question_model(provider)
+    if provider == "openrouter":
+        api_key = _openrouter_key(api_key)
+    return OpenAI(api_key=api_key, base_url=OPENAI_URL if provider == "openai" else OPENROUTER_CHAT_URL,
+                  timeout=120.0, max_retries=1)
+
+
+def generate_questions(client, examples, *, limit=12, model=None, mode="supervised",
+                       strategy=None, allow_empty=False, provider="openai"):
     """Generate single-document questions, retaining cited discovery IDs."""
     objectives = {
         "supervised": (
@@ -78,20 +113,31 @@ def generate_questions(client, examples, *, limit=12, model=QUESTION_MODEL, mode
     if strategy is not None:
         generic = strategy["common"]
         objectives = strategy["objectives"]
-    response = client.responses.create(
-        model=model, store=False, max_output_tokens=min(16384, 2048 + 400 * limit),
-        instructions=(
-            f"{objectives[mode]} Propose at most {limit} observable yes/no questions. {generic}"
-        ),
-        input=json.dumps(packet, ensure_ascii=False),
-        text={"format": {"type": "json_schema", "name": "feature_questions",
-                         "strict": True, "schema": _SCHEMA}},
-    )
-    if response.status != "completed" or not response.output_text:
+    model = resolve_question_model(provider, model)
+    instructions = f"{objectives[mode]} Propose at most {limit} observable yes/no questions. {generic}"
+    payload = json.dumps(packet, ensure_ascii=False)
+    max_tokens = min(16384, 2048 + 400 * limit)
+    schema = {"name": "feature_questions", "strict": True, "schema": _SCHEMA}
+    if provider == "openai":
+        response = client.responses.create(
+            model=model, store=False, max_output_tokens=max_tokens,
+            instructions=instructions, input=payload, text={"format": {"type": "json_schema", **schema}},
+        )
+        output = response.output_text if response.status == "completed" else None
+    else:
+        response = client.chat.completions.create(
+            model=model, max_completion_tokens=max_tokens,
+            messages=[{"role": "system", "content": instructions}, {"role": "user", "content": payload}],
+            response_format={"type": "json_schema", "json_schema": schema},
+            extra_body={"provider": {"require_parameters": True}},
+        )
+        output = (response.choices[0].message.content
+                  if response.choices and response.choices[0].finish_reason == "stop" else None)
+    if not output:
         raise RuntimeError("Question generation returned no complete structured output.")
     result = []
     seen = set()
-    for item in json.loads(response.output_text)["questions"]:
+    for item in json.loads(output)["questions"]:
         text = " ".join(item["text"].split())
         rule = " ".join(item["decision_rule"].split())
         yes, no = tuple(dict.fromkeys(item["yes_ids"])), tuple(dict.fromkeys(item["no_ids"]))
@@ -143,12 +189,29 @@ def _score_one(client, text, questions, *, model):
         if answer["type"] != "choice":
             raise RuntimeError("Expected a choice answer from Decisions.")
         probabilities = {a["value"]: float(a["probability"]) for a in answer["probabilities"]}
-        if (set(probabilities) != set(OUTCOMES) or len(answer["probabilities"]) != len(OUTCOMES)
-                or any(not 0 <= p <= 1 for p in probabilities.values())
-                or not math.isclose(sum(probabilities.values()), 1.0, abs_tol=0.01)):
+        if len(answer["probabilities"]) != len(OUTCOMES):
             raise RuntimeError("Invalid Decisions probability distribution.")
-        result.append([probabilities[key] for key in OUTCOMES])
+        result.append(_ordered_probabilities(probabilities))
     return result
+
+
+def _ordered_probabilities(probabilities):
+    if not isinstance(probabilities, dict) or set(probabilities) != set(OUTCOMES):
+        raise RuntimeError("Invalid Decisions probability distribution.")
+    values = [probabilities[key] for key in OUTCOMES]
+    if (any(type(p) not in (float, int) or not 0 <= p <= 1 for p in values)
+            or not math.isclose(sum(values), 1.0, abs_tol=0.01)):
+        raise RuntimeError("Invalid Decisions probability distribution.")
+    return values
+
+
+def _jev_body(text, questions, model):
+    entries = {}
+    for q in questions:
+        spec = _question_payload(q)
+        entries[q.id] = {"type": "choice", "instructions": spec["instructions"],
+                         "criteria": {c["value"]: c["description"] for c in spec["choices"]}}
+    return {"model": model, "state": text, "questions": entries}
 
 
 class DecisionBackend(Protocol):
@@ -165,7 +228,7 @@ class DecisionBackend(Protocol):
 class OpenAIDecisionsBackend:
     """Default adapter for the OpenAI Decisions endpoint."""
 
-    def __init__(self, client=None, *, base_url="https://api.openai.com/v1", model=DECISION_MODEL,
+    def __init__(self, client=None, *, base_url=OPENAI_URL, model=DECISION_MODEL,
                  api_key=None):
         if client is not None and api_key is not None:
             raise ValueError("Pass either an authenticated client or api_key, not both.")
@@ -180,19 +243,31 @@ class OpenAIDecisionsBackend:
     def cache_identity(self):
         return (self.base_url, self.model, POLICY_VERSION)
 
-    def score_document(self, text, questions):
+    def _new_client(self):
+        return OpenAI(api_key=self._api_key, base_url=self.base_url, timeout=90.0, max_retries=0)
+
+    def _get_client(self):
         # Lazy init means reading cached scores needs no API key.
         with self._lock:
             if self._client is None:
-                self._client = OpenAI(api_key=self._api_key, base_url=self.base_url,
-                                      timeout=90.0, max_retries=2)
-            client = self._client
-        return _score_one(client, text, questions, model=self.model)
+                self._client = self._new_client()
+            return self._client
+
+    def score_document(self, text, questions):
+        return _score_one(self._get_client(), text, questions, model=self.model)
+
+    def _price_and_framing(self, questions):
+        if self.base_url != OPENAI_URL + "/" or self.model != DECISION_MODEL:
+            return None
+        return (0.10, "https://developers.openai.com/api/docs/guides/decisions#pricing-and-availability",
+                {"model": self.model, "input": "", "questions": [_question_payload(q) for q in questions]})
 
     def estimate_cost(self, documents, questions):
-        """Local estimate for the published first-party endpoint; no requests."""
-        if self.base_url != "https://api.openai.com/v1/" or self.model != DECISION_MODEL:
+        """Cold-cache approximation; never requests usage or pricing."""
+        pricing = self._price_and_framing(questions)
+        if pricing is None:
             return None
+        rate, source, framing = pricing
         import tiktoken
 
         try:
@@ -200,17 +275,14 @@ class OpenAIDecisionsBackend:
         except KeyError:
             encoding = tiktoken.get_encoding("o200k_base")
         # Serialised questions are a proxy for per-request API framing.
-        batch = json.dumps({"model": self.model, "input": "",
-                            "questions": [_question_payload(q) for q in questions]},
-                           ensure_ascii=False, separators=(",", ":"))
+        batch = json.dumps(framing, ensure_ascii=False, separators=(",", ":"))
         fixed_tokens = len(encoding.encode_ordinary(batch))
         sizes = [len(encoding.encode_ordinary(text)) for text in dict.fromkeys(documents) if text.strip()]
         tokens = sum(sizes) + len(sizes) * fixed_tokens
         return {
             "requests": len(sizes), "input_tokens": tokens,
-            "usd": tokens * 0.10 / 1_000_000,
-            "rate_usd_per_million": 0.10,
-            "source": "https://developers.openai.com/api/docs/guides/decisions#pricing-and-availability",
+            "usd": tokens * rate / 1_000_000,
+            "rate_usd_per_million": rate, "source": source,
             "as_of": "2026-12-03", "tokenizer": encoding.name,
         }
 
@@ -221,15 +293,134 @@ class OpenAIDecisionsBackend:
                 self._client = None
 
 
+class OpenRouterDecisionsBackend(OpenAIDecisionsBackend):
+    """Use OpenRouter's alpha Decisions API with Jev by default."""
+
+    def __init__(self, client=None, *, base_url=OPENROUTER_DECISIONS_URL, model=JEV_MODEL, api_key=None):
+        super().__init__(client, base_url=base_url, model=model, api_key=api_key)
+
+    @property
+    def cache_identity(self):
+        return ("openrouter-decisions", *super().cache_identity)
+
+    def _new_client(self):
+        # Central scoring backoff coordinates retries across all documents.
+        return OpenAI(api_key=_openrouter_key(self._api_key), base_url=self.base_url,
+                      timeout=90.0, max_retries=0)
+
+    def score_document(self, text, questions):
+        response = self._get_client().post(
+            "/decisions", body=_jev_body(text, questions, self.model), cast_to=object,
+        )
+        answers = response.get("answers")
+        if not isinstance(answers, dict) or set(answers) != {q.id for q in questions}:
+            raise RuntimeError("OpenRouter Decisions response did not match the requested question IDs.")
+        result = []
+        for q in questions:
+            answer = answers[q.id]
+            if answer["type"] == "refusal":
+                result.append(None)
+            elif answer["type"] == "choice":
+                result.append(_ordered_probabilities(answer.get("probabilities")))
+            else:
+                raise RuntimeError("Expected a choice answer from OpenRouter Decisions.")
+        return result
+
+    def _price_and_framing(self, questions):
+        if self.base_url != OPENROUTER_DECISIONS_URL + "/" or self.model != JEV_MODEL:
+            return None
+        return 0.042, f"https://openrouter.ai/{JEV_MODEL}", _jev_body("", questions, self.model)
+
+
+def decision_backend_factory(provider="openai", *, model=None, base_url=None):
+    """Return a lazy, credential-free factory usable by the estimators."""
+    if provider not in PROVIDERS:
+        raise ValueError(f"Unknown decision provider {provider!r}; choose one of {PROVIDERS}.")
+    if (provider == "openrouter" and base_url is not None
+            and base_url.rstrip("/") != OPENROUTER_DECISIONS_URL):
+        raise ValueError(f"Set decision.base_url to {OPENROUTER_DECISIONS_URL} or omit it for OpenRouter.")
+    backend = OpenAIDecisionsBackend if provider == "openai" else OpenRouterDecisionsBackend
+    options = {k: v for k, v in {"model": model, "base_url": base_url}.items() if v is not None}
+    return partial(backend, **options)
+
+
+def _retryable(error):
+    return isinstance(error, APIConnectionError) or (
+        isinstance(error, APIStatusError) and error.code not in ("insufficient_quota", "billing_hard_limit_reached")
+        and (error.status_code in (408, 429) or error.status_code >= 500)
+    )
+
+
+def _retry_delay(error, attempt):
+    if isinstance(error, APIStatusError):
+        header = error.response.headers.get("retry-after")
+        if header:
+            try:
+                retry_after = float(header)
+            except ValueError:
+                try:
+                    retry_after = parsedate_to_datetime(header).timestamp() - time.time()
+                except (ValueError, OverflowError, TypeError):
+                    retry_after = 0
+            if math.isfinite(retry_after) and retry_after > 0:
+                return retry_after
+    return min(30.0, 2.0 ** attempt)
+
+
+def _score_pending(pool, backend, pending, questions, workers, adaptive_workers):
+    """Bound in-flight work; halve on transient failures and recover gradually."""
+    queue = deque((item, 0) for item in pending)
+    active = {}
+    cap = min(workers, len(queue))
+    maximum = cap
+    resume = 0.0
+    healthy = 0
+    while queue or active:
+        while queue and len(active) < cap and time.monotonic() >= resume:
+            job, attempt = queue.popleft()
+            text, _, missing = job
+            future = pool.submit(backend.score_document, text, [questions[j] for j, _ in missing])
+            active[future] = (job, attempt)
+        if not active:
+            if queue:
+                time.sleep(max(0.0, resume - time.monotonic()))
+            continue
+        ready, _ = wait(active, return_when=FIRST_COMPLETED)
+        for future in ready:
+            job, attempt = active.pop(future)
+            try:
+                value = future.result()
+            except (APIStatusError, APIConnectionError) as error:
+                if not adaptive_workers or not _retryable(error) or attempt >= 3:
+                    raise
+                now = time.monotonic()
+                if now >= resume:
+                    cap = max(1, cap // 2)
+                    _LOG.warning("Temporary scoring failure; reducing concurrency to %d/%d workers.",
+                                 cap, maximum)
+                resume = max(resume, now + _retry_delay(error, attempt))
+                healthy = 0
+                queue.appendleft((job, attempt + 1))
+            else:
+                if adaptive_workers and time.monotonic() >= resume:
+                    healthy += 1
+                    if cap < maximum and healthy >= 2 * cap:
+                        cap = min(maximum, cap + max(1, cap // 8))
+                        healthy = 0
+                yield job, value
+
+
 def score_documents(client, documents, questions, *, cache_path: Path, workers=4,
-                    max_chars=12000):
+                    max_chars=12000, adaptive_workers=True):
     """Compatibility wrapper for callers passing an existing OpenAI client."""
     return score_with_backend(OpenAIDecisionsBackend(client), documents, questions,
-                              cache_path=cache_path, workers=workers, max_chars=max_chars)
+                              cache_path=cache_path, workers=workers, max_chars=max_chars,
+                              adaptive_workers=adaptive_workers)
 
 
 def score_with_backend(backend: DecisionBackend, documents, questions, *, cache_path: Path,
-                       workers=4, max_chars=12000, allow_requests=True, progress_callback=None):
+                       workers=4, max_chars=12000, allow_requests=True, progress_callback=None,
+                       adaptive_workers=True):
     """Return (documents, questions, 3), batching exact scoring-input duplicates.
 
     Group by the clipped text used in the request and cache key, then restore
@@ -237,7 +428,7 @@ def score_with_backend(backend: DecisionBackend, documents, questions, *, cache_
     """
     questions = tuple(questions)
     if (not 1 <= len(questions) <= 400 or len({q.id for q in questions}) != len(questions)
-            or workers < 1 or max_chars < 1):
+            or type(workers) is not int or workers < 1 or max_chars < 1):
         raise ValueError("Use 1–400 unique questions and positive workers/max_chars.")
     rows_by_text = {}
     n_docs = 0
@@ -284,22 +475,18 @@ def score_with_backend(backend: DecisionBackend, documents, questions, *, cache_
                 f"Cache misses for {n_docs - completed:,} documents "
                 f"({len(pending):,} unique inputs); enable model requests to score them."
             )
-        # Bound in-flight requests and do not enqueue the whole corpus on errors.
-        for start in range(0, len(pending), workers):
-            batch = pending[start:start + workers]
-            futures = [pool.submit(backend.score_document, text, [questions[j] for j, _ in missing])
-                       for text, _, missing in batch]
-            for (_, rows, missing), future in zip(batch, futures):
-                for (j, key), value in zip(missing, future.result(), strict=True):
-                    if value is not None:
-                        probs = np.asarray(value, dtype=float)
-                        if (probs.shape != (len(OUTCOMES),) or not np.isfinite(probs).all()
-                                or np.any((probs < 0) | (probs > 1))
-                                or not np.isclose(probs.sum(), 1, atol=0.01, rtol=0)):
-                            raise RuntimeError("Decision backend returned invalid probabilities.")
-                        matrix[rows, j] = probs
-                        value = probs.tolist()
-                    db.execute("INSERT OR REPLACE INTO scores VALUES (?, ?)", (key, json.dumps(value)))
-                db.commit()
-                advance(rows)
+        for (_, rows, missing), values in _score_pending(
+                pool, backend, pending, questions, workers, adaptive_workers):
+            for (j, key), value in zip(missing, values, strict=True):
+                if value is not None:
+                    probs = np.asarray(value, dtype=float)
+                    if (probs.shape != (len(OUTCOMES),) or not np.isfinite(probs).all()
+                            or np.any((probs < 0) | (probs > 1))
+                            or not np.isclose(probs.sum(), 1, atol=0.01, rtol=0)):
+                        raise RuntimeError("Decision backend returned invalid probabilities.")
+                    matrix[rows, j] = probs
+                    value = probs.tolist()
+                db.execute("INSERT OR REPLACE INTO scores VALUES (?, ?)", (key, json.dumps(value)))
+            db.commit()
+            advance(rows)
     return matrix

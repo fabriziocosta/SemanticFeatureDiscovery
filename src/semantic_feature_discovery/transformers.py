@@ -5,7 +5,6 @@ from pathlib import Path
 import re
 
 import numpy as np
-from openai import OpenAI
 from sklearn.base import BaseEstimator, TransformerMixin, clone
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.utils.validation import check_is_fitted
@@ -13,7 +12,9 @@ from sklearn.utils.validation import check_is_fitted
 from .clustering import ClusterDiscovery
 from .discovery import plan_comparisons
 from .features import FEATURE_CHANNELS, feature_matrix
-from .models import OpenAIDecisionsBackend, QUESTION_MODEL, Question, generate_questions, score_with_backend
+from .models import (
+    OpenAIDecisionsBackend, Question, generate_questions, question_client, resolve_question_model, score_with_backend,
+)
 from .ranking import rank_features
 
 
@@ -39,11 +40,12 @@ class QuestionFeatureTransformer(TransformerMixin, BaseEstimator):
 
     def __init__(self, questions, *, backend_factory=OpenAIDecisionsBackend,
                  cache_path="runs/decisions.sqlite",
-                 workers=4, max_chars=12000, allow_requests=True, question_cap=100, api_key=None):
+                 workers=4, max_chars=12000, allow_requests=True, question_cap=100, api_key=None, adaptive_workers=True):
         self.questions = questions
         self.backend_factory = backend_factory
         self.cache_path = cache_path
         self.workers = workers
+        self.adaptive_workers = adaptive_workers
         self.max_chars = max_chars
         self.allow_requests = allow_requests
         self.question_cap = question_cap
@@ -92,6 +94,7 @@ class QuestionFeatureTransformer(TransformerMixin, BaseEstimator):
             return score_with_backend(
                 backend, texts, self.questions_, cache_path=Path(self.cache_path),
                 workers=self.workers, max_chars=self.max_chars, allow_requests=self.allow_requests,
+                adaptive_workers=self.adaptive_workers,
                 progress_callback=progress_callback,
             )
         finally:
@@ -131,16 +134,17 @@ class SemanticFeatureDiscoveryTransformer(QuestionFeatureTransformer):
     """
 
     def __init__(self, *, backend_factory=OpenAIDecisionsBackend, question_generator=None,
-                 question_model=QUESTION_MODEL, prompt_strategy=None,
+                 question_model=None, question_provider="openai", prompt_strategy=None,
                  reference_vectorizer=None, cluster_discovery=None, cache_path="runs/decisions.sqlite",
                  workers=4, max_chars=12000,
                  allow_requests=True, question_cap=100, candidates_per_comparison=6,
-                 screening_per_group=12, random_state=42, api_key=None):
+                 screening_per_group=12, random_state=42, api_key=None, adaptive_workers=True):
         super().__init__((), backend_factory=backend_factory, cache_path=cache_path,
                          workers=workers, max_chars=max_chars,
-                         allow_requests=allow_requests, question_cap=question_cap, api_key=api_key)
+                         allow_requests=allow_requests, question_cap=question_cap, api_key=api_key, adaptive_workers=adaptive_workers)
         self.question_generator = question_generator
         self.question_model = question_model
+        self.question_provider = question_provider
         self.prompt_strategy = prompt_strategy
         self.reference_vectorizer = reference_vectorizer
         self.cluster_discovery = cluster_discovery
@@ -202,13 +206,14 @@ class SemanticFeatureDiscoveryTransformer(QuestionFeatureTransformer):
         with ExitStack() as stack:
             client = None
             if self.question_generator is None:
-                client = stack.enter_context(OpenAI(
-                    api_key=self._api_key_value(), base_url="https://api.openai.com/v1", timeout=120,
+                client = stack.enter_context(question_client(
+                    self.question_provider, api_key=self._api_key_value(),
                 ))
             for mode, examples in packets:
                 if client is not None:
                     asked = generate_questions(client, examples, limit=self.candidates_per_comparison,
-                                               mode=mode, model=self.question_model,
+                                               mode=mode, model=resolve_question_model(self.question_provider, self.question_model),
+                                               provider=self.question_provider,
                                                strategy=self.prompt_strategy, allow_empty=True)
                 else:
                     asked = self.question_generator(examples, mode=mode,
@@ -227,6 +232,7 @@ class SemanticFeatureDiscoveryTransformer(QuestionFeatureTransformer):
             screening_scores = score_with_backend(
                 backend, [texts[i] for i in screen], bank, cache_path=Path(self.cache_path),
                 workers=self.workers, max_chars=self.max_chars, allow_requests=self.allow_requests,
+                adaptive_workers=self.adaptive_workers,
             )
         finally:
             if hasattr(backend, "close"):

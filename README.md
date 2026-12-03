@@ -33,12 +33,18 @@ Start with [00 · Configure](notebooks/00_configure_experiment.ipynb), then [01 
 
 ### Models and API access
 
-| Role | Default model | Configure in notebook 00 |
-| --- | --- | --- |
-| Propose questions | `gpt-6.2-sol`, OpenAI Responses API | `discovery.question_model` |
-| Score each question | `gpt-6-luna`, OpenAI Decisions API | `decision.model` and `decision.base_url` |
+Choose `QUESTION_PROVIDER` and `DECISION_PROVIDER` independently in [notebook 00](notebooks/00_configure_experiment.ipynb), then run it to save the active YAML. OpenAI remains the default.
 
-The [unsupervised](prompts/question_discovery.yaml) and [supervised](prompts/supervised_question_discovery.yaml) prompt strategies are editable YAML files. Install and run the notebooks from an environment with `OPENAI_API_KEY` set for live requests. The example configuration enables live calls from notebook 03 onward; notebooks 00–02 do not call model APIs. Use `SFD_RUN_OPENAI=0` to prevent model requests: notebook 03 can still plan packets; scoring and iterative notebooks require cache hits. Never put a key in the workspace YAML.
+| Provider | Question generation | Decision scoring | API key |
+| --- | --- | --- | --- |
+| `openai` | `gpt-6.2-sol` (Responses) | `gpt-6-luna` (Decisions) | `OPENAI_API_KEY` |
+| `openrouter` | `openai/gpt-6.2-sol` (Chat Completions) | [`typesafe/jev-1.14`](https://openrouter.ai/typesafe/jev-1.14) (Decisions) | `OPENROUTER_API_KEY` |
+
+Override either model in notebook 00. OpenRouter question models must support strict JSON Schema. Jev scores all uncached questions for a document in one request, with the same yes/no/insufficient-evidence probabilities and two feature columns as OpenAI. The providers do not share cached model outputs.
+
+Set `decision.workers` to cap in-flight scoring requests per process (default 6). With `decision.adaptive_workers: true` (default), timeouts, rate limits and temporary server failures pause new requests, cut concurrency, and retry the affected documents up to three times. Successful requests gradually restore concurrency. Credential, billing and malformed-request errors stop the run. Hundreds of workers are configurable, but sustainable throughput depends on your provider limits. Changing either concurrency setting does not invalidate model caches. Notebook 04 estimates a cold scoring run for the default Luna and Jev models.
+
+The [unsupervised](prompts/question_discovery.yaml) and [supervised](prompts/supervised_question_discovery.yaml) prompt strategies are editable YAML files. The notebooks make live calls from notebook 03 onward when enabled. Set `SFD_RUN_MODELS=0` to prevent model requests (`SFD_RUN_OPENAI=0` still works). Notebook 03 can still plan packets; scoring and iterative notebooks require cache hits. Never put an API key in the workspace YAML.
 
 A live run sends sampled prompt text to the generator and uncached scoring inputs to the decision backend. Local caches under `data/cache/` and `runs/` are ignored by Git. Identical scoring inputs share requests without merging document rows. The question cap limits feature width, not total API spend across rounds.
 
@@ -68,6 +74,8 @@ X_train = estimator.fit_transform(train_posts, train_labels)
 X_new = estimator.transform(new_posts)
 feature_names = estimator.get_feature_names_out()
 ~~~
+
+For OpenRouter, set `question_provider="openrouter"` (omit `question_model` for the OpenRouter default) and `backend_factory=OpenRouterDecisionsBackend` from `semantic_feature_discovery.models`. Use `OPENROUTER_API_KEY`, or pass an explicit `api_key` only if both stages use the same provider. Mixed-provider runs should use the two environment variables. Set `workers` and `adaptive_workers` directly on the estimator. The News20 CLI also accepts `--question-provider openrouter --decision-provider openrouter --workers 32`.
 
 Set `supervision="unsupervised"` and omit `train_labels` for label-free discovery. Inspect `history_` for the question banks, training maps and cluster labels for every completed round. Use `QuestionFeatureTransformer` if you already have a bank of questions and only want to score documents. If you pass a custom backend factory together with an explicit key, the factory must accept the `api_key` keyword. Prefer environment-based credentials for estimators you plan to serialize; an explicitly supplied key is held in memory and omitted from the displayed estimator, not encrypted.
 

@@ -9,6 +9,7 @@ import yaml
 from sklearn.cluster import HDBSCAN
 
 from .dataset import cache_name
+from semantic_feature_discovery.models import PROVIDERS
 
 
 @dataclass(frozen=True)
@@ -44,6 +45,11 @@ def make_clusterer(options):
     )
 
 
+def live_models_enabled():
+    """Provider-neutral switch, keeping the original environment flag working."""
+    return all(os.getenv(key, "1") != "0" for key in ("SFD_RUN_MODELS", "SFD_RUN_OPENAI"))
+
+
 def load_experiment(root, filename=None):
     root = Path(root)
     path = Path(filename or os.getenv("SFD_CONFIG", str(root / "runs/experiment.yaml")))
@@ -63,7 +69,15 @@ def load_experiment(root, filename=None):
     fingerprint = {key: config.get(key) for key in phase_keys}
     # Toggling permission to make API calls should not invalidate saved results.
     for phase in ("discovery", "decision"):
-        fingerprint[phase] = {k: v for k, v in config[phase].items() if k != "run_live"}
+        options = config[phase]
+        provider = options.get("provider", "openai")
+        if provider not in PROVIDERS:
+            raise ValueError(f"Unknown {phase}.provider {provider!r}; choose one of {PROVIDERS}.")
+        fingerprint[phase] = {k: v for k, v in options.items() if k not in ("run_live", "adaptive_workers")}
+        if provider == "openai":
+            fingerprint[phase].pop("provider", None)  # Reuse existing OpenAI runs.
+    # Concurrency does not change the model inputs or invalidate cached scores.
+    fingerprint["decision"]["workers"] = 6  # Original default, retained for compatibility.
     # Preserve paths from the original notebook defaults after dropping the
     # obsolete feature_modes option. It is used only for cache compatibility.
     fingerprint["decision"].setdefault("feature_modes", ["product", "applicability_product"])

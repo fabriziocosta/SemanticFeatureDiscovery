@@ -7,14 +7,15 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 import numpy as np
-from openai import OpenAI
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.base import clone
 from sklearn.utils.validation import check_array, check_is_fitted
 
 from .clustering import ClusterDiscovery
 from .discovery import attach_text, plan_comparisons
-from .models import OpenAIDecisionsBackend, QUESTION_MODEL, Question, generate_questions
+from .models import (
+    OpenAIDecisionsBackend, Question, generate_questions, question_client, resolve_question_model,
+)
 from .ranking import rank_features
 from .supervision import class_comparisons, rank_supervised_questions, validate_labels
 from .transformers import QuestionFeatureTransformer, _texts
@@ -53,16 +54,16 @@ class IterativeSemanticFeatureDiscovery(QuestionFeatureTransformer):
     def __init__(self, *, embedder, clusterer, n_iter=3, question_cap=100,
                  reference_vectorizer=None, reference_components=50, anchor_weight=0.6,
                  question_generator=None,
-                 question_model=QUESTION_MODEL, prompt_strategy=None,
+                 question_model=None, question_provider="openai", prompt_strategy=None,
                  backend_factory=OpenAIDecisionsBackend, cache_path="runs/decisions.sqlite",
                  question_cache_dir=None, allow_requests=True, workers=6, max_chars=12000,
                  between_limit=5, within_limit=3, within_min_size=20, examples_per_role=2,
                  questions_per_packet=4, screening_per_group=12, min_evidence=0.4,
                  redundancy=0.15, random_state=42, supervision="unsupervised", cv_folds=5, classifier=None,
-                 api_key=None):
+                 api_key=None, adaptive_workers=True):
         super().__init__((), backend_factory=backend_factory, cache_path=cache_path,
                          workers=workers, max_chars=max_chars,
-                         allow_requests=allow_requests, question_cap=question_cap, api_key=api_key)
+                         allow_requests=allow_requests, question_cap=question_cap, api_key=api_key, adaptive_workers=adaptive_workers)
         self.embedder = embedder
         self.clusterer = clusterer
         self.n_iter = n_iter
@@ -71,6 +72,7 @@ class IterativeSemanticFeatureDiscovery(QuestionFeatureTransformer):
         self.anchor_weight = anchor_weight
         self.question_generator = question_generator
         self.question_model = question_model
+        self.question_provider = question_provider
         self.prompt_strategy = prompt_strategy
         self.question_cache_dir = question_cache_dir
         self.between_limit = between_limit
@@ -91,6 +93,7 @@ class IterativeSemanticFeatureDiscovery(QuestionFeatureTransformer):
             questions, backend_factory=self.backend_factory, cache_path=self.cache_path,
             workers=self.workers, max_chars=self.max_chars,
             allow_requests=self.allow_requests, question_cap=400, api_key=self.api_key,
+            adaptive_workers=self.adaptive_workers,
         ).fit(())
 
     @staticmethod
@@ -105,10 +108,13 @@ class IterativeSemanticFeatureDiscovery(QuestionFeatureTransformer):
     def _generate(self, packet, mode):
         if self.question_generator is not None:
             return self.question_generator(packet, mode=mode, limit=self.questions_per_packet)
+        model = resolve_question_model(self.question_provider, self.question_model)
+        version = ("iterative-questions-v1" if self.question_provider == "openai"
+                   else "iterative-questions-openrouter-chat-v1")
         saved = None
         if self.question_cache_dir is not None:
             key = hashlib.sha256(json.dumps(
-                ["iterative-questions-v1", self.question_model, self.questions_per_packet,
+                [version, model, self.questions_per_packet,
                  self.prompt_strategy, mode, packet], sort_keys=True, ensure_ascii=False,
             ).encode()).hexdigest()
             saved = Path(self.question_cache_dir) / f"{key}.json"
@@ -117,10 +123,9 @@ class IterativeSemanticFeatureDiscovery(QuestionFeatureTransformer):
                                  tuple(q["no_ids"])) for q in json.loads(saved.read_text())]
         if not self.allow_requests:
             raise RuntimeError("Question cache miss; enable requests or supply a question generator.")
-        with OpenAI(api_key=self._api_key_value(), base_url="https://api.openai.com/v1",
-                    timeout=120, max_retries=1) as client:
+        with question_client(self.question_provider, api_key=self._api_key_value()) as client:
             questions = generate_questions(client, packet, limit=self.questions_per_packet,
-                                           model=self.question_model, mode=mode,
+                                           model=model, mode=mode, provider=self.question_provider,
                                            strategy=self.prompt_strategy, allow_empty=True)
         if saved is not None:
             saved.parent.mkdir(parents=True, exist_ok=True)

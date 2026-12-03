@@ -209,7 +209,6 @@ def test_explicit_openai_key_reaches_generation_and_scoring_without_logging(monk
             pass
 
     monkeypatch.setenv("OPENAI_API_KEY", "different-environment-key")
-    monkeypatch.setattr(iterative, "OpenAI", MockClient)
     monkeypatch.setattr(models, "OpenAI", MockClient)
     monkeypatch.setattr(iterative, "generate_questions", lambda *a, **kw: BANK)
     monkeypatch.setattr(models, "_score_one",
