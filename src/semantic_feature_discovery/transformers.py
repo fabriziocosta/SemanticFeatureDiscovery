@@ -16,6 +16,7 @@ from .models import (
     OpenAIDecisionsBackend, Question, generate_questions, question_client, resolve_question_model, score_with_backend,
 )
 from .ranking import rank_features
+from .progress import progress_bar, progress_iter
 
 
 @dataclass(frozen=True, repr=False)
@@ -40,7 +41,8 @@ class QuestionFeatureTransformer(TransformerMixin, BaseEstimator):
 
     def __init__(self, questions, *, backend_factory=OpenAIDecisionsBackend,
                  cache_path="runs/decisions.sqlite",
-                 workers=4, max_chars=12000, allow_requests=True, question_cap=100, api_key=None, adaptive_workers=True):
+                 workers=4, max_chars=12000, allow_requests=True, question_cap=100, api_key=None,
+                 verbose=False, adaptive_workers=True):
         self.questions = questions
         self.backend_factory = backend_factory
         self.cache_path = cache_path
@@ -50,6 +52,7 @@ class QuestionFeatureTransformer(TransformerMixin, BaseEstimator):
         self.allow_requests = allow_requests
         self.question_cap = question_cap
         self.api_key = api_key
+        self.verbose = verbose
 
     @property
     def api_key(self):
@@ -74,6 +77,21 @@ class QuestionFeatureTransformer(TransformerMixin, BaseEstimator):
             return self.backend_factory()
         return self.backend_factory(api_key=self._api_key_value())
 
+    def _score_with_progress(self, backend, texts, questions, *, desc):
+        progress = progress_bar(total=len(texts), desc=desc, unit="doc", enabled=self.verbose)
+        callback = (lambda completed, total: progress.update(completed - progress.n)
+                    if self.verbose else None)
+        try:
+            return score_with_backend(
+                backend, texts, questions, cache_path=Path(self.cache_path),
+                workers=self.workers, max_chars=self.max_chars,
+                adaptive_workers=self.adaptive_workers,
+                allow_requests=self.allow_requests,
+                progress_callback=callback if self.verbose else None,
+            )
+        finally:
+            progress.close()
+
     def fit(self, X, y=None):
         _texts(X)
         bank = tuple(self.questions)
@@ -91,12 +109,14 @@ class QuestionFeatureTransformer(TransformerMixin, BaseEstimator):
         texts = _texts(X)
         backend = self._make_backend()
         try:
-            return score_with_backend(
-                backend, texts, self.questions_, cache_path=Path(self.cache_path),
-                workers=self.workers, max_chars=self.max_chars, allow_requests=self.allow_requests,
-                adaptive_workers=self.adaptive_workers,
-                progress_callback=progress_callback,
-            )
+            if progress_callback is not None:
+                return score_with_backend(
+                    backend, texts, self.questions_, cache_path=Path(self.cache_path),
+                    workers=self.workers, max_chars=self.max_chars,
+                    adaptive_workers=self.adaptive_workers,
+                    allow_requests=self.allow_requests, progress_callback=progress_callback,
+                )
+            return self._score_with_progress(backend, texts, self.questions_, desc="Scoring documents")
         finally:
             if hasattr(backend, "close"):
                 backend.close()
@@ -138,10 +158,11 @@ class SemanticFeatureDiscoveryTransformer(QuestionFeatureTransformer):
                  reference_vectorizer=None, cluster_discovery=None, cache_path="runs/decisions.sqlite",
                  workers=4, max_chars=12000,
                  allow_requests=True, question_cap=100, candidates_per_comparison=6,
-                 screening_per_group=12, random_state=42, api_key=None, adaptive_workers=True):
+                 screening_per_group=12, random_state=42, api_key=None, verbose=False, adaptive_workers=True):
         super().__init__((), backend_factory=backend_factory, cache_path=cache_path,
                          workers=workers, max_chars=max_chars,
-                         allow_requests=allow_requests, question_cap=question_cap, api_key=api_key, adaptive_workers=adaptive_workers)
+                         allow_requests=allow_requests, question_cap=question_cap, api_key=api_key,
+                         verbose=verbose, adaptive_workers=adaptive_workers)
         self.question_generator = question_generator
         self.question_model = question_model
         self.question_provider = question_provider
@@ -170,7 +191,7 @@ class SemanticFeatureDiscoveryTransformer(QuestionFeatureTransformer):
             vectorizer = (clone(self.reference_vectorizer) if self.reference_vectorizer is not None
                           else TfidfVectorizer(ngram_range=(1, 2), min_df=2, sublinear_tf=True))
             discovery = (clone(self.cluster_discovery) if self.cluster_discovery is not None
-                         else ClusterDiscovery(random_state=self.random_state))
+                         else ClusterDiscovery(random_state=self.random_state, verbose=self.verbose))
             labels = discovery.fit_predict(vectorizer.fit_transform(texts))
             usable = labels >= 0
         rng = np.random.default_rng(self.random_state)
@@ -209,7 +230,8 @@ class SemanticFeatureDiscoveryTransformer(QuestionFeatureTransformer):
                 client = stack.enter_context(question_client(
                     self.question_provider, api_key=self._api_key_value(),
                 ))
-            for mode, examples in packets:
+            for mode, examples in progress_iter(packets, desc="Question packets", unit="packet",
+                                                enabled=self.verbose):
                 if client is not None:
                     asked = generate_questions(client, examples, limit=self.candidates_per_comparison,
                                                mode=mode, model=resolve_question_model(self.question_provider, self.question_model),
@@ -229,10 +251,8 @@ class SemanticFeatureDiscoveryTransformer(QuestionFeatureTransformer):
             raise ValueError("Use a smaller candidate pool for the screening round.")
         backend = self._make_backend()
         try:
-            screening_scores = score_with_backend(
-                backend, [texts[i] for i in screen], bank, cache_path=Path(self.cache_path),
-                workers=self.workers, max_chars=self.max_chars, allow_requests=self.allow_requests,
-                adaptive_workers=self.adaptive_workers,
+            screening_scores = self._score_with_progress(
+                backend, [texts[i] for i in screen], bank, desc="Screening documents",
             )
         finally:
             if hasattr(backend, "close"):
@@ -241,8 +261,11 @@ class SemanticFeatureDiscoveryTransformer(QuestionFeatureTransformer):
         if not ranking:
             raise ValueError("No questions met the development evidence and utility thresholds.")
         frozen = QuestionFeatureTransformer(
-            tuple(bank[i] for i, _ in ranking),
-            question_cap=self.question_cap,
+            tuple(bank[i] for i, _ in ranking), backend_factory=self.backend_factory,
+            cache_path=self.cache_path, workers=self.workers, max_chars=self.max_chars,
+            adaptive_workers=self.adaptive_workers,
+            allow_requests=self.allow_requests, question_cap=self.question_cap,
+            api_key=self.api_key, verbose=self.verbose,
         ).fit(texts)
         self.questions_ = frozen.questions_
         self.n_features_out_ = frozen.n_features_out_

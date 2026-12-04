@@ -64,7 +64,7 @@ def main(argv=None):
     model = resolve_question_model(args.question_provider, args.question_model)
     backend = decision_backend_factory(args.decision_provider, model=args.decision_model)()
     print(f"Plan: 1 generation request ({args.question_provider}/{model}, {len(discovery)} examples); "
-          f"up to {len(screening) + len(test)} Decisions requests ({args.decision_provider}/{backend.model}) "
+          f"up to {len(screening) + len(test)} scoring requests ({args.decision_provider}/{backend.model}) "
           "with multiple questions per document, excluding retries.")
     if not args.run:
         print("Dry run; no text sent and no API requests made. Pass --run to proceed.")

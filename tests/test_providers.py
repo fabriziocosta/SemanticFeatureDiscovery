@@ -181,3 +181,39 @@ def test_provider_and_worker_settings_do_not_mix_model_cache_paths(tmp_path):
     config["decision"].update(provider="openrouter", model=models.JEV_MODEL)
     new = load()
     assert new.root != old.root and new.dataset == old.dataset
+
+
+def test_ollama_systemone_native_scores_and_cache(monkeypatch, tmp_path):
+    second = models.Question("Does it mention rain?", "Use the text.")
+    calls = []
+
+    def handler(request):
+        assert request.url.host == "localhost"
+        assert request.url.path == "/v1/systemone"
+        body = json.loads(request.content)
+        assert body["model"] == models.OLLAMA_DECISION_MODEL
+        assert body["state"] == "A snowy day"
+        assert list(body["questions"]) == [Q.id, second.id]
+        assert set(body["questions"][Q.id]["criteria"]) == set(models.OUTCOMES)
+        calls.append(request.url.path)
+        return httpx.Response(200, json={"answers": {
+            second.id: {"type": "choice", "probabilities": {"no": .7, "insufficient_evidence": .2, "yes": .1}},
+            Q.id: {"type": "choice", "probabilities": {"no": .1, "insufficient_evidence": .2, "yes": .7}},
+        }})
+
+    monkeypatch.delenv("OLLAMA_BASE_URL", raising=False)
+    monkeypatch.setattr(models, "OpenAI", lambda **kw: OpenAI(
+        **kw, http_client=httpx.Client(transport=httpx.MockTransport(handler))))
+    backend = models.decision_backend_factory("ollama")()
+    assert backend.cache_identity[0] == "ollama-systemone"
+    bank = [Q, second]
+    cache = tmp_path / "scores.sqlite"
+    try:
+        scores = models.score_with_backend(backend, ["A snowy day"], bank, cache_path=cache)
+        cached = models.score_with_backend(backend, ["A snowy day"], bank,
+                                           cache_path=cache, allow_requests=False)
+    finally:
+        backend.close()
+    np.testing.assert_allclose(scores, [[[.7, .1, .2], [.1, .7, .2]]])
+    np.testing.assert_array_equal(scores, cached)
+    assert calls == ["/v1/systemone"]
