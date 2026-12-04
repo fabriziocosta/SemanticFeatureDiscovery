@@ -10,6 +10,9 @@ from sklearn.cluster import HDBSCAN
 
 from .dataset import cache_name
 from semantic_feature_discovery.models import PROVIDERS
+from semantic_feature_discovery.model_suite import ModelSuite
+
+from .notebook_credentials import prepare_notebook_credentials
 
 
 @dataclass(frozen=True)
@@ -76,6 +79,9 @@ def load_experiment(root, filename=None):
         fingerprint[phase] = {k: v for k, v in options.items() if k not in ("run_live", "adaptive_workers")}
         if provider == "openai":
             fingerprint[phase].pop("provider", None)  # Reuse existing OpenAI runs.
+    embedding = config.get("embedding", {})
+    if embedding.get("enabled", False):
+        fingerprint["embedding"] = embedding
     # Concurrency does not change the model inputs or invalidate cached scores.
     fingerprint["decision"]["workers"] = 6  # Original default, retained for compatibility.
     # Preserve paths from the original notebook defaults after dropping the
@@ -95,3 +101,11 @@ def load_experiment(root, filename=None):
     sample_tag = "all-per-class" if cap is None else f"{cap}-per-class"
     run = root / files["runs"] / f"news20-{class_tag}-{sample_tag}-{key}"
     return Experiment(config, root / files["dataset_cache"] / cache_name(**data_options(config)), run)
+
+
+
+def make_model_suite(config, *phases, live):
+    """Instantiate the common model interface and load only used credentials."""
+    suite = ModelSuite.from_config(config)
+    prepare_notebook_credentials(config, *phases, live=live)
+    return suite

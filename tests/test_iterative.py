@@ -234,3 +234,81 @@ def test_explicit_openai_key_reaches_generation_and_scoring_without_logging(monk
     cached = clone(t).set_params(api_key=None, allow_requests=False)
     assert cached.fit_transform(docs, reference_matrix=x).shape == (24, 4)
     assert len(opened) == count
+
+
+@pytest.mark.parametrize("supervision", ["supervised", "unsupervised"])
+def test_question_merging_uses_disjoint_rows_in_both_modes(monkeypatch, tmp_path, supervision):
+    from semantic_feature_discovery import iterative
+    from semantic_feature_discovery.question_merging import QuestionMergeSettings
+
+    duplicate = Question("Does the message concern topic zero?", "Use evidence of topic zero.")
+    bank = BANK + (duplicate,)
+    docs = [f"topic{c} message {i}" for c in range(3) for i in range(15)]
+    x = np.repeat(np.eye(3), 15, axis=0)
+    y = np.repeat(["candidate A", "candidate B", "candidate C"], 15)
+    vectors = {q.id: np.eye(3)[0 if q == duplicate else BANK.index(q)] for q in bank}
+    shown = set()
+
+    def generate(examples, *, mode, limit):
+        shown.update(int(e["id"].split("-")[-1]) for e in examples)
+        return bank
+
+    monkeypatch.setattr(iterative, "embed_questions",
+                        lambda questions, *a, **k: np.array([vectors[q.id] for q in questions]))
+    class Backend(FakeDecision):
+        def score_document(self, text, questions):
+            assert "candidate " not in text
+            return super().score_document(text, [BANK[0] if q == duplicate else q for q in questions])
+
+    t = clone(IterativeSemanticFeatureDiscovery(
+        embedder=IdentityEmbedder(), clusterer=Groups(), supervision=supervision,
+        n_iter=2, question_cap=3, reference_components=None, within_limit=0,
+        question_generator=generate, backend_factory=Backend,
+        question_merging=QuestionMergeSettings("ollama", validation_per_group=4),
+        cache_path=tmp_path / "merge.sqlite",
+    ))
+    z = t.fit_transform(docs, y if supervision == "supervised" else None, reference_matrix=x)
+    validation = set(t.merge_validation_indices_)
+    assert len(validation) == 12 and not (validation & shown)
+    assert all(not (validation & set(row.screening_indices)) for row in t.history_[1:])
+    assert z.shape[0] == 45 and z.shape[1] in (4, 6)
+    assert t.merge_history_ and all(r["replacement"] == BANK[0].id for r in t.merge_history_)
+    assert all(r["retained_in_round"] for r in t.merge_history_)
+    accepted = t.merge_history_[0]["attempts"][0]["contrasts"]
+    assert any(c["contrast"].startswith("class_pair:" if supervision == "supervised"
+                                        else "between_groups:") for c in accepted)
+
+
+def test_rewrite_is_scored_and_can_replace_two_questions(monkeypatch):
+    from semantic_feature_discovery import iterative
+    from semantic_feature_discovery.question_merging import QuestionMergeSettings
+
+    first, second = BANK[:2]
+    merged = Question("Is there combined evidence?", "Support the first attribute; assessability encodes the second.")
+    bits = np.repeat(np.array([[0, 0], [0, 1], [1, 0], [1, 1]]), 3, axis=0)
+    a, b = bits.T
+    yes_a, yes_b = .05 + .5*a, .05 + .75*b
+    original = np.stack([
+        np.column_stack((yes_a, .95 - yes_a, np.full(len(a), .05))),
+        np.column_stack((yes_b, .95 - yes_b, np.full(len(a), .05))),
+    ], axis=1)
+    support = .60 + .35*b
+    replacement = np.column_stack((yes_a, support - yes_a, 1 - support))[:, None, :]
+
+    class Scorer:
+        def __init__(self, questions):
+            self.questions = questions
+        def score_distributions(self, texts):
+            return replacement if self.questions == (merged,) else original
+
+    monkeypatch.setattr(iterative, "embed_questions", lambda *a, **k: np.ones((2, 2)))
+    monkeypatch.setattr(iterative, "propose_merge", lambda *a, **k: merged)
+    t = IterativeSemanticFeatureDiscovery(embedder=IdentityEmbedder(), clusterer=Groups(),
+        question_merging=QuestionMergeSettings("ollama"))
+    t.merge_history_ = []
+    monkeypatch.setattr(t, "_bank", Scorer)
+    final, scores = t._merge_pool(1, (first, second), original,
+                                  ["screen"] * len(a), ["held out"] * len(a), [("classes", a, a)])
+    assert final == (merged,)
+    np.testing.assert_array_equal(scores, replacement)
+    assert [x["accepted"] for x in t.merge_history_[0]["attempts"]] == [False, False, True]

@@ -9,10 +9,8 @@ import numpy as np
 
 from .dataset import CACHE_NAME
 from semantic_feature_discovery.cache import load_documents
-from semantic_feature_discovery.models import (
-    OUTCOMES, PROVIDERS, decision_backend_factory, generate_questions, question_client,
-    resolve_question_model, score_with_backend,
-)
+from semantic_feature_discovery.model_suite import ModelChoice, ModelSuite
+from semantic_feature_discovery.models import OUTCOMES, PROVIDERS, score_with_backend
 from semantic_feature_discovery.ranking import rank_features
 
 
@@ -61,8 +59,10 @@ def main(argv=None):
     screening = _sample(train, args.dev_per_class, rng, [x["id"] for x in discovery])
     test = (_sample(load_documents(args.cache, "test"), args.test_per_class, rng)
             if args.test_per_class else [])
-    model = resolve_question_model(args.question_provider, args.question_model)
-    backend = decision_backend_factory(args.decision_provider, model=args.decision_model)()
+    suite = ModelSuite(question=ModelChoice(args.question_provider, args.question_model),
+                       decision=ModelChoice(args.decision_provider, args.decision_model))
+    model = suite.question_model
+    backend = suite.decision_backend()
     print(f"Plan: 1 generation request ({args.question_provider}/{model}, {len(discovery)} examples); "
           f"up to {len(screening) + len(test)} scoring requests ({args.decision_provider}/{backend.model}) "
           "with multiple questions per document, excluding retries.")
@@ -71,9 +71,7 @@ def main(argv=None):
         return
 
     args.output.mkdir(parents=True, exist_ok=True)
-    with question_client(args.question_provider) as client:
-        candidates = generate_questions(client, discovery, limit=args.candidates,
-                                        model=model, provider=args.question_provider)
+    candidates = suite.generate_questions(discovery, limit=args.candidates)
     with closing(backend):
         cache_path = args.output / "scores.sqlite"
         development_scores = score_with_backend(

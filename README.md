@@ -33,15 +33,17 @@ Start with [00 · Configure](notebooks/00_configure_experiment.ipynb), then [01 
 
 ### Models and API access
 
-Choose `QUESTION_PROVIDER` and `DECISION_PROVIDER` independently in [notebook 00](notebooks/00_configure_experiment.ipynb), then run it to save the active YAML. Notebook 00 selects local Ollama by default; the Python API and CLI still default to OpenAI.
+Choose `MODEL_PROFILE` in [notebook 00](notebooks/00_configure_experiment.ipynb) to select all three model roles, or change any role independently with `MODEL_OVERRIDES`. Run the notebook to save the active YAML. Notebook 00 selects local Ollama by default; the Python API and CLI still default to OpenAI.
 
-| Provider | Question generation | Decision scoring | API key |
-| --- | --- | --- | --- |
-| `openai` | `gpt-6-luna` (Responses) | `gpt-6-luna` (Decisions) | `OPENAI_API_KEY` |
-| `openrouter` | `openai/gpt-6-luna` (Chat Completions) | [`typesafe/jev-1.14`](https://openrouter.ai/typesafe/jev-1.14) (Decisions) | `OPENROUTER_API_KEY` |
-| `ollama` | `gemma4:e4b-it-q4_K_M` (local Chat Completions) | `kev:9b-nvfp4` (native System One) | None |
+| Provider | Question generation | Decision scoring | Question embedding | API key |
+| --- | --- | --- | --- | --- |
+| `openai` | `gpt-6-luna` (Responses) | `gpt-6-luna` (Decisions) | `text-embedding-3-small` | `OPENAI_API_KEY` |
+| `openrouter` | `openai/gpt-6-luna` (Chat Completions) | [`typesafe/jev-1.14`](https://openrouter.ai/typesafe/jev-1.14) (Decisions) | `qwen/qwen3-embedding-4b` | `OPENROUTER_API_KEY` |
+| `ollama` | `gemma4:e4b-it-q4_K_M` (local Chat Completions) | `kev:0.8b-mxfp8` (native System One) | `qwen3-embedding:0.6b` | None |
 
-Override either model in notebook 00. Run Ollama 0.40.4 or newer and pull both models with `ollama pull gemma4:e4b-it-q4_K_M` and `ollama pull kev:9b-nvfp4`. Set `OLLAMA_BASE_URL` if the server is not at `http://localhost:11434/v1`. Gemma generates questions through Chat Completions; Kev scores yes, no, and insufficient evidence through `/v1/systemone`, with all uncached questions for a document in one request. OpenRouter question models must support strict JSON Schema. Scores from the two endpoints and other providers use separate caches.
+Override either model in notebook 00. Run Ollama 0.40.4 or newer and pull the configured models: `ollama pull gemma4:e4b-it-q4_K_M`, `ollama pull kev:0.8b-mxfp8`, and `ollama pull qwen3-embedding:0.6b`. Kev 9B is an optional override. Set `OLLAMA_BASE_URL` if the server is not at `http://localhost:11434/v1`. Gemma generates questions through Chat Completions; Kev scores yes, no, and insufficient evidence through `/v1/systemone`, with all uncached questions for a document in one request. OpenRouter question models must support strict JSON Schema. Scores from the two endpoints and other providers use separate caches.
+
+With `embedding.enabled` on, notebooks 05 and 06 compare candidate and retained questions by cosine similarity, then test a representative or rewrite on training documents excluded from prompts and ranking. The supervised run uses class contrasts; the unsupervised run uses frozen cluster and subgroup contrasts. Both save an audit in `question_merges.json`. Set `embedding.enabled` to false for the score-based-only baseline. The embedder sees question text and evidence rules, not individual corpus documents.
 
 Set `decision.workers` to cap in-flight scoring requests per process (one for local Ollama and six for cloud providers in notebook 00). With `decision.adaptive_workers: true` (default), timeouts, rate limits and temporary server failures pause new requests, cut concurrency, and retry the affected documents up to three times. Successful requests gradually restore concurrency. Credential, billing and malformed-request errors stop the run. Hundreds of workers are configurable, but sustainable throughput depends on your provider limits. Changing either concurrency setting does not invalidate model caches. Notebook 04 estimates a cold scoring run for the default Luna and Jev models.
 
@@ -52,6 +54,18 @@ On macOS, notebook 00 enables `credentials.openrouter_macos_keychain` so a live 
 A live run sends sampled prompt text to the generator and uncached scoring inputs to the decision backend. Local caches under `data/cache/` and `runs/` are ignored by Git. Identical scoring inputs share requests without merging document rows. The question cap limits feature width, not total API spend across rounds.
 
 ## Use it from Python
+
+`ModelSuite` is the common provider-neutral interface. Build it from notebook configuration with
+`ModelSuite.from_config(config)` or set the three `ModelChoice` values independently. Use
+`generate_questions(examples)`, `score_document(text, questions)`, and `embed_questions(questions)`.
+Endpoint selection, response decoding and credential handling stay in the adapters.
+Pass the suite to `QuestionFeatureTransformer` or `IterativeSemanticFeatureDiscovery` as
+`model_suite=suite`; legacy per-role constructor options are still supported when no suite is passed.
+
+To compare the notebook presets on the same small public News20 sample, run
+`python -m experiments.news20.benchmark_models --cache <prepared-cache>` for the dry plan.
+Add `--run` to make the configured calls and save measured results under `runs/`.
+
 
 ~~~python
 from functools import partial
@@ -78,7 +92,7 @@ X_new = estimator.transform(new_posts)
 feature_names = estimator.get_feature_names_out()
 ~~~
 
-For OpenRouter, set `question_provider="openrouter"` (omit `question_model` for the OpenRouter default) and `backend_factory=OpenRouterDecisionsBackend` from `semantic_feature_discovery.models`. Use `OPENROUTER_API_KEY`, or pass an explicit `api_key` only if both stages use the same provider. For Ollama, set `question_provider="ollama"` and `backend_factory=OllamaDecisionsBackend`; choose a pulled model with `question_model` and the backend's `model`. Mixed-provider runs should use provider-specific settings. Set `workers` and `adaptive_workers` directly on the estimator. The News20 CLI also accepts `--question-provider openrouter --decision-provider openrouter --workers 32` or the corresponding `ollama` values.
+For OpenRouter, set `question_provider="openrouter"` (omit `question_model` for the OpenRouter default) and `backend_factory=OpenRouterDecisionsBackend` from `semantic_feature_discovery.models`. Use `OPENROUTER_API_KEY`, or pass an explicit `api_key` only if both stages use the same provider. For Ollama, set `question_provider="ollama"` and `backend_factory=OllamaSystemOneBackend`; choose a pulled model with `question_model` and the backend's `model`. Mixed-provider runs should use provider-specific settings. Set `workers` and `adaptive_workers` directly on the estimator. The News20 CLI also accepts `--question-provider openrouter --decision-provider openrouter --workers 32` or the corresponding `ollama` values.
 
 Set `supervision="unsupervised"` and omit `train_labels` for label-free discovery. Inspect `history_` for the question banks, training maps and cluster labels for every completed round. Use `QuestionFeatureTransformer` if you already have a bank of questions and only want to score documents. If you pass a custom backend factory together with an explicit key, the factory must accept the `api_key` keyword. Prefer environment-based credentials for estimators you plan to serialize; an explicitly supplied key is held in memory and omitted from the displayed estimator, not encrypted.
 

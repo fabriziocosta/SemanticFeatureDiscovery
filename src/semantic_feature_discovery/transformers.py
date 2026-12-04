@@ -42,8 +42,9 @@ class QuestionFeatureTransformer(TransformerMixin, BaseEstimator):
     def __init__(self, questions, *, backend_factory=OpenAIDecisionsBackend,
                  cache_path="runs/decisions.sqlite",
                  workers=4, max_chars=12000, allow_requests=True, question_cap=100, api_key=None,
-                 verbose=False, adaptive_workers=True):
+                 verbose=False, adaptive_workers=True, model_suite=None):
         self.questions = questions
+        self.model_suite = model_suite
         self.backend_factory = backend_factory
         self.cache_path = cache_path
         self.workers = workers
@@ -73,6 +74,8 @@ class QuestionFeatureTransformer(TransformerMixin, BaseEstimator):
         return self.api_key.value if self.api_key is not None else None
 
     def _make_backend(self):
+        if self.model_suite is not None:
+            return self.model_suite.decision_backend(api_key=self._api_key_value())
         if self.api_key is None:
             return self.backend_factory()
         return self.backend_factory(api_key=self._api_key_value())
@@ -158,11 +161,11 @@ class SemanticFeatureDiscoveryTransformer(QuestionFeatureTransformer):
                  reference_vectorizer=None, cluster_discovery=None, cache_path="runs/decisions.sqlite",
                  workers=4, max_chars=12000,
                  allow_requests=True, question_cap=100, candidates_per_comparison=6,
-                 screening_per_group=12, random_state=42, api_key=None, verbose=False, adaptive_workers=True):
+                 screening_per_group=12, random_state=42, api_key=None, verbose=False, adaptive_workers=True, model_suite=None):
         super().__init__((), backend_factory=backend_factory, cache_path=cache_path,
                          workers=workers, max_chars=max_chars,
                          allow_requests=allow_requests, question_cap=question_cap, api_key=api_key,
-                         verbose=verbose, adaptive_workers=adaptive_workers)
+                         verbose=verbose, adaptive_workers=adaptive_workers, model_suite=model_suite)
         self.question_generator = question_generator
         self.question_model = question_model
         self.question_provider = question_provider
@@ -179,6 +182,9 @@ class SemanticFeatureDiscoveryTransformer(QuestionFeatureTransformer):
             raise ValueError("Use at least two screening rows and 1–100 candidates per comparison.")
         if self.question_generator is None and not self.allow_requests:
             raise ValueError("Live question generation is disabled; supply a question_generator.")
+        if (self.model_suite is not None and self.api_key is not None
+                and self.model_suite.question.provider != self.model_suite.decision.provider):
+            raise ValueError("Use provider-specific credentials for mixed question and decision providers.")
         supervised = y is not None
         discovery = None
         vectorizer = None
@@ -225,14 +231,19 @@ class SemanticFeatureDiscoveryTransformer(QuestionFeatureTransformer):
 
         questions, provenance = {}, {}
         with ExitStack() as stack:
-            client = None
-            if self.question_generator is None:
+            client, generate = None, None
+            if self.question_generator is None and self.model_suite is not None:
+                generate = stack.enter_context(self.model_suite.question_session(api_key=self._api_key_value()))
+            elif self.question_generator is None:
                 client = stack.enter_context(question_client(
                     self.question_provider, api_key=self._api_key_value(),
                 ))
             for mode, examples in progress_iter(packets, desc="Question packets", unit="packet",
                                                 enabled=self.verbose):
-                if client is not None:
+                if generate is not None:
+                    asked = generate(examples, limit=self.candidates_per_comparison, mode=mode,
+                                     strategy=self.prompt_strategy, allow_empty=True)
+                elif client is not None:
                     asked = generate_questions(client, examples, limit=self.candidates_per_comparison,
                                                mode=mode, model=resolve_question_model(self.question_provider, self.question_model),
                                                provider=self.question_provider,
@@ -265,7 +276,7 @@ class SemanticFeatureDiscoveryTransformer(QuestionFeatureTransformer):
             cache_path=self.cache_path, workers=self.workers, max_chars=self.max_chars,
             adaptive_workers=self.adaptive_workers,
             allow_requests=self.allow_requests, question_cap=self.question_cap,
-            api_key=self.api_key, verbose=self.verbose,
+            api_key=self.api_key, verbose=self.verbose, model_suite=self.model_suite,
         ).fit(texts)
         self.questions_ = frozen.questions_
         self.n_features_out_ = frozen.n_features_out_

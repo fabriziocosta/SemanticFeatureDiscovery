@@ -46,6 +46,18 @@ The product alone can hide an important difference. A primarily unassessable doc
 
 The cap counts **questions**: 100 retained questions give at most 200 coordinates without doubling the number of model decisions. A product-only representation is a possible research ablation, not a supported mode in the current notebooks. If applicability is intended to mean topical relevance rather than answerability, it needs its own annotation policy and conditional yes model.
 
+### 2.2 Three independent model choices
+
+Configure the **question generator**, **decision scorer**, and **question-text embedder** independently. The generator proposes and, when needed, rewrites questions. The scorer turns each document–question pair into evidence and affirmation features. The embedder maps question text and its evidence rule to a vector used only to find potentially redundant questions. It does not replace the document representation, IMSTE, or the decision scorer.
+
+| Embedding provider | Suggested starting model | Rationale |
+| --- | --- | --- |
+| OpenAI | [`text-embedding-3-small`](https://developers.openai.com/api/docs/models/text-embedding-3-small) | A straightforward hosted baseline for short texts. |
+| OpenRouter | [`qwen/qwen3-embedding-4b`](https://openrouter.ai/qwen/qwen3-embedding-4b) | A hosted Qwen option for multilingual wording and comparison with the local model family. |
+| Ollama | [`qwen3-embedding:0.6b`](https://ollama.com/library/qwen3-embedding) | First choice for an all-local run. The small checkpoint is a practical starting point for short questions. Try `qwen3-embedding:4b` if the small model misses too many near-duplicates or proposes too many false matches. |
+
+Expose an independent `embedding.provider` and `embedding.model` in the experiment configuration. Treat these models as defaults to evaluate, not as a quality ranking. Embed every question with the same template and role, L2-normalise the vectors, and compare by cosine similarity within a single embedding space. Cache vectors by provider, model or revision, input-template version, and the exact text and evidence rule. Retune the similarity threshold when changing model or template. Hosted embedding receives question text and evidence rules, not source documents; use Ollama when those questions must also stay local.
+
 ## 3. Supervised semantic feature discovery
 
 Given labelled data $\mathcal D=\{(x_i,y_i)\}_{i=1}^N$, the initial question generator receives class names, definitions and representative training documents. It produces both descriptive questions for individual classes and contrastive questions for pairs of classes. All retained questions are evaluated against every document, including documents from classes that did not motivate the question.
@@ -177,6 +189,8 @@ A question record should include a stable identifier, canonical question text, a
 
 [Appendix A](#appendix-a-prompt-templates-and-worked-query-examples) provides reusable prompts, sampling instructions and worked examples.
 
+**Main-topic relevance.** Generate questions about properties central to a document's main topic, purpose, or claim, not properties that happen to be mentioned in it. A specific method or result qualifies when it materially shapes the article. When scoring, first establish the main focus and judge yes or no only from evidence relevant to that focus. If an article is mainly about rocket navigation and mentions baseball once as an analogy, score a question about baseball rules as insufficient evidence, not yes. An article centrally comparing baseball rules can instead support either yes or no under the evidence rule.
+
 ## 7. Feature evaluation and selection
 
 ### 7.1 Between-group discrimination
@@ -234,6 +248,22 @@ $J(q\mid S)=\alpha B(q)+\beta W(q)+\gamma R(q)-\delta D(q,S)-\eta C(q).$
 Rescale the components to comparable ranges, choose nonnegative weights on development data, and reserve an untouched set for final assessment. Use a minimum reliability gate before ranking. Set the redundancy penalty to zero when $S$ is empty. Greedily add the highest-scoring eligible question, recompute the redundancy term, and stop at $M_{\max}$ or when no remaining question clears the chosen utility threshold. If an overall ranking crowds out meaningful local features, reserve a small number of slots for qualified within-group questions; unused slots return to the common pool.
 
 Once the cap is reached, a new feature can displace an incumbent. For stability, require that the proposed substitution improve held-out utility relative to the retained vocabulary by a small development-set margin, or resolve a validated distinction that the current set misses. Record admitted and evicted questions, their scores and the reason for each replacement. Score candidates on the development panel first; evaluate only admitted questions on the full corpus and reuse cached incumbent scores. A cap of 100 limits active features, but it does not by itself limit the total number of questions evaluated over multiple rounds. Set separate screening and full-corpus admission budgets to control that cumulative cost.
+
+### 7.5 Merging semantically overlapping questions
+
+At each iteration, compare the new candidates with one another and with the active bank. Use high cosine similarity to shortlist groups for review. Use a tight grouping rule, such as complete linkage with a minimum pairwise similarity, so a chain of near-neighbours does not merge questions that are dissimilar at its ends. Set the threshold on a small development set of paraphrases, related but distinct questions, and complements. Similarity is a fast filter, not evidence that a merge is valid.
+
+1. **Try an existing representative first.** On a screening slice, compare both applicability and the product from Section 2.1. If one well-supported question preserves the distinction captured by the rest, keep it and reuse its scores.
+2. **Propose a replacement when needed.** Give the question generator the constituent questions and evidence rules. Ask for one self-contained question with explicit yes, no, and insufficient-evidence criteria, or an explicit `do_not_merge` result. A broader question is acceptable only when it preserves the distinctions the run needs. For example, “baseball injuries” may erase the difference between pitching injuries and batting injuries. A question and its negation can be redundant as features, but should not be collapsed into a broad question that loses their polarity or evidence rule.
+3. **Test against the originals.** Score the proposed replacement under the same decision model on an independent training-validation slice not shown to the generator, including cases where the originals disagree, relevant class or cluster boundaries, and cases with insufficient evidence. Compare replacing the group against keeping the entire group and against the best existing representative. Check applicability, separation on the motivating contrast, and effects on the overall representation. With labels, measure performance on the relevant classes; without labels, use frozen between-cluster or within-cluster contrasts and check for loss of local structure. Set minimum evidence coverage and an acceptable loss before running the comparison. Keep the originals when evidence is inconclusive or a meaningful distinction disappears.
+
+**Supervised: labels guide discovery and validate the merge.** Use training labels and out-of-fold class confusions to select labeled prompt examples, then rank questions on a different labeled screening slice. Keep a third, class-balanced slice out of the prompts and ranking in every round. Fit simple probes on the screening features and compare balanced accuracy on the reserved slice for the targeted class pairs and for all eligible classes. Labels are never inputs to the decision scorer, and the final labeled test set does not guide merges.
+
+**Unsupervised: the current geometry supplies the contrasts.** Reserve a third slice using baseline clusters, without reading class labels, then keep those documents out of all prompts and ordinary ranking. At each round, freeze the current cluster assignments and the within-cluster subgroup prototypes before merging. Apply the same probes to these between-cluster and within-parent subgroup assignments. Do not recluster first and call a changed partition evidence that the merge succeeded. Skip contrasts with insufficient support and keep the originals if none can be tested.
+
+In both modes, compare evidence coverage and how well the replacement's two scores reconstruct the originals on reserved documents, including the subset where the originals disagree. The merge slice is development data, not the final test. Reusing it across rounds can still lead to overfitting, so measure the final result separately.
+
+If a merge is accepted, retain the original question IDs, the model and template versions, and the validation results in the round log. Keep semantic merging optional and compare it with score-based ranking alone at the same question cap and screening budget. Report net slots saved, validation utility, and the extra cost of embedding, rewriting, and rescoring. Do not use the final test set to select or refine merges.
 
 ## 8. Geometry and the prevention of collapse
 
@@ -388,10 +418,10 @@ The final system should export the question vocabulary, semantic feature matrix,
 | Reference and clustering | Sparse training TF–IDF, reduced for IMSTE; HDBSCAN produces provisional groups. The lexical reference is retained across rounds. Noise points are omitted from unsupervised prompt generation but can join a later cluster. |
 | Unsupervised discovery | Compare nearby cluster representatives using ranked spanning-tree edges, and compare provisional subgroups within a parent. Use sampled training posts outside each round's prompt packet to screen candidates. |
 | Supervised discovery | Use cross-fitted Random Forest confusions to choose class pairs, and a fixed training-only screening pool to rank candidate blocks. Compare Random Forest probes on TF–IDF, questions alone and the combination after all banks are frozen. |
-| Model adapters | GPT-6 Luna generates questions through either OpenAI Responses or OpenRouter Chat Completions. Scoring uses Luna Decisions on OpenAI or Jev Decisions on OpenRouter. Both stages are configurable. Generation receives examples and an objective; scoring receives individual texts and questions. |
+| Model adapters | Notebook 00 lists separate generation, decision, and question-embedding model IDs for OpenAI, OpenRouter, and local Ollama. Generation receives examples and an objective; scoring receives individual texts and questions; embedding receives only question text and its evidence rule. |
 | Iteration and output | The notebooks default to three updates, save each fitted layout and bank, and reuse cached decisions. The fitted transformer scores new documents with a frozen bank without predicting a cluster or making a new layout. |
 
-The white-paper objective in Section 7.4 is a proposed extension. The current rankers use internal separation and redundancy heuristics; the supervised ranker does not yet require a candidate to improve its motivating class pair on independent validation data. The fixed supervised screening set is reused, so repeated selection can overfit it. The current loop limits rounds, prompts and active questions but has no validated improvement gate or cumulative request ceiling.
+The embedding-based merge procedure in Section 7.5 is implemented for notebooks 05 and 06. The broader feature-ranking objective in Section 7.4 remains a proposed extension. The current rankers use internal separation and redundancy heuristics; the supervised ranker does not yet require a candidate to improve its motivating class pair on independent validation data. The fixed supervised screening set is reused, so repeated selection can overfit it. The current loop limits rounds, prompts and active questions but has no validated improvement gate or cumulative request ceiling.
 
 **Illustrative live pilot.** The unsupervised notebook was run on 400 training posts, 20 per newsgroup, with the two-column representation. The target classes were used for evaluation after fitting.
 

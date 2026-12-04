@@ -217,3 +217,11 @@ def test_ollama_systemone_native_scores_and_cache(monkeypatch, tmp_path):
     np.testing.assert_allclose(scores, [[[.7, .1, .2], [.1, .7, .2]]])
     np.testing.assert_array_equal(scores, cached)
     assert calls == ["/v1/systemone"]
+
+
+def test_question_scoring_requires_main_topic_evidence():
+    payload = models._question_payload(Q)
+    assert "main topic" in payload["instructions"]
+    assert "passing mention" in payload["instructions"]
+    assert "insufficient evidence, not yes or no" in payload["instructions"]
+    assert "main-topic" in models.POLICY_VERSION
