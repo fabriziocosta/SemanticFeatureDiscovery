@@ -357,7 +357,8 @@ function clusterLegend(id, entries, byCluster, scope){
   const dot=color=>{const d=el('span');d.className='cluster-legend-dot';d.style.backgroundColor=color;
     d.setAttribute('aria-hidden','true');return d;};
   names.replaceChildren(...entries.map(entry=>{
-    const row=el('li'), caption=el('span',entry.title||entry.label);
+    const row=el('li'), caption=el('span',entry.title||(entry.group<0?'Unassigned points':'No title yet'));
+    caption.className='cluster-legend-caption';caption.title=caption.textContent;
     const badge=el('strong',entry.short);badge.className='cluster-legend-number';
     row.append(dot(entry.color),badge,caption);return row;
   }));
