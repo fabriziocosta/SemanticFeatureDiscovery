@@ -10,7 +10,7 @@
 <header class="top">
   <a href="/" class="brand">Semantic Feature Discovery <span>Studio</span></a>
   <nav id="workflow" aria-label="Workflow" hidden><a href="#filter-panel">Corpus</a><a href="#map-card">Map</a><a href="#bank-card">Questions</a></nav>
-  <span class="header-summary" id="top-summary" hidden></span><span class="tag">LOCAL</span>
+  <span class="header-summary" id="top-summary" hidden></span>
 </header>
 <main>
   <section class="intro"><div><p class="eyebrow">DOCUMENT EXPLORER</p><h1>Find what separates<br>your documents.</h1><p>Build a lexical map, then refine it with questions you can inspect, edit, and test.</p></div>
@@ -82,7 +82,13 @@
           <label>Round<select id="frame"></select></label><label>Compare with<select id="compare"></select></label><label>Color by<select id="colors"><option value="cluster">Cluster</option><option value="label">Supplied label</option><option value="none">None</option></select></label>
           <button id="detail-toggle" aria-expanded="false">Document panel</button>
         </div></div>
-        <div id="job"><progress id="job-progress" hidden></progress><span id="phase"></span><button id="cancel" hidden>Cancel</button></div>
+        <div id="job" hidden>
+          <div class="job-status">
+            <div id="job-progress" class="redraw-track" role="progressbar" aria-label="Job progress" aria-valuemin="0" aria-valuemax="100" hidden><span></span></div>
+            <p id="phase" role="status"></p>
+          </div>
+          <button id="cancel" class="danger" hidden>Cancel</button>
+        </div>
         <div class="maps" id="maps"><div class="plot" id="plot"></div><div class="plot" id="comparison" hidden></div></div>
         <p class="hint map-hint">Click or double-click a legend entry to isolate its group. Click the isolated entry again to show all groups.</p><div id="metrics" class="metrics"></div>
       </section>

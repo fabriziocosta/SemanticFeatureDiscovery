@@ -119,16 +119,19 @@ function renderPreview(p){
   $('histogram').replaceChildren(...bins.map((n,i)=>{const bar=el('span');bar.style.height=`${n/peak*100}%`;
       bar.title=`${Math.floor(i*max/16)}–${Math.ceil((i+1)*max/16)} words: ${n} documents`;return bar;}));
 }
-function renderRedraw(job){
-  const panel=$('redraw-status'), bar=$('redraw-progress');
-  panel.hidden=job.action!=='display'||!['running','cancelling'].includes(job.status);
-  if(panel.hidden)return;
+function paintProgress(bar,job){
   const measured=job.total>0&&job.done!=null;
-  const percent=measured?Math.round(100*job.done/job.total):0;
+  const percent=measured?Math.min(100,Math.max(0,Math.round(100*job.done/job.total))):0;
   bar.classList.toggle('indeterminate',!measured);
   bar.firstElementChild.style.width=measured?`${percent}%`:'';
   if(measured)bar.setAttribute('aria-valuenow',percent);
   else bar.removeAttribute('aria-valuenow');
+}
+function renderRedraw(job){
+  const panel=$('redraw-status');
+  panel.hidden=job.action!=='display'||!['running','cancelling'].includes(job.status);
+  if(panel.hidden)return;
+  paintProgress($('redraw-progress'),job);
   const elapsed=Math.floor(job.elapsed??0);
   const remaining=job.eta>0&&job.status!=='cancelling'?` · ~${Math.ceil(job.eta)}s left in this step`:'';
   const phase=job.status==='cancelling'?'Cancelling…':job.phase||'Starting redraw…';
@@ -138,13 +141,17 @@ function renderState(){
   const latest=state.frames.at(-1);
   $('top-summary').textContent=`${state.count} documents${latest?` · ${latest.selected.length} included · round ${latest.number}`:''}`;
   const busy=['running','cancelling'].includes(state.job.status);
-  $('phase').textContent=state.job.phase??'';
-  if(state.job.elapsed)$('phase').textContent+=` · ${Math.round(state.job.elapsed)}s`;
+  const phase=state.job.status==='cancelling'?'Cancelling…':state.job.phase??'';
+  const elapsed=state.job.elapsed?` · ${Math.round(state.job.elapsed)}s elapsed`:'';
+  const showStatus=!(busy&&state.job.action==='display')&&Boolean(phase);
+  $('phase').textContent=showStatus?phase+elapsed:'';
+  $('phase').hidden=!showStatus;
   $('phase').classList.toggle('error',state.job.status==='failed');
   renderRedraw(state.job);
-  $('job-progress').hidden=!busy||state.job.action==='display'; $('cancel').hidden=!busy;
-  if(state.job.total){$('job-progress').max=state.job.total;$('job-progress').value=state.job.done??0;}
-  else $('job-progress').removeAttribute('value');
+  $('job').hidden=!busy&&!showStatus;
+  $('job-progress').hidden=!busy||state.job.action==='display';
+  $('cancel').hidden=!busy;
+  if(!$('job-progress').hidden)paintProgress($('job-progress'),state.job);
   for(const id of ['baseline','display','cluster','propose','round','auto','delete','preview','reset','estimate'])
     $(id).disabled=busy || (['display','cluster'].includes(id)&&!latest) ||
       (['propose','auto'].includes(id)&&!latest?.clustered) || (['round','estimate'].includes(id)&&!state.review);
@@ -165,7 +172,7 @@ function renderBank(busy){
   dst.replaceChildren(...bank.map(q=>{
     const article=el('details');article.className='question';
     const head=el('summary'), name=el('span',q.text), badge=el('span',q.pinned?'Pinned':q.status);
-    head.className='question-row';badge.className=`badge ${q.pinned?'pinned':q.status}`;
+    head.className='question-row';name.className='question-text';badge.className=`badge ${q.pinned?'pinned':q.status}`;
     head.append(name,badge);
     article.append(head,el('small',`${q.origin??'retained'} · utility ${(+q.utility||0).toFixed(3)}`),el('p',q.decision_rule));
     if(q.yes_ids?.length || q.no_ids?.length){

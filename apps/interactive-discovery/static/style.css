@@ -1,7 +1,7 @@
 :root{color-scheme:light;--paper:#f5f6ed;--card:#fffef8;--ink:#1e2e2a;--shade:#47605a;--line:#cbd5c6;--accent:#006755;--lime:#dcefa4}
 *{box-sizing:border-box} [hidden]{display:none!important} body{margin:0;background:var(--paper);color:var(--ink);font-family:system-ui,sans-serif;font-size:14px}
 .top{display:flex;align-items:center;justify-content:space-between;padding:.9rem clamp(1rem,4vw,3rem);border-bottom:1px solid var(--line);background:var(--card)}
-.brand,.tag,.eyebrow{font-size:.74rem;font-weight:800;letter-spacing:.15em}.brand span{color:var(--accent)}.tag{background:var(--lime);border-radius:1rem;padding:.4rem .7rem}
+.brand,.eyebrow{font-size:.74rem;font-weight:800;letter-spacing:.15em}.brand span{color:var(--accent)}
 main{max-width:1580px;margin:auto;padding:clamp(.8rem,3vw,2.5rem)}
 .intro{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(275px,1fr);gap:2rem;align-items:end;margin:1rem 0 1.5rem}.intro h1{font-family:Georgia,serif;font-weight:500;font-size:clamp(2.4rem,5vw,4.7rem);line-height:.99;margin:.25em 0;letter-spacing:-.06em}
 p{line-height:1.5}.intro p,.eyebrow,.hint{color:var(--shade)}.intake,.controls,.map-card,.bank-card{background:var(--card);border:1px solid var(--line);border-radius:.7rem}.intake{padding:1.1rem;display:grid;gap:.5rem}
@@ -24,7 +24,7 @@ dialog{border:1px solid var(--line);background:var(--card);border-radius:.6rem;w
 .brand span{color:var(--accent)}
 #workflow{display:flex;gap:.35rem;margin-right:auto}
 #workflow a{font-size:.75rem;padding:.33rem .55rem;color:var(--accent);text-decoration:none;border:1px solid var(--line);border-radius:.4rem;background:#f3faf6;font-weight:700}
-.header-summary{color:var(--shade);font-size:.78rem;white-space:nowrap}.tag{letter-spacing:.08em;font-size:.68rem;background:#e1efe8;color:var(--accent)}
+.header-summary{color:var(--shade);font-size:.78rem;white-space:nowrap}
 main{padding:clamp(.65rem,1.5vw,1.5rem)}
 .has-workspace .intro{display:block;margin:0 0 .55rem}
 .has-workspace .intro>div:first-child{display:none}
@@ -43,7 +43,7 @@ main{padding:clamp(.65rem,1.5vw,1.5rem)}
 .reader-body{padding:0 .85rem 1rem}.reader-body h3{font-size:1.02rem;overflow-wrap:anywhere}.reader-body pre{margin-top:.45rem}
 .question{padding:.45rem .6rem;margin:.25rem 0}.question[open]{background:#fbfdfb}
 .question .question-row{font-weight:650;line-height:1.35;margin:0}
-.question-row>span:first-child{padding:.03rem .3rem .03rem .15rem}.badge{float:right;padding:.16rem .36rem;margin-left:.35rem;font-size:.66rem;border-radius:.25rem;color:#2e4d46;background:#edf1ee}
+.question-row>span:first-child{padding:.03rem .3rem .03rem .15rem}.badge{padding:.16rem .36rem;margin-left:.35rem;font-size:.66rem;border-radius:.25rem;color:#2e4d46;background:#edf1ee}
 .badge.ready,.badge.pinned{background:#d8eee2;color:#155c49}.badge.removed{background:#fae8e1;color:#824636}.badge.excluded{background:#f7ecd1;color:#785b28}
 @media(max-width:1180px){.studio.has-reader{grid-template-columns:225px minmax(0,1fr) minmax(190px,250px)}}
 @media(max-width:940px){.studio,.studio.has-reader{grid-template-columns:220px minmax(0,1fr)}#document{grid-column:2;position:relative;top:0;max-height:460px;min-height:200px}.header-summary{display:none}.maps:has(#comparison:not([hidden])){grid-template-columns:minmax(0,1fr)}}
@@ -88,3 +88,15 @@ main{padding:clamp(.65rem,1.5vw,1.5rem)}
 .reader-head,.reader-footer{flex:none}
 .reader-body{flex:1;min-height:0;overflow:auto}
 .reader-footer{padding:.55rem .85rem;border-top:1px solid var(--line);background:var(--card);text-align:right;color:var(--shade);font-size:.79rem;font-variant-numeric:tabular-nums}
+
+
+#job{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,3fr) minmax(0,1fr);align-items:start;gap:.45rem}
+.job-status{grid-column:2;width:min(100%,24rem);margin-inline:auto;text-align:center}
+#phase{margin:.38rem 0 0;font-size:.79rem;color:var(--shade);font-variant-numeric:tabular-nums}
+#cancel{grid-column:3;justify-self:end}
+@media(max-width:650px){#job{grid-template-columns:minmax(0,1fr)}.job-status,#cancel{grid-column:1}}
+.question .question-row{display:grid;grid-template-columns:.7rem minmax(0,1fr) max-content;align-items:start;gap:.4rem}
+.question-row::before{content:"";width:.4rem;height:.4rem;border-right:1px solid currentColor;border-bottom:1px solid currentColor;transform:rotate(-45deg);margin:.45rem 0 0 .08rem}
+.question[open]>.question-row::before{transform:rotate(45deg)}
+.question-row .question-text{min-width:0;overflow-wrap:anywhere}
+.question-row .badge{margin:0;white-space:nowrap}
