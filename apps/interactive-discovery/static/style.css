@@ -10,7 +10,7 @@ button,select,input,textarea{font:inherit;color:inherit}button,.actions a{border
 #notice{padding:.72rem .9rem;margin-bottom:1rem;border-radius:.4rem;color:var(--shade);background:#e8eee3}.error{background:#fae4da!important;color:#832518!important}
 .studio{display:grid;grid-template-columns:minmax(265px,305px) minmax(0,1fr);gap:.9rem;align-items:start}.controls{padding:.65rem}.controls details{padding:.5rem .2rem;border-bottom:1px solid var(--line)}summary{cursor:pointer;font-size:.88rem;font-weight:780;margin:.25rem 0 .65rem}
 .form-grid{display:grid;grid-template-columns:1fr 1fr;gap:.5rem;margin:.4rem 0}.check{grid-column:1/-1;display:flex;align-items:center;gap:.5rem}.check input{width:auto}label{display:block;font-size:.78rem;font-weight:700}input:not([type=checkbox]),select,textarea{width:100%;padding:.4rem .48rem;margin-top:.22rem;border:1px solid var(--line);border-radius:.25rem;background:white;min-height:2rem}.controls>.actions{padding:.5rem .2rem}.hint{font-size:.79rem;line-height:1.4}.hint li{margin:.2rem 0}.hint details{border:none}
-.results{display:grid;gap:.9rem;min-width:0}.card-head{display:flex;justify-content:space-between;align-items:center;gap:.7rem;flex-wrap:wrap;padding:.8rem 1rem;border-bottom:1px solid var(--line)}h2{margin:.15rem 0;font-family:Georgia,serif;font-size:1.55rem;font-weight:500}.eyebrow{margin:0}.maps{gap:.5rem;padding:.55rem;min-width:0}.plot:empty::before{content:"Build a baseline map to begin.";display:grid;place-items:center;height:100%;color:var(--shade)}#document{min-width:210px;width:28%;max-height:455px;overflow:auto;border:1px solid var(--line);border-radius:.4rem;padding:.6rem}#doc-text{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;line-height:1.45}.metrics,#job{padding:.45rem 1rem}.metrics table{width:100%;border-collapse:collapse}td,th{text-align:left;border-bottom:1px solid var(--line);padding:.35rem}.bank-card>.hint,.bank-card>details,#questions{margin:.8rem 1rem}.question{border:1px solid var(--line);border-radius:.45rem;padding:.65rem;margin:.55rem 0}.question h3{margin:.2rem 0;font-size:1rem}.question small{color:var(--shade)}
+.results{display:grid;gap:.9rem;min-width:0}.card-head{display:flex;justify-content:space-between;align-items:center;gap:.7rem;flex-wrap:wrap;padding:.8rem 1rem;border-bottom:1px solid var(--line)}h2{margin:.15rem 0;font-family:Georgia,serif;font-size:1.55rem;font-weight:500}.eyebrow{margin:0}.maps{gap:.5rem;padding:.55rem;min-width:0}.plot:empty::before{content:"Choose Advance round to begin.";display:grid;place-items:center;height:100%;color:var(--shade)}#document{min-width:210px;width:28%;max-height:455px;overflow:auto;border:1px solid var(--line);border-radius:.4rem;padding:.6rem}#doc-text{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;line-height:1.45}.metrics,#job{padding:.45rem 1rem}.metrics table{width:100%;border-collapse:collapse}td,th{text-align:left;border-bottom:1px solid var(--line);padding:.35rem}.bank-card>.hint,.bank-card>details,#questions{margin:.8rem 1rem}.question{border:1px solid var(--line);border-radius:.45rem;padding:.65rem;margin:.55rem 0}.question h3{margin:.2rem 0;font-size:1rem}.question small{color:var(--shade)}
 #histogram{display:flex;gap:3px;align-items:end;height:42px;margin:.35rem 0}#histogram span{background:#7bae93;flex:1;min-height:1px;border-radius:2px 2px 0 0}
 dialog{border:1px solid var(--line);background:var(--card);border-radius:.6rem;width:min(540px,94vw);padding:1rem}dialog::backdrop{background:#1b302978}textarea{min-height:5rem;margin-bottom:.65rem}
 @media(max-width:950px){.studio{grid-template-columns:245px minmax(0,1fr)}#document{width:100%;max-height:330px}}
@@ -102,10 +102,6 @@ main{padding:clamp(.65rem,1.5vw,1.5rem)}
 .progress-times>:last-child{text-align:right}
 
 /* Keep job actions outside details so they remain operable while settings are collapsed. */
-.control-section{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start}
-.control-section>details{grid-area:1/1/2/3;min-width:0}
-.control-section>details>summary{margin:0 4.1rem .35rem 0;min-height:1.9rem;padding-top:.34rem}
-.control-section .section-action{grid-area:1/2;z-index:1;margin:.47rem .2rem 0 0;width:3.5rem;white-space:nowrap;padding:.38rem .44rem;font-size:.75rem}
 
 .intake{grid-template-columns:minmax(0,2fr) minmax(11rem,1fr);align-items:start;gap:.85rem}
 .intake-source,.intake-credentials{min-width:0}
@@ -115,3 +111,15 @@ main{padding:clamp(.65rem,1.5vw,1.5rem)}
 .intake-credentials summary:first-child{margin-top:0}
 @media(max-width:950px){body:not(.has-workspace) .intake{grid-template-columns:minmax(0,1fr)}body:not(.has-workspace) .intake-credentials{border-left:0;border-top:1px solid var(--line);padding:.6rem 0 0}}
 @media(max-width:650px){.intake{grid-template-columns:minmax(0,1fr)}.intake-credentials{border-left:0;border-top:1px solid var(--line);padding:.6rem 0 0}}
+
+.settings-group+.settings-group{margin-top:1rem}
+.settings-group h2{font-family:system-ui,sans-serif;font-size:.95rem;font-weight:730;margin:.2rem 0 .45rem}
+.settings-group>details{padding-block:.45rem}
+.settings-group #display{margin:.25rem 0}
+.controls{grid-area:settings}.results{grid-area:map}#document{grid-area:reader}
+.studio{grid-template-areas:"map settings";grid-template-columns:minmax(0,1fr) minmax(245px,270px)}
+.studio.has-reader{grid-template-areas:"reader map settings";grid-template-columns:minmax(200px,290px) minmax(0,1fr) minmax(235px,265px)}
+#map-card .card-head .toolbar{flex-basis:100%}
+@media(max-width:1180px){.studio.has-reader{grid-template-columns:minmax(175px,220px) minmax(0,1fr) minmax(210px,235px)}}
+@media(max-width:940px){.studio,.studio.has-reader{grid-template-columns:minmax(0,1fr) 220px}.studio.has-reader{grid-template-areas:"map settings" "reader settings"}#document{grid-area:reader}}
+@media(max-width:650px){.studio,.studio.has-reader{grid-template-columns:minmax(0,1fr);grid-template-areas:"map" "settings"}.studio.has-reader{grid-template-areas:"map" "reader" "settings"}#document{grid-area:reader}}

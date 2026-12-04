@@ -94,7 +94,8 @@ class Studio:
         s=load_json(p/"state.json")
         if s["id"]!=key:
             raise ValueError("Workspace metadata does not match its folder.")
-        for artifact in [*s["frames"],*([s["view"]] if s["view"] else [])]:
+        extra=[f for f in (s.get("view"),s.get("planning")) if f]
+        for artifact in [*s["frames"],*extra]:
             name=artifact["file"]
             if not re.fullmatch(r"(?:frame-[a-f0-9]{32}\.npz|view-[a-f0-9]{32}\.npy)",name):
                 raise ValueError("Invalid workspace artifact name.")
@@ -354,7 +355,7 @@ class Studio:
 
     def start(self,key,action,body):
         path=self.path(key)
-        if action not in {"baseline","display","cluster","features","round"}:
+        if action not in {"baseline","display","cluster","features","round","advance"}:
             raise ValueError("Unknown action.")
         with self.lock:
             if key in self.jobs:
@@ -362,7 +363,9 @@ class Studio:
             if self.jobs:
                 raise ValueError("Another workspace is using the local worker. Wait or cancel it first.")
             s=self.state(key)
-            if action=="baseline" and s["frames"]:
+            changed_filters=(action=="advance" and "filters" in body and s.get("filters")
+                             and validated("filters",body["filters"])!=s["filters"])
+            if s["frames"] and (action=="baseline" or changed_filters):
                 # Never overwrite prior results after changing the filters.
                 s=self.new(s["name"],[],s["warnings"],source=path)
                 key=s["id"]
@@ -436,6 +439,9 @@ class Studio:
     def _perform(self,key,action,body,progress,publish):
         path=self.path(key)
         state=self.state(key)
+        if action=="advance" and not state["frames"]:
+            self._perform(key,"baseline",body,progress,publish)
+            state=self.state(key)
         docs=self.docs(key)
         prev=state["frames"][-1] if state["frames"] else None
         defaults=state.get("options",{})
@@ -478,29 +484,51 @@ class Studio:
             np.save(path/file,visual)
             publish(view={"number":prev["number"],"file":file}, options={**defaults,"display":opts["display"]})
             return
-        if action=="cluster":
-            if not analysis.shape[1] or opts["analysis"]!=prev["options"]["analysis"]:
-                analysis=layout(blend(z,features),opts["analysis"],opts["analysis"]["n_components"],seed,progress)
-            progress("Running HDBSCAN")
-            labels=cluster(analysis,opts["cluster"])
-            file=f"frame-{uuid4().hex}.npz"
-            atomic_npz(path/file,display=visual,analysis=analysis,features=features,clusters=labels)
-            frame={**prev,"file":file,"clustered":True,"options":opts,
-                   "metrics":{**prev["metrics"],**cluster_metrics(labels,old)}}
-            publish(frames=state["frames"][:-1]+[frame],options=opts,
-                    review=None if defaults.get("analysis")!=opts["analysis"] or defaults.get("cluster")!=opts["cluster"] else state["review"])
-            return
-        if not prev["clustered"] or any(opts[k]!=prev["options"][k] for k in ("analysis","cluster")):
+        changes=any(opts[k]!=prev["options"][k] for k in ("analysis","cluster"))
+        needs_cluster=not prev["clustered"] or changes
+        if action=="cluster" or (action=="advance" and needs_cluster):
+            planned=state.get("planning")
+            reusable=(action=="advance" and planned and planned.get("source_file")==prev["file"]
+                      and all(planned["options"][k]==opts[k] for k in ("analysis","cluster")))
+            if reusable:
+                prev=planned
+                with np.load(path/prev["file"]) as data:
+                    old=data["clusters"]
+            else:
+                if not analysis.shape[1] or opts["analysis"]!=prev["options"]["analysis"]:
+                    analysis=layout(blend(z,features),opts["analysis"],opts["analysis"]["n_components"],seed,progress)
+                progress("Running HDBSCAN")
+                labels=cluster(analysis,opts["cluster"])
+                file=f"frame-{uuid4().hex}.npz"
+                atomic_npz(path/file,display=visual,analysis=analysis,features=features,clusters=labels)
+                frame={**prev,"file":file,"clustered":True,"options":opts,
+                       "metrics":{**prev["metrics"],**cluster_metrics(labels,old)}}
+                if action=="cluster" or not prev["clustered"]:
+                    publish(frames=state["frames"][:-1]+[frame],options=opts,planning=None,review=None)
+                else:
+                    # Preview new clustering settings without overwriting a completed map.
+                    frame["source_file"]=prev["file"]
+                    publish(planning=frame,options=opts,review=None)
+                prev,old=frame,labels
+                state=self.state(key)
+            if action=="cluster":
+                return
+        elif needs_cluster:
             raise ValueError("Run clustering with the current analysis settings first.")
         review=state["review"]
-        matching_review=review is not None and review.get("profile")==opts["discovery"]["profile"]
+        discovery=opts["discovery"]
+        context={"file":prev["file"],**{k:discovery[k] for k in
+                 ("profile","question_cap","packets","questions_per_packet","merge_threshold")}}
+        matching_review=(review is not None and review.get("profile")==discovery["profile"]
+                         and review.get("context",context)==context)
         if action=="round" and not matching_review:
-            raise ValueError("Use Features → Run to prepare questions with the current model preset.")
+            raise ValueError("Choose Advance round to prepare questions with the current settings.")
         if not matching_review:
             review=propose(path,prev,docs,opts,mode,state["audit"],progress,self.credentials.key,
                            self.cache_path(state))
+            review["context"]=context
             publish(review=review,options=opts)
-            if opts["discovery"]["review_questions"]:
+            if discovery["review_questions"]:
                 return "Questions ready for review"
         suite=model_suite(opts["discovery"])
         key_value=self.credentials.key(suite.decision.provider)
@@ -526,7 +554,8 @@ class Studio:
         atomic_npz(path/file,display=visual,analysis=analysis,features=features,clusters=labels)
         prev={**prev,"file":file,"clustered":True,"number":prev["number"]+1,"options":opts,
               "metrics":metrics,"bank":questions,"candidate_review":review}
-        publish(frames=state["frames"]+[prev],review=None,options=opts,view=None)
+        prev.pop("source_file",None)
+        publish(frames=state["frames"]+[prev],review=None,planning=None,options=opts,view=None)
         return f"Round {prev['number']} complete"
 
     def export(self,key):

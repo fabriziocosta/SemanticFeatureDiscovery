@@ -174,16 +174,15 @@ function renderState(){
   $('top-summary').textContent=`${state.count} documents${latest?` · ${latest.selected.length} included · round ${latest.number}`:''}`;
   const busy=['running','cancelling'].includes(state.job.status);
   renderJob(state.job);
-  for(const id of ['baseline','display','cluster','features','round','delete','preview','reset','estimate'])
-    $(id).disabled=busy || (['display','cluster'].includes(id)&&!latest) ||
-      (id==='features'&&!latest?.clustered) || (['round','estimate'].includes(id)&&!state.review);
+  for(const id of ['advance','display','delete','preview','reset','estimate'])
+    $(id).disabled=busy || (id==='display'&&!latest) || (id==='estimate'&&!state.review);
   $('export').href=api('export');
   $('frame').replaceChildren(...state.frames.map(f=>new Option(f.number===0?'Baseline':`Round ${f.number}`,f.number)));
   if(latest){ if(viewNumber===null||!state.frames.some(f=>f.number===viewNumber))viewNumber=latest.number;
     $('frame').value=viewNumber; }
   $('compare').replaceChildren(new Option('None',''),...state.frames.filter(f=>f.number!==viewNumber).map(f=>new Option(f.number===0?'Baseline':`Round ${f.number}`,f.number)));
   $('compare').value=compareNumber??'';
-  $('round').hidden=busy||!state.review;
+  $('advance').textContent=state.review?'Finish round':'Advance round';
   if(!busy)renderBank(false); else $('questions').querySelectorAll('button').forEach(b=>{b.disabled=true;});
 }
 function renderBank(busy){
@@ -195,9 +194,9 @@ function renderBank(busy){
   $('estimate').hidden=!review;
   if(!review)$('estimate-result').textContent='';
   $('review-note').textContent=review?
-    `Round ${review.round} · ${bank.length} candidates. Review the questions, then choose Finish round.`:
+    `Round ${review.round} · ${bank.length} candidates. Review the questions, then use Finish round above the map.`:
     (bank.length?`Round ${frame.number} · ${used.size} questions used out of ${bank.length} candidates.`:
-    'Build a baseline, run clustering, then use Features → Run.');
+    'Use Advance round to build the map and generate questions.');
   dst.replaceChildren(...bank.map(q=>{
     const article=el('details');article.className='question';
     const head=el('summary'), name=el('span',q.text), badge=el('span',q.pinned?'Pinned':q.status);
@@ -331,7 +330,7 @@ async function refresh(redraw=false){
   const hadSummary=Boolean(state?.summary);
   state=await get(api(''));
   if(state.summary&&!hadSummary)renderPreview(state.summary);
-  else if(!state.summary&&state.job.action==='baseline'&&['failed','cancelled','interrupted'].includes(state.job.status))
+  else if(!state.summary&&['baseline','advance'].includes(state.job.action)&&['failed','cancelled','interrupted'].includes(state.job.status))
     $('preview-result').replaceChildren(el('p',state.job.phase));
   const latest=state.frames.at(-1);
   if(redraw||latest?.file!==previous||state.view?.file!==lastView){
@@ -351,9 +350,9 @@ async function start(name){
   catch(e){if(key===old)renderState();throw e;}
   if(key!==old)return;
   renderJob(result.job);
-  if(name==='baseline')$('preview-result').replaceChildren(el('p','Applying filters to the new baseline…'));
+  if(name==='advance'&&(!state.frames.length||result.id!==old))$('preview-result').replaceChildren(el('p','Applying filters to the new baseline…'));
   if(result.id!==old){key=result.id;localStorage.setItem('sfd-workspace',key);state=result;await loadWorkspaces();}
-  notify(name==='baseline'&&result.id!==old?'New filter snapshot created. Your previous run is still saved.':'Job started.');
+  notify(name==='advance'&&result.id!==old?'New filter snapshot created. Your previous run is still saved.':'Job started.');
   await refresh(true);
 }
 function renderCredentials(){
@@ -386,7 +385,7 @@ async function init(){
       notify('Checking the dataset and its saved results…');
       const {workspace,reused}=await get('/api/dataset',{path:$('source-path').value});
       await selectWorkspace(workspace.id,workspace);
-      const message=reused?'Opened existing dataset workspace.':'Opened dataset. Build a baseline to begin.';
+      const message=reused?'Opened existing dataset workspace.':'Opened dataset. Choose Advance round to begin.';
       notify([message,...workspace.warnings].join(' · '));
     }catch(e){notify(e.message,true);}finally{button.disabled=false;}
   };
@@ -406,7 +405,7 @@ async function init(){
   action('estimate',async()=>{const e=await get(api('estimate'),readForm('discovery'));$('estimate-result').textContent=`${e.cached} cached · ${e.new} new pairs across ${e.unique_inputs} unique texts.`;});
   action('preview',async()=>renderPreview(await get(api('preview'),readForm('filters'))));
   action('reset',async()=>{copyForm('filters',config.defaults.filters);renderPreview(await get(api('preview'),readForm('filters')));});
-  for(const cmd of ['baseline','display','cluster','features','round'])action(cmd,()=>start(cmd));
+  for(const cmd of ['advance','display'])action(cmd,()=>start(cmd));
   action('cancel',async()=>{await get(api('cancel'),{});await refresh(false);});
   action('detail-toggle',()=>setDocPanel($('document').hidden));action('close-document',()=>setDocPanel(false));
   action('unpin',clearDocument);

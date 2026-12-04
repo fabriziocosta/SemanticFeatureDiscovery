@@ -37,8 +37,36 @@
   </section>
   <div id="notice" role="status" aria-live="polite">Open a local dataset or choose a saved workspace.</div>
   <section class="studio" id="studio" hidden>
+    <div class="results">
+      <section class="map-card" id="map-card">
+        <div class="card-head"><div><p class="eyebrow">CORPUS MAP</p><h2 id="map-title">Baseline</h2></div><button id="advance" class="primary">Advance round</button><div class="toolbar">
+          <label>Round<select id="frame"></select></label><label>Compare with<select id="compare"></select></label><label>Color by<select id="colors"><option value="cluster">Cluster</option><option value="label">Supplied label</option><option value="none">None</option></select></label>
+          <button id="detail-toggle" aria-expanded="false">Document panel</button>
+        </div></div>
+        <div id="job" hidden>
+          <div class="job-status">
+            <div id="job-progress" class="progress-track" role="progressbar" aria-label="Job progress" aria-valuemin="0" aria-valuemax="100" hidden><span></span></div>
+          <div class="progress-times" id="job-times" hidden><span id="job-elapsed"></span><span id="job-eta"></span></div>
+            <p id="phase" role="status"></p>
+          </div>
+          <button id="cancel" class="danger" hidden>Cancel</button>
+        </div>
+        <div class="maps" id="maps"><div class="plot" id="plot"></div><div class="plot" id="comparison" hidden></div></div>
+        <p class="hint map-hint">Click or double-click a legend entry to isolate its group. Click the isolated entry again to show all groups.</p><div id="metrics" class="metrics"></div>
+      </section>
+      <section class="bank-card" id="bank-card"><div class="card-head"><div><p class="eyebrow">QUESTION BANK</p><h2>Questions by round</h2></div></div>
+        <div class="actions estimate"><button id="estimate">Check score cache</button><span class="hint" id="estimate-result"></span></div><p class="hint" id="review-note">Use Advance round to build the map and generate questions.</p>
+        <div id="questions"></div><details><summary>Decision history</summary><ul id="audit"></ul></details>
+      </section>
+    </div>
+    <aside id="document" hidden><div class="reader-head"><p class="eyebrow">DOCUMENT READER</p>
+      <div class="actions"><button id="unpin">Unpin</button><button id="close-document">Close</button></div></div>
+      <div class="reader-body"><h3 id="doc-title">Hover over a point</h3><pre id="doc-text"></pre><div id="doc-features"></div></div>
+      <footer class="reader-footer" id="doc-word-count" hidden></footer>
+    </aside>
     <aside class="controls" id="filter-panel">
-      <div class="control-section"><details id="corpus-settings" open><summary>Filter</summary>
+      <section class="settings-group"><h2>Corpus and display</h2>
+      <details id="corpus-settings" open><summary>Filter</summary>
         <div id="dataset" class="hint"></div><div id="histogram" aria-label="Document length histogram"></div>
         <div class="form-grid" id="filters">
           <label>Min words<input type="number" id="min_words" min="0"></label>
@@ -57,50 +85,26 @@
         <p class="hint" id="limit-hint">Limits cap available documents; they do not add any. Zero means no cap.</p>
         <div class="actions"><button id="preview">Preview filters</button><button id="reset">Reset</button></div>
         <div id="preview-result" class="hint"></div>
-      </details><button class="section-action" id="baseline" aria-label="Build baseline map">Run</button></div>
-      <div class="control-section"><details id="display-settings" open><summary>Display</summary><div class="form-grid" id="display-fields"></div>
-      </details><button class="section-action" id="display" aria-label="Redraw view only">Run</button></div>
-      <div class="control-section"><details id="analysis-panel"><summary>Clustering</summary>
+      </details>
+      <details id="display-settings" open><summary>Display</summary><div class="form-grid" id="display-fields"></div>
+      <button id="display">Redraw map</button></details>
+      </section>
+      <section class="settings-group"><h2>Discovery settings</h2>
+      <details id="analysis-panel"><summary>Clustering</summary>
         <h3>Analysis embedding · IMSTE</h3><div class="form-grid" id="analysis-fields"></div>
         <p class="hint">Clustering uses this independent embedding, 3D by default.</p>
         <h3>Clustering · HDBSCAN</h3><div class="form-grid" id="cluster-fields"></div>
-      </details><button class="section-action" id="cluster" aria-label="Run clustering">Run</button></div>
-      <div class="control-section"><details id="model-settings"><summary>Features</summary>
+      </details>
+      <details id="model-settings"><summary>Features</summary>
         <label>Model preset<select id="profile"><option>ollama</option><option>openrouter</option><option>openai</option></select></label>
         <div class="hint" id="model-note"></div>
         <div class="form-grid" id="discovery-fields"></div>
         <label class="check"><input type="checkbox" id="allow_hosted"> Allow this run to send text to the chosen hosted provider</label>
         <label class="check"><input type="checkbox" id="review_questions"> Review questions before scoring</label>
-        <p class="hint">Run advances one round. Turn on review to pause before scoring and rebuilding the map.</p>
-      </details><button class="section-action" id="features" aria-label="Run one feature discovery round">Run</button></div>
+        <p class="hint">Turn on review to pause before scoring and rebuilding the map.</p>
+      </details>
+      </section>
       <div class="actions maintenance"><a id="export" download>Export run</a><button id="delete" class="danger">Delete workspace</button></div>
-    </aside>
-    <div class="results">
-      <section class="map-card" id="map-card">
-        <div class="card-head"><div><p class="eyebrow">CORPUS MAP</p><h2 id="map-title">Baseline</h2></div><div class="toolbar">
-          <label>Round<select id="frame"></select></label><label>Compare with<select id="compare"></select></label><label>Color by<select id="colors"><option value="cluster">Cluster</option><option value="label">Supplied label</option><option value="none">None</option></select></label>
-          <button id="detail-toggle" aria-expanded="false">Document panel</button>
-        </div></div>
-        <div id="job" hidden>
-          <div class="job-status">
-            <div id="job-progress" class="progress-track" role="progressbar" aria-label="Job progress" aria-valuemin="0" aria-valuemax="100" hidden><span></span></div>
-          <div class="progress-times" id="job-times" hidden><span id="job-elapsed"></span><span id="job-eta"></span></div>
-            <p id="phase" role="status"></p>
-          </div>
-          <button id="cancel" class="danger" hidden>Cancel</button>
-        </div>
-        <div class="maps" id="maps"><div class="plot" id="plot"></div><div class="plot" id="comparison" hidden></div></div>
-        <p class="hint map-hint">Click or double-click a legend entry to isolate its group. Click the isolated entry again to show all groups.</p><div id="metrics" class="metrics"></div>
-      </section>
-      <section class="bank-card" id="bank-card"><div class="card-head"><div><p class="eyebrow">QUESTION BANK</p><h2>Questions by round</h2></div><button class="primary" id="round" hidden>Finish round</button></div>
-        <div class="actions estimate"><button id="estimate">Check score cache</button><span class="hint" id="estimate-result"></span></div><p class="hint" id="review-note">Build a baseline, run clustering, then use Features → Run.</p>
-        <div id="questions"></div><details><summary>Decision history</summary><ul id="audit"></ul></details>
-      </section>
-    </div>
-    <aside id="document" hidden><div class="reader-head"><p class="eyebrow">DOCUMENT READER</p>
-      <div class="actions"><button id="unpin">Unpin</button><button id="close-document">Close</button></div></div>
-      <div class="reader-body"><h3 id="doc-title">Hover over a point</h3><pre id="doc-text"></pre><div id="doc-features"></div></div>
-      <footer class="reader-footer" id="doc-word-count" hidden></footer>
     </aside>
   </section>
 </main>

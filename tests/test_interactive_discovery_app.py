@@ -167,6 +167,33 @@ def test_saved_workflow_review_and_reclustering(tmp_path, monkeypatch, modules):
     with pytest.raises(ValueError,match="Unknown action"):
         studio.start(key,"auto",{})
 
+    fresh=studio.new("single action",corpus.read_zip(docs_zip())[0],[])
+    key=fresh["id"]
+    cfg={"filters":{"mode":"supervised"},"discovery":{"question_cap":3,"review_questions":True}}
+    paused=run("advance",cfg)
+    assert [f["number"] for f in paused["frames"]]==[0]
+    assert paused["frames"][0]["clustered"] and paused["review"]["round"]==1
+    resumed=run("advance",cfg)
+    assert [f["number"] for f in resumed["frames"]]==[0,1] and resumed["review"] is None
+    previous=resumed["frames"][-1]["file"]
+
+    cfg["analysis"]={"n_components":4}
+    paused=run("advance",cfg)
+    assert paused["review"]["round"]==2 and paused["frames"][-1]["file"]==previous
+    assert paused["planning"]["options"]["analysis"]["n_components"]==4
+    resumed=run("advance",cfg)
+    assert [f["number"] for f in resumed["frames"]]==[0,1,2]
+    assert resumed["frames"][1]["file"]==previous
+    assert resumed["planning"] is None
+
+    cfg["filters"]["max_documents"]=26
+    cfg["discovery"]["review_questions"]=False
+    forked=run("advance",cfg)
+    assert [f["number"] for f in forked["frames"]]==[0,1]
+    assert forked["id"]!=key and forked["summary"]["included"]==26
+    assert studio.frame(key)["number"]==2
+
+
 
 
 def test_cancel_preserves_last_completed_frame(tmp_path, monkeypatch, modules):
