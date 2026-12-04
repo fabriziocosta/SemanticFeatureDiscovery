@@ -80,7 +80,7 @@ async function selectWorkspace(id, initial=null){
   if(!key)return;
   localStorage.setItem('sfd-workspace',key);
   state=initial??await get(api(''));
-  setDocPanel(false);clusterByRound.clear();viewNumber=null;compareNumber=null;
+  clearDocument();clusterByRound.clear();viewNumber=null;compareNumber=null;
   $('studio').hidden=false;document.body.classList.add('has-workspace');$('top-summary').hidden=false;
   $('source-path').value=state.dataset_path??'';
   $('dataset').textContent=`${state.name} · ${state.count} documents`;
@@ -174,7 +174,7 @@ function renderJob(job,starting=false){
 let startingJob=false;
 function renderState(){
   const latest=state.frames.at(-1);
-  $('top-summary').textContent=`${state.count} documents${latest?` · ${latest.selected.length} included · round ${latest.number}`:''}`;
+  $('top-summary').textContent=`${state.count.toLocaleString()} documents${latest?` · ${latest.selected.length.toLocaleString()} included · round ${latest.number}`:''}`;
   const busy=startingJob||['running','cancelling'].includes(state.job.status);
   if(!startingJob)renderJob(state.job);
   for(const id of ['baseline','advance','display','delete','preview','reset','estimate'])
@@ -251,7 +251,7 @@ function renderBank(busy){
         const i=Number(String(id).replace(/^row-/,'')), row=frame?.selected?.[i];
         if(row===undefined)continue;
         const link=el('button',`${name}: ${id}`);link.onclick=()=>{
-          setDocPanel(true);loadDocument(row,frame.number).catch(e=>notify(e.message,true));
+          revealDocument(row,frame.number);
         };
         links.append(link);
       }
@@ -300,12 +300,11 @@ function clearDocument(){
   $('doc-features').replaceChildren();
   $('doc-scores').hidden=true;
   $('doc-word-count').hidden=true;
+  $('reader-empty').hidden=false;
 }
-function setDocPanel(on){
-  const wasHidden=$('document').hidden;
-  $('document').hidden=!on;
-  if(!on)clearDocument();
-  else if(wasHidden&&matchMedia('(max-width:650px)').matches)$('document').scrollIntoView({block:'nearest'});
+function revealDocument(row,num){
+  if(matchMedia('(max-width:650px)').matches)$('document').scrollIntoView({block:'start'});
+  loadDocument(row,num).catch(e=>notify(e.message,true));
 }
 function renderDocumentScores(){
   const rank=q=>Number.isFinite(q.product)?q.product:-Infinity;
@@ -349,7 +348,8 @@ async function loadDocument(row,num){
   let item;
   try{item=await get(api(`doc?row=${row}&round=${num}`));}
   catch(error){if(token===hoverToken)readerDocument=null;throw error;}
-  if(token!==hoverToken||$('document').hidden)return;
+  if(token!==hoverToken)return;
+  $('reader-empty').hidden=true;
   readerPoint={row,num};renderReaderCluster();
   $('doc-title').textContent=item.id||item.title;
   $('doc-title').title=item.title||item.id||'';
@@ -439,11 +439,10 @@ function draw(id,frame,showTitle=false){
     {responsive:true,displaylogo:false}).then(()=>{
     if(ui.removeAllListeners){ui.removeAllListeners('plotly_hover');ui.removeAllListeners('plotly_click');}
     ui.on('plotly_hover',evt=>{
-      if(!$('document').hidden)loadDocument(evt.points[0].customdata,frame.number).catch(()=>{});
+      loadDocument(evt.points[0].customdata,frame.number).catch(()=>{});
     });
     ui.on('plotly_click',evt=>{
-      setDocPanel(true);
-      loadDocument(evt.points[0].customdata,frame.number).catch(e=>notify(e.message,true));
+      revealDocument(evt.points[0].customdata,frame.number);
     });
   });
 }
@@ -486,8 +485,7 @@ function renderClusterProfiles(frame){
       for(const example of profile.representatives){
         const row=el('li'), button=el('button',example.title||example.id);
         button.type='button';button.onclick=()=>{
-          setDocPanel(true);
-          loadDocument(example.row,frame.number).catch(e=>notify(e.message,true));
+          revealDocument(example.row,frame.number);
         };
         row.append(button);docs.append(row);
       }
@@ -674,11 +672,10 @@ async function init(){
   action('reset',async()=>{copyForm('filters',config.defaults.filters);renderPreview(await get(api('preview'),readForm('filters')));});
   for(const cmd of ['baseline','advance','display','titles'])action(cmd,()=>start(cmd));
   action('cancel',async()=>{await get(api('cancel'),{});await refresh(false);});
-  action('close-document',()=>setDocPanel(false));
   $('doc-sort').addEventListener('change',renderDocumentScores);
 
   action('delete',async()=>{if(!confirm('Delete this saved workspace? Source files will not be changed.'))return;
-    await get(api('delete'),{});clearTimeout(timer);key=null;localStorage.removeItem('sfd-workspace');$('studio').hidden=true;$('top-summary').hidden=true;document.body.classList.remove('has-workspace');await loadWorkspaces();notify('Workspace deleted.');});
+    await get(api('delete'),{});clearTimeout(timer);key=null;clearDocument();clusterByRound.clear();localStorage.removeItem('sfd-workspace');$('studio').hidden=true;$('top-summary').hidden=true;document.body.classList.remove('has-workspace');await loadWorkspaces();notify('Workspace deleted.');});
   action('edit-cancel',()=>$('editor').close());
   $('edit-form').onsubmit=e=>{e.preventDefault();reviewAction(editId,'edit',{text:$('edit-text').value,decision_rule:$('edit-rule').value}).then(()=>$('editor').close()).catch(err=>notify(err.message,true));};
   await loadWorkspaces();
