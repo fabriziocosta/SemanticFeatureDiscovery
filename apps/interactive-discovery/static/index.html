@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Semantic Feature Discovery</title>
+<link rel="stylesheet" href="/style.css">
+<script defer src="/plotly.js"></script><script defer src="/app.js"></script>
+</head>
+<body>
+<header class="top">
+  <a href="/" class="brand">Semantic Feature Discovery <span>Studio</span></a>
+  <nav id="workflow" aria-label="Workflow" hidden><a href="#filter-panel">Corpus</a><a href="#map-card">Map</a><a href="#bank-card">Questions</a></nav>
+  <span class="header-summary" id="top-summary" hidden></span><span class="tag">LOCAL</span>
+</header>
+<main>
+  <section class="intro"><div><p class="eyebrow">DOCUMENT EXPLORER</p><h1>Find what separates<br>your documents.</h1><p>Build a lexical map, then refine it with questions you can inspect, edit, and test.</p></div>
+    <div class="intake"><label for="workspace">Saved workspace</label><select id="workspace"><option value="">Choose a workspace</option></select>
+      <label for="upload">Import a ZIP of text files</label><input id="upload" type="file" accept=".zip,application/zip">
+      <div class="actions demos" id="demos" aria-label="Example datasets"></div>
+    </div>
+  </section>
+  <div id="notice" role="status" aria-live="polite">Choose a ZIP or open the example.</div>
+  <section class="studio" id="studio" hidden>
+    <aside class="controls" id="filter-panel">
+      <details open><summary>01 / Filter the corpus</summary>
+        <div id="dataset" class="hint"></div><div id="histogram" aria-label="Document length histogram"></div>
+        <div class="form-grid" id="filters">
+          <label>Min words<input type="number" id="min_words" min="0"></label>
+          <label>Max words<input type="number" id="max_words" min="0"></label>
+          <label>Max documents<input type="number" id="max_documents" min="0"></label>
+          <label>Max per class<input type="number" id="per_class" min="0"></label>
+          <label>Max classes<input type="number" id="max_classes" min="0"></label>
+          <label>Outlier percentile (%)<input type="number" id="outlier_percent" min="0" max="50"></label>
+          <label>Discovery mode<select id="mode"><option>unsupervised</option><option>supervised</option></select></label>
+          <label>Sampling seed<input type="number" id="seed" min="0"></label>
+          <label class="check"><input type="checkbox" id="folder_labels"> Use category folders as labels</label>
+          <label class="check"><input type="checkbox" id="outliers_on"> Apply outlier exclusion</label>
+        </div>
+        <p class="hint">Zero means no cap. Class caps use supplied or folder labels. Preview unusual rows before excluding them.</p>
+        <div class="actions"><button id="preview">Preview filters</button><button id="reset">Reset</button><button class="primary" id="baseline">Build baseline map</button></div>
+        <div id="preview-result" class="hint"></div>
+      </details>
+      <details open><summary>02 / 2D display · IMSTE</summary><div class="form-grid" id="display-fields"></div><button id="display">Redraw view only</button></details>
+      <details><summary>Analysis embedding · IMSTE</summary><div class="form-grid" id="analysis-fields"></div><p class="hint">Clustering uses this independent embedding, 3D by default.</p></details>
+      <details><summary>Clustering · HDBSCAN</summary><div class="form-grid" id="cluster-fields"></div></details>
+      <div class="actions cluster-action"><button class="primary" id="cluster">Run clustering</button></div>
+      <details><summary>03 / Discovery and model presets</summary>
+        <label>Model preset<select id="profile"><option>ollama</option><option>openrouter</option><option>openai</option></select></label>
+        <div class="hint" id="model-note"></div>
+        <div class="form-grid" id="discovery-fields"></div>
+        <label class="check"><input type="checkbox" id="allow_hosted"> Allow this run to send text to the chosen hosted provider</label>
+        <div class="actions"><button id="propose">Propose questions</button><button id="auto">Auto-run rounds…</button></div>
+      </details>
+      <details><summary>API credentials</summary>
+        <p class="hint">Ollama needs no key. Keys never appear in exports.</p>
+        <label>Provider<select id="key-provider"><option>openai</option><option>openrouter</option></select></label>
+        <label>Key source<select id="key-source"><option value="environment">Environment variable</option><option value="keychain">macOS Keychain</option><option value="manual">Enter for this session</option></select></label>
+        <label id="key-service-row">Keychain service<select id="key-service"></select></label>
+        <div id="key-manual-row"><label>API key<input id="api-key" type="password" autocomplete="off" spellcheck="false"></label>
+        <label class="check"><input id="key-remember" type="checkbox"> Save to macOS Keychain</label></div>
+        <div class="actions"><button id="key-save">Use this source</button><button id="key-clear">Clear session key</button></div>
+        <p class="hint" id="credential-note"></p>
+      </details>
+      <div class="actions maintenance"><a id="export" download>Export run</a><button id="delete" class="danger">Delete workspace…</button></div>
+    </aside>
+    <div class="results">
+      <section class="map-card" id="map-card">
+        <div class="card-head"><div><p class="eyebrow">CORPUS MAP</p><h2 id="map-title">Baseline</h2></div><div class="toolbar">
+          <label>Round<select id="frame"></select></label><label>Compare with<select id="compare"></select></label><label>Color by<select id="colors"><option value="cluster">Cluster</option><option value="label">Supplied label</option><option value="none">None</option></select></label>
+          <button id="detail-toggle" aria-expanded="false">Document panel</button>
+        </div></div>
+        <div id="job"><progress id="job-progress" hidden></progress><span id="phase"></span><button id="cancel" hidden>Cancel</button></div>
+        <div class="maps" id="maps"><div class="plot" id="plot"></div><div class="plot" id="comparison" hidden></div></div>
+        <p class="hint map-hint">Click or double-click a legend entry to isolate its group. Click the isolated entry again to show all groups.</p><div id="metrics" class="metrics"></div>
+      </section>
+      <section class="bank-card" id="bank-card"><div class="card-head"><div><p class="eyebrow">QUESTION BANK</p><h2>Review the next round</h2></div><button class="primary" id="round">Apply bank and run next round</button></div>
+        <div class="actions estimate"><button id="estimate">Check score cache</button><span class="hint" id="estimate-result"></span></div><p class="hint" id="review-note">Build a baseline, cluster the documents, then propose questions.</p>
+        <div id="questions"></div><details><summary>Decision history</summary><ul id="audit"></ul></details>
+      </section>
+    </div>
+    <aside id="document" hidden><div class="reader-head"><p class="eyebrow">DOCUMENT READER</p>
+      <div class="actions"><button id="unpin">Unpin</button><button id="close-document">Close</button></div></div>
+      <div class="reader-body"><h3 id="doc-title">Hover over a point</h3><pre id="doc-text"></pre><div id="doc-features"></div></div>
+    </aside>
+  </section>
+</main>
+<dialog id="editor"><form id="edit-form"><h2>Edit question</h2><label>Question<textarea id="edit-text" required></textarea></label><label>Evidence rule<textarea id="edit-rule" required></textarea></label><div class="actions"><button type="button" id="edit-cancel">Cancel</button><button class="primary" type="submit">Save new revision</button></div></form></dialog>
+</body>
+</html>

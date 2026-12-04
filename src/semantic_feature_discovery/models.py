@@ -531,6 +531,26 @@ def score_documents(client, documents, questions, *, cache_path: Path, workers=4
                               adaptive_workers=adaptive_workers)
 
 
+def summarize_score_cache(backend, documents, questions, *, cache_path, max_chars=12000):
+    """Count reusable and new pairs without opening a model connection or writing cache."""
+    texts = [t for t in dict.fromkeys(str(d)[:max_chars] for d in documents) if t.strip()]
+    ids = tuple(q.id for q in questions)
+    total = len(texts) * len(ids)
+    path = Path(cache_path).resolve()
+    if not total or not path.is_file():
+        return {"unique_inputs": len(texts), "cached": 0, "new": total}
+    identity = tuple(backend.cache_identity)
+    cached = 0
+    with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
+        if db.execute("SELECT 1 FROM sqlite_master WHERE name='scores'").fetchone() is not None:
+            keys = (_digest((*identity, text, q)) for text in texts for q in ids)
+            from itertools import islice
+            while batch := tuple(islice(keys, 500)):
+                placeholders = ",".join("?" for _ in batch)
+                cached += db.execute(f"SELECT COUNT(*) FROM scores WHERE key IN ({placeholders})", batch).fetchone()[0]
+    return {"unique_inputs": len(texts), "cached": cached, "new": total - cached}
+
+
 def score_with_backend(backend: DecisionBackend, documents, questions, *, cache_path: Path,
                        workers=4, max_chars=12000, allow_requests=True, progress_callback=None,
                        adaptive_workers=True):

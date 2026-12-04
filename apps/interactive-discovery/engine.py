@@ -1,0 +1,378 @@
+"""Interactive orchestration around the existing discovery/model components."""
+from dataclasses import asdict
+from pathlib import Path
+import json
+import tempfile
+
+import numpy as np
+from scipy import sparse
+from sklearn.cluster import HDBSCAN
+from sklearn.decomposition import TruncatedSVD
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.metrics import adjusted_rand_score, balanced_accuracy_score, f1_score
+from sklearn.preprocessing import normalize
+
+from imste import IteratedMinimumSpanningTreeEmbedder
+from semantic_feature_discovery import ModelChoice, ModelSuite
+from semantic_feature_discovery.discovery import attach_text, plan_comparisons
+from semantic_feature_discovery.models import Question, score_with_backend
+from semantic_feature_discovery.features import feature_matrix
+from semantic_feature_discovery.question_merging import (
+    QuestionMergeSettings, tight_groups, validate_replacement,
+)
+from semantic_feature_discovery.ranking import rank_features
+from semantic_feature_discovery.supervision import class_comparisons, rank_supervised_questions
+
+
+from experiments.news20.benchmark_models import read_profiles
+
+PROFILES = read_profiles(Path(__file__).resolve().parents[2] / "notebooks/00_configure_experiment.ipynb")
+VIEW = {"n_msts":3, "gravity_strength":0., "mean_shift_iterations":0, "n_epochs":60}
+DEFAULTS = {
+    "filters":{"min_words":0,"max_words":0,"outliers_on":False,"outlier_percent":0.,
+               "max_documents":0,"per_class":0,"max_classes":0,"folder_labels":False,
+               "mode":"unsupervised","seed":42},
+    "display":VIEW,
+    "analysis":{**VIEW,"n_components":3,"mst_neighbors":15,"reference_components":50},
+    "cluster":{"min_cluster_size":5,"min_samples":3,"cluster_selection_method":"eom"},
+    "discovery":{"profile":"ollama","workers":4,"rounds":3,"question_cap":100,"packets":3,
+                 "questions_per_packet":3,"merge_threshold":.92,"allow_hosted":False},
+}
+
+
+def validated(section, custom=None):
+    custom = custom or {}
+    defaults = DEFAULTS[section]
+    if not isinstance(custom,dict) or set(custom)-set(defaults):
+        raise ValueError(f"Invalid {section} options.")
+    out = {**defaults, **custom}
+    ranges = {
+        "min_words":(0,1000000), "max_words":(0,1000000), "outlier_percent":(0,50),
+        "max_documents":(0,25000),"per_class":(0,25000),"max_classes":(0,25000),"seed":(0,2**32-1),
+        "n_msts":(1,30),"gravity_strength":(0,5),"mean_shift_iterations":(0,25),"n_epochs":(1,400),
+        "n_components":(2,24),"mst_neighbors":(2,300),"reference_components":(2,200),
+        "min_cluster_size":(2,25000),"min_samples":(1,25000),"workers":(1,32),
+        "rounds":(1,10),"question_cap":(1,100),"packets":(1,10),"questions_per_packet":(1,8),
+        "merge_threshold":(.5,1),
+    }
+    for k,v in out.items():
+        d = defaults[k]
+        if type(d) is bool and type(v) is not bool:
+            raise ValueError(f"{k} must be a checkbox.")
+        if k in ranges:
+            a,b = ranges[k]
+            allowed = (float,int) if type(d) is float else (int,)
+            if type(v) not in allowed or not a <= v <= b:
+                raise ValueError(f"{k} must be between {a} and {b}.")
+    for k, allowed in {"mode":{"supervised","unsupervised"},"cluster_selection_method":{"eom","leaf"},
+                       "profile":set(PROFILES)}.items():
+        if k in out and (not isinstance(out[k], str) or out[k] not in allowed):
+            raise ValueError(f"Invalid {k}.")
+    if section=="filters" and out["max_words"] and out["max_words"]<out["min_words"]:
+        raise ValueError("Maximum document length must be at least the minimum.")
+    return out
+
+
+def model_suite(options):
+    profile = options["profile"]
+    if profile!="ollama" and not options["allow_hosted"]:
+        raise ValueError("Enable hosted model calls for this run first.")
+    return ModelSuite(**{role:ModelChoice(profile,model) for role,model in PROFILES[profile].items()})
+
+
+def write_json(path, value):
+    with tempfile.NamedTemporaryFile("w",encoding="utf-8",dir=path.parent,delete=False) as t:
+        json.dump(value,t,ensure_ascii=False,allow_nan=False)
+    Path(t.name).replace(path)
+
+
+def load_json(path):
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def atomic_npz(path, **data):
+    with tempfile.NamedTemporaryFile("wb",dir=path.parent,delete=False) as t:
+        np.savez_compressed(t,**data)
+    Path(t.name).replace(path)
+
+
+def init_reference(path, docs, selected, train, supervised, seed):
+    texts = [docs[i]["text"] for i in selected]
+    train_set=set(train)
+    rows = [j for j,i in enumerate(selected) if i in train_set] if supervised else list(range(len(selected)))
+    if len(rows)<4:
+        raise ValueError("Need at least four included training documents to make a map.")
+    vectorizer = TfidfVectorizer(ngram_range=(1,2),min_df=1,max_features=60_000,
+                                sublinear_tf=True,dtype=np.float32)
+    vectorizer.fit([texts[j] for j in rows])
+    x = vectorizer.transform(texts)
+    sparse.save_npz(path/"lexical.npz",x)
+    return x
+
+
+def lexical_reference(x, components, seed, fit_rows=None):
+    fit = x if fit_rows is None else x[fit_rows]
+    k = min(components,x.shape[1]-1,fit.shape[0]-1)
+    if k<2:
+        return normalize(x.toarray())
+    return normalize(TruncatedSVD(n_components=k,random_state=seed).fit(fit).transform(x))
+
+
+def blend(ref, features):
+    if not features.shape[1]:
+        return ref
+    clean = np.nan_to_num(features, nan=0.0)
+    clean = clean - clean.mean(axis=0)
+    norm = np.sqrt(np.mean(np.sum(clean**2,axis=1)))
+    if norm <= 1e-8:
+        return ref
+    return np.column_stack([np.sqrt(.6)*ref,np.sqrt(.4)*clean/norm])
+
+
+def layout(x, settings, dimensions, seed, progress):
+    progress(f"Running {dimensions}D IMSTE")
+    # Never set graph size at or above the number of rows.
+    opts = {k:v for k,v in settings.items() if k not in {"reference_components","n_components"}}
+    opts["n_msts"] = min(opts["n_msts"], len(x)-1)
+    opts["mst_neighbors"] = min(opts.get("mst_neighbors",15),len(x)-1)
+    opts["gravity_neighbors"] = min(15,len(x)-1)
+    opts["mean_shift_neighbors"] = min(100,len(x)-1)
+    if len(x)<4 or np.unique(x,axis=0).shape[0]<2:
+        raise ValueError("Need at least four included texts and some variation for IMSTE.")
+    coordinates = IteratedMinimumSpanningTreeEmbedder(
+        **opts,n_components=dimensions,random_state=seed,
+        progress_callback=lambda i,n: progress(f"Running {dimensions}D IMSTE",i,n),
+    ).fit_transform(x)
+    points = np.asarray(coordinates,dtype=float)
+    if not np.isfinite(points).all():
+        raise ValueError("IMSTE did not return finite coordinates.")
+    return points
+
+
+def cluster(x, opts):
+    if len(x)<opts["min_cluster_size"] or len(x)<opts["min_samples"]:
+        raise ValueError("Cluster size and samples must not exceed included documents.")
+    return np.maximum(HDBSCAN(**opts, n_jobs=1,copy=True).fit_predict(x), -1)
+
+
+def question_json(q, **extra):
+    return {"id":q.id,**asdict(q),**extra}
+
+
+def read_question(row):
+    return Question(row["text"],row["decision_rule"],tuple(row.get("yes_ids",[])),tuple(row.get("no_ids",[])))
+
+
+def score(suite, texts, bank, cache_path, workers, progress, phase="Scoring documents", *, key=None):
+    parts = []
+    for start in range(0,len(texts),24):
+        progress(phase,start,len(texts))
+        backend = suite.decision_backend(api_key=key)
+        try:
+            result=score_with_backend(
+                backend,texts[start:start+24],bank, cache_path=cache_path, workers=workers,
+                max_chars=12_000,adaptive_workers=True,allow_requests=True,
+                progress_callback=lambda n,total: progress(phase,start+n,len(texts)),
+            )
+        finally:
+            backend.close()
+        parts.append(result)
+    progress(phase,len(texts),len(texts))
+    return np.concatenate(parts,axis=0) if parts else np.empty((0,len(bank),3))
+
+
+def reserve(labels, seed):
+    """Disjoint prompt, screen and merge rows; leave sparse groups out of review."""
+    rng = np.random.default_rng(seed)
+    result=[[],[],[]]
+    for label in np.unique(labels[labels>=0]):
+        ids= list(rng.permutation(np.flatnonzero(labels==label)))
+        if len(ids)<4:
+            continue
+        n= min(8,max(2,len(ids)//4))
+        m= min(4,len(ids)-n-2) if len(ids)>=7 else 0
+        result[0].extend(ids[n+m:])
+        result[1].extend(ids[:n])
+        result[2].extend(ids[n:n+m])
+    return [np.asarray(v,dtype=int) for v in result]
+
+
+def scoring_texts(docs):
+    packet=[{"id":i} for i in range(len(docs))]
+    return [row["text"] for row in attach_text(packet,docs)]
+
+
+def determine_groups(x, semantic, labels, opts, mode, seed, progress):
+    if mode=="supervised":
+        ix=np.flatnonzero(labels>=0)
+        ref=lexical_reference(x,opts["analysis"]["reference_components"],seed,ix)
+        # A separate training-only geometry guides supervised sampling.
+        embedding=layout(blend(ref[ix],semantic[ix]),opts["analysis"],
+                         opts["analysis"]["n_components"],seed,progress)
+        labels_geometry=np.full(len(ref),-1,dtype=int)
+        labels_geometry[ix]=cluster(embedding,opts["cluster"])
+        return ref,labels_geometry
+    ref=lexical_reference(x,opts["analysis"]["reference_components"],seed)
+    embedding=layout(blend(ref,semantic),opts["analysis"],opts["analysis"]["n_components"],seed,progress)
+    return ref,cluster(embedding,opts["cluster"])
+
+
+def propose(path, current, docs, opts, mode, audit, progress, credentials, cache_path):
+    selection=current["selected"]
+    selected=[docs[i] for i in selection]
+    texts=scoring_texts(selected)
+    x=sparse.load_npz(path/"lexical.npz")
+    with np.load(path/current["file"]) as data:
+        semantic=data["features"]
+        coordinates=data["analysis"]
+        frozen=data["clusters"]
+    if not coordinates.shape[1]:
+        raise ValueError("Run clustering before proposing questions.")
+    seed=current["seed"]
+    train=set(current["train"])
+    class_names=np.array(sorted({docs[i]["label"] for i in current["train"] if docs[i]["label"] is not None}))
+    codes={v:i for i,v in enumerate(class_names)}
+    labels=np.asarray([codes.get(d["label"],-1) if i in train else -1 for i,d in zip(selection,selected)])
+    use_labels=mode=="supervised"
+    if use_labels and len(class_names)<2:
+        raise ValueError("Supervised mode needs at least two labeled training classes.")
+    if use_labels:
+        ref,frozen=determine_groups(x,semantic,labels,opts,mode,seed,progress)
+    else:
+        ref=coordinates
+    groups=labels if use_labels else frozen
+    prompt,screen,hold=reserve(groups,seed+current["number"])
+    if len(np.unique(groups[prompt]))<2 and use_labels:
+        raise ValueError("Need four usable training documents per class in at least two classes.")
+    if not len(prompt) or not len(screen):
+        raise ValueError("No groups have enough documents to propose and screen questions.")
+    if use_labels:
+        plans=class_comparisons(x,semantic if semantic.shape[1] else None,ref,frozen,labels,class_names,prompt,
+            limit=opts["discovery"]["packets"],per_role=1,folds=3,seed=seed)
+    else:
+        plans=plan_comparisons([f"row-{i}" for i in prompt],frozen[prompt],ref[prompt],
+            between_limit=opts["discovery"]["packets"],within_limit=opts["discovery"]["packets"],
+            within_min_size=8,per_role=1,seed=seed)
+        plans=plans[:opts["discovery"]["packets"]]
+    if not plans:
+        raise ValueError("No eligible comparison packets. Adjust clustering or try supervised mode.")
+    suite=model_suite(opts["discovery"])
+    key=credentials(suite.question.provider)
+    decisions={q["id"]:q for q in audit}
+    dropped={i for i,q in decisions.items() if q.get("status")=="removed"}
+    bank={q["id"]:dict(q) for q in current["bank"] if q["id"] not in dropped}
+    regressions=[]
+    with suite.question_session(api_key=key) as generate:
+        for j,packet in enumerate(plans):
+            progress("Proposing questions",j,len(plans))
+            examples=[dict(e,text=texts[int(e["id"].split("-")[-1])][:1600]) for e in packet["examples"]]
+            for q in generate(examples,limit=opts["discovery"]["questions_per_packet"],
+                              mode=packet["mode"],allow_empty=True):
+                if q.id not in dropped:
+                    bank.setdefault(q.id,question_json(q,status="candidate",priority=0,pinned=False,
+                                                       origin=packet["mode"]))
+            if not use_labels:
+                from types import SimpleNamespace
+                from semantic_feature_discovery.iterative import IterativeSemanticFeatureDiscovery
+                model=SimpleNamespace(labels_=frozen, reference_=ref)
+                lookup={f"row-{i}":int(i) for i in prompt}
+                regressions.append((
+                    packet["mode"],
+                    IterativeSemanticFeatureDiscovery._contrast(packet,model,screen,lookup),
+                    IterativeSemanticFeatureDiscovery._contrast(packet,model,hold,lookup),
+                ))
+    pool=list(bank.values())
+    if not pool:
+        raise ValueError("No proposed questions passed the evidence-format checks.")
+    workers=opts["discovery"]["workers"]
+    scores=score(suite,[texts[i] for i in screen],[read_question(q) for q in pool],
+                 cache_path,workers,progress,"Screening candidates",key=key)
+    rank_opts=dict(cap=opts["discovery"]["question_cap"],min_evidence=.4,redundancy=.15)
+    ranks=dict(rank_supervised_questions(scores,groups[screen],**rank_opts) if use_labels else
+               rank_features(scores,groups[screen],contrasts=[a for _,a,_ in regressions],**rank_opts))
+    for i,q in enumerate(pool):
+        q["utility"] = ranks.get(i,0.)
+        if q["status"] in {"candidate","excluded"}:
+            q["status"] = "ready" if i in ranks else "excluded"
+    merges=[]
+    if len(pool)>1 and len(hold)>=4:
+        question_bank=[read_question(q) for q in pool]
+        proof=QuestionMergeSettings(suite.embedding.provider,suite.embedding.model,
+                                    cosine_threshold=opts["discovery"]["merge_threshold"])
+        vectors=suite.embed_questions(question_bank,cache_dir=path/"model_cache",api_key=key)
+        comparisons=regressions if not use_labels else [("classes",groups[screen],groups[hold])]
+        for ids in tight_groups(vectors,proof.cosine_threshold)[:3]:
+            if any(pool[i].get("pinned") for i in ids):
+                continue
+            old=[question_bank[i] for i in ids]
+            held=score(suite,[texts[i] for i in hold],old,cache_path,workers,progress,"Checking overlap",key=key)
+            alternatives=[]
+            for k,i in enumerate(ids):
+                report=validate_replacement(scores[:,ids,:],held,scores[:,i:i+1,:],
+                                            held[:,k:k+1,:],comparisons,proof)
+                if report["accepted"]:
+                    alternatives.append((report["feature_error"],pool[i],report))
+            if alternatives:
+                _,chosen,report=min(alternatives,key=lambda a:a[0])
+                merges.append({"originals":[q.id for q in old],"replacement":chosen["id"],"report":report})
+            else:
+                candidate=suite.rewrite_questions(old,cache_dir=path/"model_cache",api_key=key)
+                if candidate is not None and candidate.id not in bank and candidate.id not in dropped:
+                    cs=score(suite,[texts[i] for i in screen],[candidate],cache_path,workers,progress,"Scoring rewrite",key=key)
+                    ch=score(suite,[texts[i] for i in hold],[candidate],cache_path,workers,progress,"Validating rewrite",key=key)
+                    report=validate_replacement(scores[:,ids,:],held,cs,ch,comparisons,proof)
+                    if report["accepted"]:
+                        q=question_json(candidate,status="excluded",priority=0,pinned=False,
+                                        origin="validated merge candidate",utility=max(pool[i]["utility"] for i in ids))
+                        pool.append(q)
+                        merges.append({"originals":[z.id for z in old],"replacement":candidate.id,"report":report})
+    return {"questions":pool,"merges":merges,"mode":mode,"round":current["number"]+1,
+            "screen_count":len(screen),"validation_count":len(hold),"profile":opts["discovery"]["profile"]}
+
+
+def bank_selection(questions, cap):
+    pins=[q for q in questions if q.get("pinned") and q["status"]!="removed"]
+    if len(pins)>cap:
+        raise ValueError("Pinned questions exceed the cap. Unpin some or raise the cap.")
+    options=[q for q in questions if q["status"]=="ready" and not q.get("pinned")]
+    options.sort(key=lambda q:(-q.get("priority",0),-q.get("utility",0),q["id"]))
+    return (pins+options)[:cap]
+
+
+def evaluate(x, features, docs, frame):
+    included=frame["selected"]
+    local={i:j for j,i in enumerate(included)}
+    train=[local[i] for i in frame["train"] if i in local]
+    test=[local[i] for i in frame["test"] if i in local]
+    if len(train)<4 or not test:
+        return {"notice":"No eligible held-out labels remain."}
+    target=[docs[i]["label"] for i in included]
+    y_train=np.asarray([target[i] for i in train])
+    y_test=np.asarray([target[i] for i in test])
+    seen=set(y_train)
+    keep=[i for i,t in enumerate(y_test) if t in seen]
+    test=[test[i] for i in keep]
+    y_test=y_test[keep]
+    if len(set(y_test))<2:
+        return {"notice":"Need usable held-out examples from at least two training classes."}
+    options={"TF-IDF":x}
+    if features.shape[1]:
+        clean=np.nan_to_num(features,nan=0.0)
+        options.update({"Questions only":clean,"TF-IDF + questions":sparse.hstack([x,clean],format="csr")})
+    metrics={}
+    for name,mat in options.items():
+        pred=RandomForestClassifier(n_estimators=100,random_state=frame["seed"],min_samples_leaf=2,
+                                    n_jobs=2,class_weight="balanced_subsample").fit(mat[train],y_train).predict(mat[test])
+        metrics[name]={"balanced_accuracy":float(balanced_accuracy_score(y_test,pred)),
+                       "macro_f1":float(f1_score(y_test,pred,average="macro",zero_division=0))}
+    return {"representations":metrics,"train":len(train),"holdout":len(test),
+            "holdout_coverage":len(test)/max(frame["test_original"],1)}
+
+
+def cluster_metrics(labels, previous=None):
+    present=labels>=0
+    out={"clusters":int(len(np.unique(labels[present]))),"coverage":float(present.mean())}
+    if previous is not None and len(previous)==len(labels) and np.any(previous>=0):
+        out["transition_ari"]=float(adjusted_rand_score(previous,labels))
+    return out

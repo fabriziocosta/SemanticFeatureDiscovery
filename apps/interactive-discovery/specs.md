@@ -1,6 +1,6 @@
 # Interactive Semantic Feature Discovery
 
-**Status:** First requirements draft. This is a specification, not a deployed service.
+**Status:** Implemented as a local app. See the [run instructions](README.md). No hosted deployment.
 
 ## 1. Goal
 
@@ -10,7 +10,7 @@ A web app for exploring a corpus and running SemanticFeatureDiscovery without op
 
 - Accept a ZIP of UTF-8 `.txt` or `.md` files, nested or flat. Use the normalized relative path as a stable document ID; preserve the original display name and text. Do not silently collapse documents with distinct IDs.
 - Optional root `metadata.csv` with `path,label` and optional `title`. Match by relative path, preview the result, report unmatched or duplicated paths, and allow unlabeled rows. Also offer to use category folders as labels after preview and explicit selection; do not assume that nesting means class membership.
-- Add a **Load 20 Newsgroups example** action and provide equivalent labeled and unlabeled ZIP examples. Start the demo small; users can import the full data.
+- Add a **Load 20 Newsgroups** action and provide equivalent labeled and unlabeled ZIP examples. Offer **Aesop’s Fables** as a separate unlabeled dataset with one file per fable. Keep both loaders in the top-level dataset catalog, outside the app. Start the News20 demo small; users can import the full data.
 - Preview document count, lengths, label counts, and warnings before analysis. Reject unsafe archive entries, enforce compressed and expanded size limits, and report skipped unsupported, invalid, or empty files. Uploaded text is untrusted data, never code or instructions.
 
 ## 3. Filters before modelling
@@ -19,11 +19,13 @@ A web app for exploring a corpus and running SemanticFeatureDiscovery without op
 
 **Unusual documents.** Default to **off**. Offer a preview based on high-dimensional text geometry: fit a small truncated SVD on sparse TF-IDF (the practical PCA-like option here), then rank documents by distance from a robust centre in that space. Start with an adjustable percentile rule that flags, for example, the most unusual 5%; do not discard anything until the user applies it. Don't use one standard deviation in every component or distance on the two-dimensional display. Either can discard useful rare topics. Make flagged examples inspectable and reversible. A global rule can also flag coherent small classes; show per-class counts when available.
 
+**Sample caps.** Allow a maximum total number of documents, maximum documents per class, and maximum number of classes. Use the supplied labels (or explicitly selected category-folder labels) for class caps. Show included classes and per-class exclusions, use a reproducible seed, and keep labeled train/test assignments stable while filtering.
+
 Applying filters creates a new analysis snapshot without deleting source files. Fit the final TF-IDF and IMSTE baseline on the included documents. If labels are used for predictive evaluation, learn vocabulary and any distribution-dependent filter thresholds on training data only; report held-out coverage separately.
 
 ## 4. Separate analysis geometry and 2D display
 
-1. Apply the length and unusual-document filters **before** modelling. On **Run IMSTE**, compute a 2D display layout of the included TF-IDF rows and render it in Plotly with pan, zoom, and selection. Keep the last complete map visible while a new layout runs. The browser always shows 2D points; their display coordinates are not used for clustering.
+1. Apply the length and unusual-document filters **before** modelling. On **Run IMSTE**, compute a 2D display layout of the included TF-IDF rows and render it in Plotly with pan, zoom, and selection. Keep the last complete map visible while a new layout runs. Put a horizontal legend centred below each map: click or double-click a group to isolate it, and click the isolated group again to restore the others. The browser always shows 2D points; their display coordinates are not used for clustering.
 2. Show exactly four **2D display controls**: number of minimum spanning trees (`n_msts`), gravity strength (`gravity_strength`), mean-shift iterations (`mean_shift_iterations`), and optimisation epochs (`n_epochs`). Suggested defaults: three trees, zero gravity, zero mean-shift iterations, and 60 epochs. Changing any of these controls redraws the display only. It must not change the analysis coordinates, cluster assignments, or question scores.
 3. Add two separate collapsible panels. **Analysis IMSTE** controls the independent embedding for modelling, with **3 dimensions by default** and a configurable dimension count. Expose the analysis tree count, gravity strength, mean-shift iterations, epochs, and other supported IMSTE options separately from the display controls. **HDBSCAN** exposes clustering settings such as minimum cluster size, minimum samples, and cluster selection method. **Run clustering** fits HDBSCAN on the analysis embedding, not the Plotly coordinates. Changing only HDBSCAN settings can reuse the analysis embedding.
 4. Let the user switch **Color by** between cluster assignments and supplied labels, when labels exist. Join either coloring to the 2D map by stable document ID. Color choice changes presentation only. Show noise as a separate category and exclude it from unsupervised discovery packets.
@@ -39,7 +41,7 @@ Applying filters creates a new analysis snapshot without deleting source files. 
 
 ## 6. Server and implementation order
 
-Start with a local Python server, a browser UI, and a background job for long runs. Default to local Ollama; no document text leaves the machine in that mode. If a hosted model preset is selected, explain what text will leave the machine before model calls. Use per-run storage, keep credentials server-side, and offer explicit deletion of uploads and generated caches. Hosted or multi-user deployment is a separate decision.
+Start with a local Python server, a browser UI, and a background job for long runs. Default to local Ollama; no document text leaves the machine in that mode. If a hosted model preset is selected, explain what text will leave the machine before model calls. Use per-run storage, keep credentials server-side, and offer explicit deletion of uploads and generated caches. Hosted or multi-user deployment is a separate decision. Provide the three presets (Ollama, OpenAI, OpenRouter). For cloud providers select an environment key, an explicit session key, or a listed macOS Keychain entry. Save typed keys only to Keychain on explicit request. Keep them out of logs, exports and run state.
 
 1. **Import and map:** ZIP validation, preview, length filtering, TF-IDF, IMSTE and a browsable Plotly map.
 2. **Refine:** add unusual-document filtering, the four layout controls, cluster coloring, and a single reviewable supervised or unsupervised round.

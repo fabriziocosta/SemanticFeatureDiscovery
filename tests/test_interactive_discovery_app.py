@@ -1,0 +1,175 @@
+from contextlib import contextmanager
+import io
+import json
+from pathlib import Path
+import sys
+import time
+import zipfile
+
+import numpy as np
+import pytest
+
+APP = Path(__file__).resolve().parents[1]/"apps"/"interactive-discovery"
+
+
+@pytest.fixture
+def modules(monkeypatch):
+    monkeypatch.syspath_prepend(str(APP))
+    import corpus
+    import engine
+    import server
+    import credentials
+    return corpus,engine,server,credentials
+
+
+def archive(names):
+    out=io.BytesIO()
+    with zipfile.ZipFile(out,"w") as z:
+        for name,text in names.items(): z.writestr(name,text)
+    return out.getvalue()
+
+
+def docs_zip():
+    corpus={}
+    rows=["path,label,title,split"]
+    for label,words in [("tracks","train railway timetable locomotive"),
+                        ("rocket","space launch orbit satellite")]:
+        for i in range(14):
+            file=f"{label}/{i}.txt"
+            rows.append(f"{file},{label},{label} {i},"+("train" if i<10 else "test"))
+            corpus[file]=f"{words}. This is document {i} with independent measurements and evidence."
+    corpus["metadata.csv"]="\n".join(rows)
+    return archive(corpus)
+
+
+def test_zip_caps_and_split(modules):
+    corpus,engine,_,_=modules
+    with pytest.raises(ValueError,match="unsafe relative"):
+        corpus.read_zip(archive({"../bad.txt":"Not a document path."}))
+    docs,warnings=corpus.read_zip(docs_zip())
+    assert not warnings and len(docs)==28 and docs[0]["label"]=="rocket"
+    _,ids,report=corpus.preview(docs,engine.validated("filters",{
+        "max_classes":1,"per_class":9,"max_documents":7,"mode":"supervised",
+    }))
+    assert len(ids)==7 and {docs[i]["label"] for i in ids}=={"rocket"}
+    assert set(report["train"]).isdisjoint(report["test"])
+    assert report["test_original"]==8
+    assert sum(report["exclude_counts"].values())==21
+
+
+def test_manual_key_never_saved_to_runs(tmp_path, modules):
+    _,_,_,credentials=modules
+    vault=credentials.CredentialStore(tmp_path)
+    key="sk-or-test-only-mock"
+    returned=vault.configure({"provider":"openrouter","source":"manual","key":key})
+    assert returned["openrouter"]["manual_available"] and vault.key("openrouter")==key
+    assert key not in (tmp_path/"credential_sources.json").read_text()
+    with pytest.raises(ValueError,match="matching"):
+        credentials.CredentialStore(tmp_path).key("openrouter")
+    vault.configure({"provider":"openrouter","source":"environment","clear":True})
+    assert not vault.public()["openrouter"]["manual_available"]
+
+
+def test_saved_workflow_review_and_reclustering(tmp_path, monkeypatch, modules):
+    corpus,engine,server,_=modules
+    from semantic_feature_discovery.models import Question
+    from semantic_feature_discovery import ModelChoice
+    calls=[]
+    q=Question("Does the article concern trains?","Look for trains as the main topic.")
+    other=Question("Does the post discuss rocket launches?","Look for rocket launches.")
+    class Backend:
+        cache_identity=("studio-mock-v1",)
+        def score_document(self,text,bank):
+            calls.append((text,[x.id for x in bank]))
+            return [(.85,.1,.05) if (("train" in x.text.lower())==("train" in text)) else (.1,.85,.05) for x in bank]
+        def close(self): pass
+    class Suite:
+        question=decision=embedding=ModelChoice("ollama","fake")
+        def decision_backend(self,**kwargs): return Backend()
+        @contextmanager
+        def question_session(self,**kwargs):
+            yield lambda *a,**k:[q,other]
+        def embed_questions(self,*a,**k): return np.eye(2)
+    monkeypatch.setattr(engine,"model_suite",lambda _:Suite())
+    monkeypatch.setattr(server,"model_suite",lambda _:Suite())
+    def layout(x,settings,n,seed,progress):
+        progress("fake layout")
+        return np.column_stack([np.arange(len(x)),*[np.zeros(len(x)) for _ in range(n-1)]])
+    monkeypatch.setattr(server,"layout",layout)
+    monkeypatch.setattr(engine,"layout",layout)
+    monkeypatch.setattr(server,"cluster",lambda x,_:np.arange(len(x))%2)
+    monkeypatch.setattr(engine,"cluster",lambda x,_:np.arange(len(x))%2)
+    studio=server.Studio(tmp_path)
+    docs,warnings=corpus.read_zip(docs_zip())
+    key=studio.new("test",docs,warnings)["id"]
+
+    def run(cmd,body):
+        state=studio.start(key,cmd,body)
+        for _ in range(400):
+            s=studio.inspect(state["id"])
+            if s["job"]["status"] not in {"running","cancelling"}:
+                assert s["job"]["status"]=="complete",s["job"]
+                return s
+            time.sleep(.02)
+        pytest.fail("Job did not finish.")
+
+    options={"filters":{"mode":"supervised"},"discovery":{"rounds":1,"question_cap":3}}
+    baseline=run("baseline",options)
+    assert not baseline["frames"][0]["clustered"] and not calls
+    assert baseline["frames"][0]["metrics"]["evaluation"]["holdout"]==8
+    clustered=run("cluster",{})
+    with np.load(studio.path(key)/clustered["frames"][0]["file"]) as f:
+        assert f["analysis"].shape==(28,3) and f["display"].shape==(28,2)
+    pending=run("propose",{})
+    assert pending["review"]["screen_count"]>=4
+    studio.review(key,{"action":"pin","id":q.id})
+    studio.review(key,{"action":"remove","id":other.id})
+    estimate=studio.estimate(key,{"question_cap":3})
+    assert estimate["cached"]>0 and estimate["new"]>0
+    complete=run("round",{})
+    assert len(complete["frames"])==2
+    assert [r["id"] for r in complete["frames"][1]["bank"]]==[q.id]
+    assert complete["frames"][1]["metrics"]["evaluation"]["holdout"]==8
+    initial=len(calls)
+    redraw=run("display",{"display":{"n_epochs":5}})
+    assert len(calls)==initial and redraw["view"]["number"]==1
+    again=server.Studio(tmp_path)
+    assert again.state(key)["frames"][1]["bank"][0]["id"]==q.id
+    assert len(again.view(key)["points"])==28
+    assert again.document(key,0)["features"][0]["text"]==q.text
+    with zipfile.ZipFile(io.BytesIO(again.export(key))) as result:
+        assert {"run.json","round-00.npz","round-01.npz","documents.json"}<=set(result.namelist())
+        assert "text" not in json.loads(result.read("documents.json"))[0]
+    fork=run("baseline",{"filters":{"mode":"supervised","max_documents":12}})
+    assert fork["id"]!=key and len(fork["frames"][0]["selected"])==12
+    assert again.cache_path(fork)==again.cache_path(again.state(key))
+
+
+def test_cancel_preserves_last_completed_frame(tmp_path, monkeypatch, modules):
+    corpus,_,server,_=modules
+    docs,w=corpus.read_zip(docs_zip())
+    studio=server.Studio(tmp_path)
+    state=studio.new("demo",docs,w)
+    key=state["id"]
+    frame={"number":3,"file":"already-finished.npz"}
+    state["frames"]=[frame]
+    server.write_json(studio.path(key)/"state.json",state)
+    entered=False
+    def slow(key,action,body,progress,publish):
+        nonlocal entered
+        entered=True
+        for _ in range(100):
+            time.sleep(.01)
+            progress("Processing")
+    monkeypatch.setattr(studio,"_perform",slow)
+    studio.start(key,"display",{})
+    while not entered:
+        time.sleep(.005)
+    studio.cancel(key)
+    for _ in range(100):
+        s=studio.state(key)
+        if s["job"]["status"]=="cancelled":
+            assert s["frames"]==[frame]
+            return
+        time.sleep(.01)
+    pytest.fail("Cancellation did not reach a safe boundary.")

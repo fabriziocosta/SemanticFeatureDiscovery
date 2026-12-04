@@ -6,6 +6,9 @@ For example, a question such as **“Does this post describe a hardware compatib
 
 [Read the research white paper](docs/white-paper.md) for the method, prompt examples, pilot results and proposed experiments.
 
+
+**Browser app:** [Run the local interactive studio](apps/interactive-discovery/README.md) for ZIP imports, 2D maps, and human-reviewed discovery rounds.
+
 ## How it works
 
 1. **Find useful contrasts.** Without labels, embed the reference vectors with iterated minimum spanning tree embedding (IMSTE), cluster them with HDBSCAN, and compare neighbouring clusters and subgroups. With labels, use cross-fitted Random Forest errors to find the class pairs the current features confuse.

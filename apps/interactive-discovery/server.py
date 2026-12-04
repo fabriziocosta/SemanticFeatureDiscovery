@@ -1,0 +1,598 @@
+"""Run the dataset explorer locally: python apps/interactive-discovery/server.py."""
+import argparse
+import contextlib
+import io
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import sys
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlsplit
+from uuid import uuid4
+import zipfile
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0,str(ROOT/"src"))
+sys.path.insert(0,str(ROOT))
+
+import numpy as np
+from scipy import sparse
+
+from credentials import CredentialStore
+from corpus import MAX_UPLOAD, preview, read_zip
+from datasets.catalog import DEMOS
+from engine import (
+    DEFAULTS, PROFILES, atomic_npz, bank_selection, blend, cluster, cluster_metrics,
+    evaluate, init_reference, layout, lexical_reference, load_json, model_suite, propose,
+    question_json, read_question, score, scoring_texts, validated, write_json,
+)
+from semantic_feature_discovery.features import feature_matrix
+from semantic_feature_discovery.models import summarize_score_cache
+
+STATIC = Path(__file__).resolve().parent/"static"
+ID = re.compile(r"^[a-f0-9]{32}$")
+
+
+class Cancelled(Exception):
+    pass
+
+
+def _path_token(value):
+    if not isinstance(value,str) or not ID.fullmatch(value):
+        raise ValueError("Invalid workspace ID.")
+    return value
+
+
+class Studio:
+    def __init__(self, root):
+        self.root=Path(root).resolve()
+        self.root.mkdir(parents=True,exist_ok=True)
+        self.jobs={}
+        self.credentials=CredentialStore(self.root)
+        self.lock=threading.RLock()
+
+    def path(self, key):
+        p=self.root/_path_token(key)
+        if not (p/"state.json").is_file():
+            raise FileNotFoundError("Workspace not found.")
+        return p
+
+    def state(self,key):
+        return load_json(self.path(key)/"state.json")
+
+    def new(self,name,docs,warnings,source=None):
+        path=self.root/uuid4().hex
+        path.mkdir(mode=0o700)
+        if source is not None:
+            try:
+                os.link(source/"documents.json",path/"documents.json")
+            except OSError:
+                shutil.copyfile(source/"documents.json",path/"documents.json")
+        else:
+            write_json(path/"documents.json",docs)
+        state={"id":path.name,"name":str(name)[:120],"created":time.time(),"count":len(docs),
+               "warnings":warnings[:30],"frames":[],"review":None,"audit":[],"view":None,
+               "job":{"status":"idle","phase":""}}
+        if source is not None:
+            state["source"]=source.name
+        state["cache_id"]=(load_json(source/"state.json").get("cache_id",source.name)
+                           if source is not None else path.name)
+        write_json(path/"state.json",state)
+        return state
+
+    def listing(self):
+        out=[]
+        for p in self.root.iterdir():
+            if ID.fullmatch(p.name) and (p/"state.json").is_file():
+                s=self.state(p.name)
+                out.append({k:s[k] for k in ("id","name","created","count")})
+        return sorted(out,key=lambda d:-d["created"])
+
+    def docs(self,key):
+        docs=load_json(self.path(key)/"documents.json")
+        s=self.state(key)
+        if s.get("filters",{}).get("folder_labels"):
+            from corpus import with_labels
+            docs=with_labels(docs,True)
+        return docs
+
+    def preview(self,key,opts):
+        docs=load_json(self.path(key)/"documents.json")
+        _,_,result=preview(docs,validated("filters",opts))
+        result.pop("train");result.pop("test")
+        return result
+
+    def cache_path(self, state):
+        return self.root/f"cache-{_path_token(state.get('cache_id',state['id']))}.sqlite"
+
+    def estimate(self,key,body):
+        s=self.state(key)
+        if not s["review"]:
+            raise ValueError("Propose a bank before checking the cache.")
+        opts=validated("discovery",body)
+        current=self._frame(s)
+        docs=self.docs(key)
+        selected=[docs[i] for i in current["selected"]]
+        bank=[read_question(q) for q in bank_selection(s["review"]["questions"],opts["question_cap"])]
+        backend=model_suite(opts).decision_backend()
+        try:
+            return summarize_score_cache(backend,scoring_texts(selected),bank,cache_path=self.cache_path(s))
+        finally:
+            backend.close()
+
+    def frame(self,key,num=None):
+        state=self.state(key)
+        return self._frame(state,num)
+
+    @staticmethod
+    def _frame(state,num=None):
+        if not state["frames"]:
+            raise ValueError("Build a baseline map first.")
+        if num is None:
+            return state["frames"][-1]
+        for r in state["frames"]:
+            if r["number"]==num:
+                return r
+        raise FileNotFoundError("Round not found.")
+
+    def view(self,key,num=None):
+        state=self.state(key)
+        frame=self._frame(state,num)
+        docs=self.docs(key)
+        with np.load(self.path(key)/frame["file"]) as data:
+            points=data["display"]
+            if state["view"] and state["view"]["number"]==frame["number"]:
+                points=np.load(self.path(key)/state["view"]["file"])
+            points=points.tolist()
+            clusters=data["clusters"].tolist()
+        return {"points": [{"row":i,"id":docs[i]["id"],"title":docs[i]["title"],"label":docs[i]["label"],
+                            "cluster":clusters[j],"x":points[j][0],"y":points[j][1]}
+                           for j,i in enumerate(frame["selected"])],
+                "number":frame["number"],"clustered":frame["clustered"],"metrics":frame["metrics"],
+                "bank":frame["bank"]}
+
+    def document(self,key,i,num=None):
+        docs=self.docs(key)
+        if not 0<=i<len(docs):
+            raise FileNotFoundError("Document not found.")
+        result=dict(docs[i])
+        state=self.state(key)
+        if state["frames"]:
+            frame=self._frame(state,num)
+            if i in frame["selected"]:
+                with np.load(self.path(key)/frame["file"]) as data:
+                    features=data["features"][frame["selected"].index(i)]
+                    result["features"]=[{"text":q["text"],"applicability":float(a) if np.isfinite(a) else None,
+                                         "product":float(b) if np.isfinite(b) else None}
+                                        for q,a,b in zip(frame["bank"],features[::2],features[1::2])]
+        return result
+
+    def inspect(self,key):
+        with self.lock:
+            s=self.state(key)
+            active=key in self.jobs
+        if not active and s["job"]["status"] in {"running","cancelling"}:
+            s["job"]={"status":"interrupted","phase":"Reopen the last result or resume the same work."}
+        if s["review"]:
+            bank=bank_selection(s["review"]["questions"],100)
+            s["review"]["upper_bound_score_pairs"]=len(self._frame(s)["selected"])*len(bank)
+        return s
+
+    def delete(self,key):
+        with self.lock:
+            if key in self.jobs:
+                raise ValueError("Cancel the running work before deleting this workspace.")
+            state=self.state(key)
+            cache=self.cache_path(state)
+            shutil.rmtree(self.path(key))
+            if not any(self.cache_path(self.state(row["id"]))==cache for row in self.listing()):
+                for file in (cache,Path(str(cache)+"-wal"),Path(str(cache)+"-shm")):
+                    file.unlink(missing_ok=True)
+
+    def review(self,key,body):
+        path=self.path(key)
+        with self.lock:
+            if key in self.jobs:
+                raise ValueError("Wait for the current job before editing questions.")
+            state=self.state(key)
+            proposal=state["review"]
+            if proposal is None:
+                raise ValueError("Propose questions before reviewing them.")
+            bank=proposal["questions"]
+            action=body.get("action")
+            q=next((item for item in bank if item["id"]==body.get("id")),None)
+            if q is None:
+                raise ValueError("Question not found in the review bank.")
+            if action=="merge":
+                merge=next((m for m in proposal["merges"] if m["replacement"]==q["id"]),None)
+                if merge is None:
+                    raise ValueError("This question has no validated merge.")
+                originals=[item for item in bank if item["id"] in merge["originals"] and item is not q]
+                if any(item.get("pinned") for item in originals):
+                    raise ValueError("Unpin the original questions before accepting their merge.")
+                for item in originals:
+                    item.update(status="removed",pinned=False)
+                    state["audit"].append(dict(item,action="merged_into",replacement=q["id"]))
+                q.update(status="ready",priority=1)
+            elif action=="promote":
+                q.update(priority=1)
+            elif action=="demote":
+                q.update(priority=-1,pinned=False)
+            elif action=="pin":
+                q.update(pinned=not q.get("pinned",False),status="ready")
+            elif action=="remove":
+                q.update(status="removed",pinned=False)
+            elif action=="restore":
+                q.update(status="ready",priority=0)
+            elif action=="edit":
+                text, rule=str(body.get("text","")).strip(),str(body.get("decision_rule","")).strip()
+                if not text.endswith("?") or not rule or max(len(text),len(rule))>4000:
+                    raise ValueError("Enter a complete question and an evidence rule.")
+                new=read_question({"text":text,"decision_rule":rule})
+                if any(k["id"]==new.id for k in bank):
+                    raise ValueError("That exact question and rule already exist.")
+                bank.append(question_json(new,status="ready",priority=q.get("priority",0),
+                                          pinned=q.get("pinned",False),origin="manual edit",
+                                          previous_id=q["id"],utility=0.))
+                q.update(status="removed",pinned=False)
+            else:
+                raise ValueError("Invalid review action.")
+            state["audit"].append(dict(q,action=action,at=time.time()))
+            write_json(path/"state.json",state)
+            return state
+
+    def start(self,key,action,body):
+        path=self.path(key)
+        if action not in {"baseline","display","cluster","propose","round","auto"}:
+            raise ValueError("Unknown action.")
+        with self.lock:
+            if key in self.jobs:
+                raise ValueError("This workspace is already running a job.")
+            if self.jobs:
+                raise ValueError("Another workspace is using the local worker. Wait or cancel it first.")
+            s=self.state(key)
+            if action=="baseline" and s["frames"]:
+                # Never overwrite prior results after changing the filters.
+                s=self.new(s["name"],[],s["warnings"],source=path)
+                s["count"]=self.state(key)["count"]
+                key=s["id"]
+                path=self.path(key)
+            stop=threading.Event()
+            self.jobs[key]=stop
+            s["job"]={"status":"running","action":action,"phase":"Starting","started":time.time()}
+            write_json(path/"state.json",s)
+            thread=threading.Thread(target=self._worker,args=(key,action,body,stop),daemon=True)
+            thread.start()
+        return s
+
+    def cancel(self,key):
+        with self.lock:
+            if key not in self.jobs:
+                raise ValueError("No running job to cancel.")
+            self.jobs[key].set()
+            path=self.path(key)
+            s=self.state(key)
+            s["job"]["status"]="cancelling"
+            write_json(path/"state.json",s)
+
+    def _worker(self,key,action,body,stop):
+        path=self.path(key)
+        last=0.
+        def progress(phase,done=None,total=None):
+            nonlocal last
+            if stop.is_set():
+                raise Cancelled()
+            tick=time.monotonic()
+            if done not in (None,0,total) and tick-last<.35:
+                return
+            last=tick
+            with self.lock:
+                s=self.state(key)
+                s["job"].update(phase=phase,done=done,total=total,elapsed=time.time()-s["job"]["started"])
+                write_json(path/"state.json",s)
+        def publish(**patch):
+            with self.lock:
+                if stop.is_set():
+                    raise Cancelled()
+                s=self.state(key)
+                s.update(patch)
+                write_json(path/"state.json",s)
+        try:
+            self._perform(key,action,body,progress,publish)
+            status,msg="complete","Ready"
+        except Cancelled:
+            status,msg="cancelled","Cancelled; the previous completed map is still available."
+        except Exception as exc:
+            status,msg="failed",str(exc)[:450] if isinstance(exc,ValueError) else f"Job failed: {type(exc).__name__}"
+            if not isinstance(exc,ValueError):
+                import traceback
+                traceback.print_exc()
+        finally:
+            with self.lock:
+                s=self.state(key)
+                s["job"].update(status=status,phase=msg,elapsed=time.time()-s["job"]["started"])
+                write_json(path/"state.json",s)
+                self.jobs.pop(key,None)
+
+    def _perform(self,key,action,body,progress,publish):
+        path=self.path(key)
+        state=self.state(key)
+        docs=self.docs(key)
+        prev=state["frames"][-1] if state["frames"] else None
+        defaults=state.get("options",{})
+        opts={k:validated(k,body.get(k,defaults.get(k))) for k in ("display","analysis","cluster","discovery")}
+        if action=="baseline":
+            filters=validated("filters",body.get("filters"))
+            progress("Applying corpus filters")
+            docs,selection,summary=preview(docs,filters)
+            if len(selection)<4:
+                raise ValueError("At least four documents must remain after filtering.")
+            supervised=filters["mode"]=="supervised"
+            x=init_reference(path,docs,selection,summary["train"],supervised,filters["seed"])
+            z=lexical_reference(x,DEFAULTS["analysis"]["reference_components"],filters["seed"])
+            display=layout(z,opts["display"],2,filters["seed"],progress)
+            file=f"frame-{uuid4().hex}.npz"
+            empty=np.empty((len(selection),0))
+            atomic_npz(path/file,display=display,analysis=empty,features=empty,
+                       clusters=np.full(len(selection),-1,dtype=int))
+            frame={"number":0,"selected":selection,"file":file,"bank":[],"clustered":False,
+                   "seed":filters["seed"],"train":summary["train"],"test":summary["test"],
+                   "test_original":summary["test_original"],"metrics":{},"options":opts}
+            if supervised:
+                frame["metrics"]["evaluation"]=evaluate(x,empty,docs,frame)
+            publish(frames=[frame],filters=filters,summary=summary,options=opts,view=None)
+            return
+        if prev is None:
+            raise ValueError("Build the baseline map first.")
+        seed=prev["seed"]
+        mode=state["filters"]["mode"]
+        selection=prev["selected"]
+        x=sparse.load_npz(path/"lexical.npz")
+        with np.load(path/prev["file"]) as data:
+            visual,analysis,features,old=(data[k] for k in ("display","analysis","features","clusters"))
+        z=lexical_reference(x,opts["analysis"]["reference_components"],seed)
+        if action=="display":
+            display_ref=lexical_reference(x,DEFAULTS["analysis"]["reference_components"],seed)
+            visual=layout(blend(display_ref,features),opts["display"],2,seed,progress)
+            file=f"view-{uuid4().hex}.npy"
+            np.save(path/file,visual)
+            publish(view={"number":prev["number"],"file":file}, options={**defaults,"display":opts["display"]})
+            return
+        if action=="cluster":
+            if not analysis.shape[1] or opts["analysis"]!=prev["options"]["analysis"]:
+                analysis=layout(blend(z,features),opts["analysis"],opts["analysis"]["n_components"],seed,progress)
+            progress("Running HDBSCAN")
+            labels=cluster(analysis,opts["cluster"])
+            file=f"frame-{uuid4().hex}.npz"
+            atomic_npz(path/file,display=visual,analysis=analysis,features=features,clusters=labels)
+            frame={**prev,"file":file,"clustered":True,"options":opts,
+                   "metrics":{**prev["metrics"],**cluster_metrics(labels,old)}}
+            publish(frames=state["frames"][:-1]+[frame],options=opts,
+                    review=None if defaults.get("analysis")!=opts["analysis"] or defaults.get("cluster")!=opts["cluster"] else state["review"])
+            return
+        if action in {"propose","round","auto"} and any(
+            opts[k]!=prev["options"][k] for k in ("analysis","cluster")
+        ):
+            raise ValueError("Run clustering with the updated analysis settings first.")
+        if action=="propose":
+            proposal=propose(path,prev,docs,opts,mode,state["audit"],progress,self.credentials.key,self.cache_path(state))
+            publish(review=proposal,options=opts)
+            return
+        suite=model_suite(opts["discovery"])
+        key_value=self.credentials.key(suite.decision.provider)
+        audit=state["audit"]
+        frames=state["frames"]
+        review=state["review"]
+        steps=1 if action=="round" else max(0,opts["discovery"]["rounds"]-prev["number"])
+        if review is None and action=="round":
+            raise ValueError("Propose and review a bank before applying a round.")
+        if review is not None and review.get("profile") != opts["discovery"]["profile"]:
+            raise ValueError("The model preset changed. Propose and review a new bank first.")
+        for _ in range(steps):
+            if review is None:
+                review=propose(path,prev,docs,opts,mode,audit,progress,self.credentials.key,self.cache_path(state))
+            questions=bank_selection(review["questions"],opts["discovery"]["question_cap"])
+            if not questions:
+                raise ValueError("No questions ready. Promote a candidate or propose a new bank.")
+            bank=[read_question(q) for q in questions]
+            texts=scoring_texts([docs[i] for i in selection])
+            scores=score(suite,texts,bank,self.cache_path(state),opts["discovery"]["workers"],progress,key=key_value)
+            features=feature_matrix(scores)
+            layout_matrix=blend(z,features)
+            analysis=layout(layout_matrix,opts["analysis"],opts["analysis"]["n_components"],seed,progress)
+            display_ref=lexical_reference(x,DEFAULTS["analysis"]["reference_components"],seed)
+            visual=layout(blend(display_ref,features),opts["display"],2,seed,progress)
+            progress("Updating clusters and evaluation")
+            labels=cluster(analysis,opts["cluster"])
+            metrics=cluster_metrics(labels,old)
+            if mode=="supervised":
+                metrics["evaluation"]=evaluate(x,features,docs,prev)
+            metrics["question_coverage"]=[{"id":q.id,"assessable_fraction":float((np.nan_to_num(features[:,2*j])>=.5).mean())}
+                                          for j,q in enumerate(bank)]
+            file=f"frame-{uuid4().hex}.npz"
+            atomic_npz(path/file,display=visual,analysis=analysis,features=features,clusters=labels)
+            prev={**prev,"file":file,"clustered":True,"number":prev["number"]+1,"options":opts,
+                  "metrics":metrics,"bank":questions,"candidate_review":review}
+            frames=frames+[prev]
+            publish(frames=frames,review=None,options=opts,view=None)
+            review=None
+            old=labels
+        # A completed round is published before making more model requests.
+        if action=="round" and prev["number"]<opts["discovery"]["rounds"]:
+            review=propose(path,prev,docs,opts,mode,audit,progress,self.credentials.key,self.cache_path(state))
+            publish(review=review)
+
+
+    def export(self,key):
+        path=self.path(key)
+        s=self.inspect(key)
+        stream=io.BytesIO()
+        with zipfile.ZipFile(stream,"w",compression=zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr("run.json",json.dumps(s,ensure_ascii=False,indent=2))
+            archive.writestr("documents.json",json.dumps(
+                [{k:d[k] for k in ("id","title","label","words")} for d in self.docs(key)],ensure_ascii=False))
+            for f in s["frames"]:
+                archive.write(path/f["file"],f"round-{f['number']:02d}.npz")
+            if s.get("view"):
+                archive.write(path/s["view"]["file"], "current-display.npy")
+        return stream.getvalue()
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version="SemanticDiscovery"
+    def log_message(self,format,*args):
+        # Do not log input filenames, document text, credentials or query strings.
+        pass
+
+    @property
+    def studio(self):
+        return self.server.studio
+
+    def _guard(self):
+        host=self.headers.get("Host","").split(":")[0]
+        origin=self.headers.get("Origin")
+        if host not in {"localhost","127.0.0.1"} or (origin and urlsplit(origin).netloc!=self.headers.get("Host")):
+            raise PermissionError("This app only accepts requests from its own local page.")
+
+    def send(self,code,data,mime,download=None):
+        self.send_response(code)
+        self.send_header("Content-Type",mime)
+        self.send_header("Content-Length",str(len(data)))
+        self.send_header("Cache-Control","no-store")
+        self.send_header("X-Content-Type-Options","nosniff")
+        self.send_header("X-Frame-Options","DENY")
+        self.send_header("Content-Security-Policy",
+                         "default-src 'self'; script-src 'self' 'unsafe-eval'; "
+                         "style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'")
+        if download:
+            self.send_header("Content-Disposition",f'attachment; filename="{download}"')
+        self.end_headers()
+        self.wfile.write(data)
+
+    def json(self,result,code=200):
+        self.send(code,json.dumps(result,ensure_ascii=False,allow_nan=False).encode(),"application/json")
+
+    def body(self,limit=1024**2, *, raw=False):
+        length=int(self.headers.get("Content-Length","0"))
+        if not 0<length<=limit or self.headers.get("Transfer-Encoding"):
+            raise ValueError("Invalid or oversized request body.")
+        content=self.rfile.read(length)
+        if raw:
+            if self.headers.get_content_type() not in {"application/zip","application/octet-stream","application/x-zip-compressed"}:
+                raise ValueError("Expected a ZIP upload.")
+            return content
+        if self.headers.get_content_type()!="application/json":
+            raise ValueError("Expected a JSON request.")
+        value=json.loads(content)
+        if not isinstance(value,dict):
+            raise ValueError("Expected a JSON object.")
+        return value
+
+    def serve(self,method):
+        try:
+            self._guard()
+            url=urlsplit(self.path)
+            route=url.path
+            options=parse_qs(url.query)
+            if method=="GET" and route in {"/","/app.js","/style.css","/plotly.js"}:
+                if route=="/plotly.js":
+                    from plotly.offline import get_plotlyjs
+                    self.send(200,get_plotlyjs().encode(),"text/javascript")
+                else:
+                    file,mime={"/":("index.html","text/html"),"/app.js":("app.js","text/javascript"),
+                               "/style.css":("style.css","text/css")}[route]
+                    self.send(200,(STATIC/file).read_bytes(),mime+"; charset=utf-8")
+                return
+            if method=="GET" and route=="/api/config":
+                self.json({"defaults":DEFAULTS,"profiles":PROFILES,"demos":[d.describe() for d in DEMOS.values()]});return
+            if route=="/api/credentials":
+                if method=="GET":
+                    self.json(self.studio.credentials.public());return
+                if method=="POST":
+                    self.json(self.studio.credentials.configure(self.body()));return
+            if method=="GET" and route=="/api/workspaces":
+                self.json(self.studio.listing());return
+            demo_route=re.fullmatch(r"/api/demos/([a-z0-9-]+)\.zip",route)
+            if method=="GET" and demo_route:
+                demo=DEMOS.get(demo_route[1])
+                if demo is None:
+                    raise FileNotFoundError("Demo not found.")
+                data=demo.archive(options.get("labeled",["1"])[0]!="0")
+                self.send(200,data,"application/zip",demo.id+".zip");return
+            if method=="POST" and route in {"/api/upload","/api/demo"}:
+                if route=="/api/demo":
+                    opts=self.body()
+                    demo=DEMOS.get(opts.get("dataset"))
+                    if demo is None:
+                        raise FileNotFoundError("Demo not found.")
+                    data=demo.archive(opts.get("labeled",True))
+                    name=demo.name
+                else:
+                    data=self.body(MAX_UPLOAD,raw=True)
+                    name=self.headers.get("X-Filename","Uploaded ZIP")
+                docs,warnings=read_zip(data)
+                self.json(self.studio.new(name,docs,warnings),201);return
+            match=re.fullmatch(r"/api/workspaces/([a-f0-9]{32})(?:/([a-z-]+))?",route)
+            if not match:
+                self.json({"error":"Not found."},404);return
+            key,action=match.groups()
+            if method=="GET":
+                if action is None:
+                    self.json(self.studio.inspect(key));return
+                if action=="view":
+                    self.json(self.studio.view(key,int(options["round"][0]) if "round" in options else None));return
+                if action=="doc":
+                    self.json(self.studio.document(key,int(options.get("row",["-1"])[0]),
+                                                   int(options["round"][0]) if "round" in options else None));return
+                if action=="export":
+                    self.send(200,self.studio.export(key),"application/zip","discovery-run.zip");return
+            if method=="POST":
+                b=self.body()
+                if action=="preview":
+                    self.json(self.studio.preview(key,b));return
+                if action=="review":
+                    self.json(self.studio.review(key,b));return
+                if action=="estimate":
+                    self.json(self.studio.estimate(key,b));return
+                if action=="cancel":
+                    self.studio.cancel(key);self.json({"ok":True});return
+                if action=="delete":
+                    self.studio.delete(key);self.json({"ok":True});return
+                self.json(self.studio.start(key,action,b),202);return
+            self.json({"error":"Not found."},404)
+        except PermissionError as exc:
+            self.json({"error":str(exc)},403)
+        except FileNotFoundError as exc:
+            self.json({"error":str(exc)},404)
+        except (TypeError,ValueError,KeyError) as exc:
+            self.json({"error":str(exc)},400)
+        except (BrokenPipeError,ConnectionResetError):
+            pass
+        except Exception as exc:
+            self.json({"error":f"Request failed: {type(exc).__name__}"},500)
+
+    def do_GET(self):
+        self.serve("GET")
+
+    def do_POST(self):
+        self.serve("POST")
+
+
+def main():
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--port",type=int,default=8765)
+    parser.add_argument("--data-dir",type=Path,default=ROOT/"runs/interactive-discovery")
+    args=parser.parse_args()
+    with ThreadingHTTPServer(("127.0.0.1",args.port),Handler) as server:
+        server.studio=Studio(args.data_dir)
+        print(f"Semantic Feature Discovery at http://127.0.0.1:{server.server_port}",flush=True)
+        with contextlib.suppress(KeyboardInterrupt):
+            server.serve_forever()
+
+
+if __name__=="__main__":
+    main()
