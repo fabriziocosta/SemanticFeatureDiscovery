@@ -177,7 +177,7 @@ function renderState(){
   $('top-summary').textContent=`${state.count.toLocaleString()} documents${latest?` · ${latest.selected.length.toLocaleString()} included · round ${latest.number}`:''}`;
   const busy=startingJob||['running','cancelling'].includes(state.job.status);
   if(!startingJob)renderJob(state.job);
-  for(const id of ['baseline','advance','display','delete','preview','reset','estimate'])
+  for(const id of ['advance','display','delete','preview','reset','estimate'])
     $(id).disabled=busy || (id==='advance'&&savingQuestion) || (id==='display'&&!latest) || (id==='estimate'&&!state.review);
   $('export').href=api('export');
   $('frame').replaceChildren(...state.frames.map(f=>new Option(f.number===0?'Baseline':`Round ${f.number}`,f.number)));
@@ -566,9 +566,9 @@ async function start(name){
   startingJob=false;
   if(key!==old){if(state)renderState();return;}
   renderJob(result.job);
-  if(['baseline','advance'].includes(name)&&(!state.frames.length||result.id!==old))$('preview-result').replaceChildren(el('p','Applying filters to the new baseline…'));
+  if(name==='advance'&&(!state.frames.length||result.id!==old))$('preview-result').replaceChildren(el('p','Applying filters to the new baseline…'));
   if(result.id!==old){key=result.id;localStorage.setItem('sfd-workspace',key);state=result;await loadWorkspaces();}
-  if(['baseline','advance'].includes(name)&&result.id!==old)notify('New filter snapshot created. Your previous run is still saved.');
+  if(name==='advance'&&result.id!==old)notify('New filter snapshot created. Your previous run is still saved.');
   await refresh(name!=='titles');
 }
 function renderCredentials(){
@@ -650,7 +650,7 @@ async function init(){
       notify('Checking the dataset and its saved results…');
       const {workspace,reused}=await get('/api/dataset',{path:$('source-path').value});
       await selectWorkspace(workspace.id,workspace);
-      const message=reused?'Opened existing dataset workspace.':'Opened dataset. Build a TF-IDF baseline or advance a round.';
+      const message=reused?'Opened existing dataset workspace.':'Opened dataset. Advance a round to begin.';
       notify([message,...workspace.warnings].join(' · '));
     }catch(e){notify(e.message,true);}finally{button.disabled=false;$('browse-dataset').disabled=false;}
   };
@@ -670,7 +670,7 @@ async function init(){
   action('estimate',async()=>{const e=await get(api('estimate'),readForm('discovery'));$('estimate-result').textContent=`${e.cached} cached · ${e.new} new pairs across ${e.unique_inputs} unique texts.`;});
   action('preview',async()=>renderPreview(await get(api('preview'),readForm('filters'))));
   action('reset',async()=>{copyForm('filters',config.defaults.filters);renderPreview(await get(api('preview'),readForm('filters')));});
-  for(const cmd of ['baseline','advance','display','titles'])action(cmd,()=>start(cmd));
+  for(const cmd of ['advance','display','titles'])action(cmd,()=>start(cmd));
   action('cancel',async()=>{await get(api('cancel'),{});await refresh(false);});
   $('doc-sort').addEventListener('change',renderDocumentScores);
 
