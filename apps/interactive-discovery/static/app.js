@@ -411,6 +411,10 @@ function clusterLegend(id, entries, byCluster, scope){
   updateButtons();
   return selection.isolated;
 }
+function documentDotSize(words){
+  // Log-scaled diameter in pixels, shared across rounds and color modes.
+  return Number.isFinite(words)&&words>=0?Math.max(3,8*Math.log1p(words)/Math.log1p(200)):8;
+}
 function draw(id,frame,showTitle=false){
   const ui=$(id), groups=new Map();
   const kind=$('colors').value, byCluster=kind==='cluster'&&frame.clustered;
@@ -438,8 +442,10 @@ function draw(id,frame,showTitle=false){
   const data=entries.map(({group,points:p,label,short,color})=>({
     type:'scattergl',mode:'markers',name:safe(byCluster?short:label),uid:`${kind}-${Array.from(String(group),c=>c.codePointAt(0).toString(16)).join("-")}`,
     ...(byCluster?{visible:isolated===null||isolated===group}:{}),
-    x:p.map(d=>d.x),y:p.map(d=>d.y),text:p.map(d=>[d.title,pointClusters.get(d.row)].filter(Boolean).map(safe).join('<br>')),customdata:p.map(d=>d.row),
-    hovertemplate:'%{text}<extra></extra>',marker:{size:Math.max(4,Math.min(10,150/Math.sqrt(frame.points.length))),
+    x:p.map(d=>d.x),y:p.map(d=>d.y),text:p.map(d=>[
+      d.title,pointClusters.get(d.row),Number.isFinite(d.words)?`${d.words.toLocaleString()} ${d.words===1?'word':'words'}`:null
+    ].filter(Boolean).map(safe).join('<br>')),customdata:p.map(d=>d.row),
+    hovertemplate:'%{text}<extra></extra>',marker:{size:p.map(d=>documentDotSize(d.words)),sizemode:'diameter',
     color,opacity:.84}
   }));
   // Use a wide canvas but keep equal data-unit scaling on both axes.

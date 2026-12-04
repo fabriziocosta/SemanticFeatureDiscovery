@@ -288,7 +288,7 @@ class Studio:
             points=points.tolist()
             clusters=data["clusters"].tolist()
         return {"points": [{"row":i,"id":docs[i]["id"],"title":docs[i]["title"],"label":docs[i]["label"],
-                            "cluster":clusters[j],"x":points[j][0],"y":points[j][1]}
+                            "words":docs[i].get("words"),"cluster":clusters[j],"x":points[j][0],"y":points[j][1]}
                            for j,i in enumerate(frame["selected"])],
                 "number":frame["number"],"clustered":frame["clustered"],"metrics":frame["metrics"],
                 "bank":frame["bank"],
