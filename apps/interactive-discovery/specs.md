@@ -21,32 +21,34 @@ A web app for exploring a corpus and running SemanticFeatureDiscovery without op
 
 Applying filters creates a new analysis snapshot without deleting source files. Fit the final TF-IDF and IMSTE baseline on the included documents. If labels are used for predictive evaluation, learn vocabulary and any distribution-dependent filter thresholds on training data only; report held-out coverage separately.
 
-## 4. Baseline map and controls
+## 4. IMSTE, clustering and the map
 
-1. Show a two-dimensional **Plotly** scatterplot of the TF-IDF baseline embedded with **IMSTE**. Keep one stable document ID per point. Support pan, zoom, selection, and hover previews; clicking a point opens the source text in a side panel.
-2. Offer coloring by cluster or supplied label. Keep HDBSCAN noise visible as a separate category, but out of unsupervised question-generation packets. Use labels for supervised discovery only when that mode is selected.
-3. Keep the primary controls small: **number of minimum spanning trees**, **gravity strength**, **number of discovery rounds**, and **supervised / unsupervised** where labels are available. Suggested starting values: three trees, zero gravity, three rounds. Keep model presets, worker count, embedding dimensions other than the display, and clustering details under Advanced. Tune layout without repeating model requests when the feature matrix has not changed.
+1. Apply the length and unusual-document filters **before** the modelling pipeline. On **Run IMSTE**, embed the included TF-IDF rows in two dimensions and render an interactive Plotly scatterplot with pan, zoom, and selection. Aim for quick feedback, but show progress and keep the last complete map available if layout takes time.
+2. Show exactly four primary IMSTE controls: **number of minimum spanning trees** (`n_msts`), **gravity strength** (`gravity_strength`), **mean-shift iterations** for optional post-layout refinement (`mean_shift_iterations`), and **optimisation epochs** (`n_epochs`). Start at three trees, zero gravity, zero mean-shift iterations, and 60 epochs. Discovery rounds are separate from layout iterations. Keep other geometry and clustering settings under Advanced.
+3. On **Run clustering**, fit HDBSCAN and reveal the cluster-colored map. Let the user switch **Color by** between clusters and supplied labels, when labels exist. The color choice changes presentation only: it does not rerun clustering, change discovery mode, or trigger model calls. Show noise as a separate category, excluded from unsupervised discovery packets.
+4. Place a **collapsible document panel** beside the map. When open, hovering over a point displays that document's full original text in the panel; keep Plotly hover labels short. Clicking a point pins its text until unpinned, so the text remains readable while the pointer moves. When the panel is closed, show only the map and short hover labels. On a narrow screen, use an equivalent drawer.
 
-## 5. Semantic rounds
+## 5. Human review and semantic rounds
 
-- Reuse the existing Python package, IMSTE, HDBSCAN, scoring cache, and `ModelSuite`; do not fork the notebook logic into the UI.
-- **Supervised:** labels guide which classes to contrast and how candidate or merged questions are evaluated. The scoring model still receives only one document and its questions. Enable supervised discovery only when there are enough labeled rows per class. Unlabeled rows may be displayed and later scored with the frozen bank without contributing to supervised fitting.
-- **Unsupervised:** ask questions that distinguish nearby clusters or reveal concrete differences within a cluster. Screen out redundant questions using reserved documents and frozen cluster/subgroup contrasts.
-- Show baseline and completed rounds, with an option to compare two maps and find the same document in either. Show which questions were retained, added, merged, or dropped, and the applicability and affirmative-support product for each selected document. Preserve previous rounds and reuse cached scores.
-- Make model calls explicit with **Run next round** and **Run remaining rounds**. Show phase, progress, and elapsed time. Allow cancellation between work units; keep the last completed result usable. Export a run configuration, questions, coordinates, and features.
+- After clustering, **Propose questions** opens the candidate bank for review before scoring the entire corpus. Reuse the package's supervised and unsupervised proposal, screening, and merge logic. **Supervised** mode uses labels to select and validate class contrasts, but the decision model receives only each document and its questions. **Unsupervised** mode uses nearby clusters and within-cluster distinctions. Labels may still be shown as colors in unsupervised mode.
+- Review controls per question: **Promote** (prioritize for retention), **Demote** (lower priority without removing it), **Remove** (exclude it from future rounds unless restored), and **Edit** (change the wording and, if needed, its yes/no/insufficient-evidence rule). Keep the original revision and reason in the audit log. An edit creates a new question version; do not reuse the previous version's scores. Promotion does not silently bypass evidence checks or the feature cap. Show an explicit override if the user wants to pin a question despite screening concerns.
+- Show current scores and supporting examples where available. Before each round, show the included document count, active questions, how many scores can be reused, and estimated new work. Let the user choose **Apply bank and run next round** after review. Keep any automatic **Run remaining rounds** mode opt-in; it must not bypass the review gate by default.
+- One round applies the revised bank, scores only new or changed document–question pairs, rebuilds the features and IMSTE layout, reclusters, then proposes the next batch. Publish the completed map and bank together. Keep prior rounds available for comparison, with the same document IDs and separate cluster/label coloring in every view. An unchanged question keeps cached scores. A removed question drops out of the current matrix but stays in history.
+- Show progress by phase and allow cancellation between work units; preserve the previous complete result and valid cached decisions. Export the configuration, bank revisions, coordinates, and features.
 
 ## 6. Server and implementation order
 
 Start with a local Python server, a browser UI, and a background job for long runs. Default to local Ollama; no document text leaves the machine in that mode. If a hosted model preset is selected, explain what text will leave the machine before model calls. Use per-run storage, keep credentials server-side, and offer explicit deletion of uploads and generated caches. Hosted or multi-user deployment is a separate decision.
 
 1. **Import and map:** ZIP validation, preview, length filtering, TF-IDF, IMSTE and a browsable Plotly map.
-2. **Refine:** preview unusual-document filtering, add model presets and run a single supervised or unsupervised round in the background.
+2. **Refine:** add unusual-document filtering, the four layout controls, cluster coloring, and a single reviewable supervised or unsupervised round.
 3. **Compare and export:** iterate with caching, preserve round history, show question and model diagnostics, and export reproducible results.
 
 ## 7. Acceptance checks
 
 - A flat unlabeled ZIP and a nested ZIP with partially labeled metadata both import, preview correctly, and produce a baseline map without any model call.
 - On the 20 Newsgroups demo, length and outlier filters show affected rows and class counts where available, and resetting restores the original included set.
-- Point selection opens the matching document before and after a round. Changing display-only controls does not rescore documents.
+- The four layout settings are independent of the number of discovery rounds. Color changes do not score documents. Hover reveals the full matching document in the open side panel, and a pinned document stays visible while the pointer moves.
+- Promote, demote, remove, and edit a question before applying a round. Only a new or edited question triggers new scores for already cached documents. The previous map and bank remain inspectable.
 - The same labeled slice works in both discovery modes; disabling labels for discovery does not remove them as a display option.
 - Cancelling a round leaves the baseline and prior completed rounds available, and restarting reuses valid cached scores.
