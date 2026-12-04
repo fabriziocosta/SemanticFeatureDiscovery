@@ -6,7 +6,7 @@ const labels = {n_msts:'Spanning trees',gravity_strength:'Gravity strength',mean
  min_cluster_size:'Min cluster size',min_samples:'Min samples',cluster_selection_method:'Selection method',workers:'Workers',
  question_cap:'Question cap',packets:'Comparison packets',questions_per_packet:'Questions per packet',
  merge_threshold:'Merge cosine threshold'};
-let config, credentials, key, state, viewNumber=null, compareNumber=null, pinned=null, hoverToken=0, timer=null, editId=null;
+let config, credentials, key, state, viewNumber=null, compareNumber=null, readerDocument=null, hoverToken=0, timer=null, editId=null;
 const el = (tag, text) => { const n=document.createElement(tag); if(text!==undefined)n.textContent=text; return n; };
 const safe = s => String(s ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 async function get(path, data) {
@@ -249,7 +249,7 @@ function renderBank(busy){
         const i=Number(String(id).replace(/^row-/,'')), row=frame?.selected?.[i];
         if(row===undefined)continue;
         const link=el('button',`${name}: ${id}`);link.onclick=()=>{
-          pinned=row;setDocPanel(true);loadDocument(row,frame.number).catch(e=>notify(e.message,true));
+          setDocPanel(true);loadDocument(row,frame.number).catch(e=>notify(e.message,true));
         };
         links.append(link);
       }
@@ -291,7 +291,7 @@ async function reviewAction(id,action,extra={}){
   }
 }
 function clearDocument(){
-  pinned=null;hoverToken++;
+  readerDocument=null;hoverToken++;
   $('doc-title').textContent='Hover over a point';
   $('doc-text').textContent='';
   $('doc-features').replaceChildren();
@@ -331,13 +331,18 @@ function renderDocumentScores(features){
   }));
 }
 async function loadDocument(row,num){
+  const selection=`${key}/${num}/${row}`;
+  if(readerDocument===selection)return;
+  readerDocument=selection;
   const token=++hoverToken;
-  const item=await get(api(`doc?row=${row}&round=${num}`));
+  let item;
+  try{item=await get(api(`doc?row=${row}&round=${num}`));}
+  catch(error){if(token===hoverToken)readerDocument=null;throw error;}
   if(token!==hoverToken||$('document').hidden)return;
   $('doc-title').textContent=item.title;$('doc-text').textContent=item.text;
   $('doc-word-count').textContent=`${item.words.toLocaleString()} ${item.words===1?'word':'words'}`;
   $('doc-word-count').hidden=false;
-  if(pinned!==null)$('doc-text').parentElement.scrollTop=0;
+  $('doc-text').parentElement.scrollTop=0;
   renderDocumentScores(item.features??[]);
 }
 function draw(id,frame,showTitle=false){
@@ -366,11 +371,11 @@ function draw(id,frame,showTitle=false){
     {responsive:true,displaylogo:false}).then(()=>{
     if(ui.removeAllListeners){ui.removeAllListeners('plotly_hover');ui.removeAllListeners('plotly_click');}
     ui.on('plotly_hover',evt=>{
-      if(!$('document').hidden&&pinned===null)loadDocument(evt.points[0].customdata,frame.number).catch(()=>{});
+      if(!$('document').hidden)loadDocument(evt.points[0].customdata,frame.number).catch(()=>{});
     });
     ui.on('plotly_click',evt=>{
-      pinned=evt.points[0].customdata;setDocPanel(true);
-      loadDocument(pinned,frame.number).catch(e=>notify(e.message,true));
+      setDocPanel(true);
+      loadDocument(evt.points[0].customdata,frame.number).catch(e=>notify(e.message,true));
     });
   });
 }
@@ -413,7 +418,7 @@ function renderClusterProfiles(frame){
       for(const example of profile.representatives){
         const row=el('li'), button=el('button',example.title||example.id);
         button.type='button';button.onclick=()=>{
-          pinned=example.row;setDocPanel(true);
+          setDocPanel(true);
           loadDocument(example.row,frame.number).catch(e=>notify(e.message,true));
         };
         row.append(button);docs.append(row);
@@ -602,7 +607,6 @@ async function init(){
   for(const cmd of ['baseline','advance','display','titles'])action(cmd,()=>start(cmd));
   action('cancel',async()=>{await get(api('cancel'),{});await refresh(false);});
   action('detail-toggle',()=>setDocPanel($('document').hidden));action('close-document',()=>setDocPanel(false));
-  action('unpin',clearDocument);
 
   action('delete',async()=>{if(!confirm('Delete this saved workspace? Source files will not be changed.'))return;
     await get(api('delete'),{});clearTimeout(timer);key=null;localStorage.removeItem('sfd-workspace');$('studio').hidden=true;$('top-summary').hidden=true;document.body.classList.remove('has-workspace');await loadWorkspaces();notify('Workspace deleted.');});

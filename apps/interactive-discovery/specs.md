@@ -29,7 +29,7 @@ Applying filters creates a new analysis snapshot without deleting source files. 
 2. Show exactly four **2D display controls**: number of minimum spanning trees (`n_msts`), gravity strength (`gravity_strength`), mean-shift iterations (`mean_shift_iterations`), and optimisation epochs (`n_epochs`). Suggested defaults: three trees, zero gravity, zero mean-shift iterations, and 60 epochs. Changing any of these controls redraws the display only. It must not change the analysis coordinates, cluster assignments, or question scores.
 3. Add two separate collapsible panels. **Analysis IMSTE** controls the independent embedding for modelling, with **3 dimensions by default** and a configurable dimension count. Expose the analysis tree count, gravity strength, mean-shift iterations, epochs, and other supported IMSTE options separately from the display controls. **HDBSCAN** exposes clustering settings such as minimum cluster size, minimum samples, and cluster selection method. **Run clustering** fits HDBSCAN on the analysis embedding, not the Plotly coordinates. Changing only HDBSCAN settings can reuse the analysis embedding.
 4. Let the user switch **Color by** between cluster assignments and supplied labels, when labels exist. Join either coloring to the 2D map by stable document ID. Color choice changes presentation only. Show noise as a separate category and exclude it from unsupervised discovery packets.
-5. Place a **collapsible document panel** beside the map. With the panel open, hovering displays that document's full original text. Clicking pins it until unpinned. Keep Plotly hover labels short. On a narrow screen, use a drawer.
+5. Place a **collapsible document panel** beside the map. With the panel open, hovering displays that document's full original text. Clicking opens it without locking the selection. Keep Plotly hover labels short. On a narrow screen, use a drawer.
 
 ## 5. Human review and semantic rounds
 
@@ -52,7 +52,7 @@ Start with a local Python server, a browser UI, and a background job for long ru
 - A flat unlabeled ZIP and a nested ZIP with partially labeled metadata both import, preview correctly, and produce a baseline map without any model call.
 - On the 20 Newsgroups demo, length and outlier filters show affected rows and class counts where available, and resetting restores the original included set.
 - Changing the four 2D display controls leaves cluster assignments, analysis coordinates and scores unchanged. With the default analysis settings, HDBSCAN receives three coordinates per document, while Plotly receives two. Changing HDBSCAN settings reuses the analysis embedding.
-- Color changes do not score documents. Hover reveals the full matching document in the open side panel, and a pinned document stays visible while the pointer moves.
+- Color changes do not score documents. Hover reveals the full matching document in the open side panel, and a later hover replaces the displayed document.
 - Promote, demote, remove, and edit a question before applying a round. Only a new or edited question triggers new scores for already cached documents. The previous map and bank remain inspectable.
 - The same labeled slice works in both discovery modes; disabling labels for discovery does not remove them as a display option.
 - Cancelling a round leaves the baseline and prior completed rounds available, and restarting reuses valid cached scores.
