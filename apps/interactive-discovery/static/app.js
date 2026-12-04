@@ -299,10 +299,8 @@ function clearDocument(){
   $('doc-word-count').hidden=true;
 }
 function setDocPanel(on){
-  $('document').hidden=!on;$('studio').classList.toggle('has-reader',on);
-  $('detail-toggle').setAttribute('aria-expanded',on?'true':'false');
+  $('document').hidden=!on;
   if(!on)clearDocument();
-  requestAnimationFrame(()=>{for(const id of ['plot','comparison'])if($(id).data&&!$(id).hidden)Plotly.Plots.resize($(id));});
 }
 function renderDocumentScores(features){
   $('doc-scores').hidden=!features.length;
@@ -654,7 +652,7 @@ async function init(){
   action('reset',async()=>{copyForm('filters',config.defaults.filters);renderPreview(await get(api('preview'),readForm('filters')));});
   for(const cmd of ['baseline','advance','display','titles'])action(cmd,()=>start(cmd));
   action('cancel',async()=>{await get(api('cancel'),{});await refresh(false);});
-  action('detail-toggle',()=>setDocPanel($('document').hidden));action('close-document',()=>setDocPanel(false));
+  action('close-document',()=>setDocPanel(false));
 
   action('delete',async()=>{if(!confirm('Delete this saved workspace? Source files will not be changed.'))return;
     await get(api('delete'),{});clearTimeout(timer);key=null;localStorage.removeItem('sfd-workspace');$('studio').hidden=true;$('top-summary').hidden=true;document.body.classList.remove('has-workspace');await loadWorkspaces();notify('Workspace deleted.');});

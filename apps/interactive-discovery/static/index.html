@@ -53,7 +53,6 @@
       <section class="map-card" id="map-card">
         <div class="card-head"><div><p class="eyebrow">CORPUS MAP</p><h2 id="map-title">Baseline</h2></div><div class="actions map-actions"><button id="baseline">Build TF-IDF baseline</button><button id="advance" class="primary">Advance round</button></div><div class="toolbar">
           <label>Round<select id="frame"></select></label><label>Compare with<select id="compare"></select></label><label>Color by<select id="colors"><option value="cluster">Cluster</option><option value="label">Supplied label</option><option value="none">None</option></select></label>
-          <button id="detail-toggle" aria-expanded="false">Document panel</button>
         </div></div>
         <div class="maps" id="maps">
           <div class="map-pane" id="plot-pane">
@@ -80,7 +79,7 @@
         <div id="questions"></div><details><summary>Decision history</summary><ul id="audit"></ul></details>
       </details>
     </div>
-    <aside id="document" hidden><div class="reader-head"><p class="eyebrow">DOCUMENT READER</p>
+    <aside id="document" aria-label="Document reader" hidden><div class="reader-head"><p class="eyebrow">DOCUMENT READER</p>
       <div class="actions"><button id="close-document">Close</button></div></div>
       <div class="reader-body">
         <h3 id="doc-title">Hover over a point</h3><pre id="doc-text"></pre>

@@ -30,7 +30,6 @@ main{padding:clamp(.65rem,1.5vw,1.5rem)}
 .has-workspace .intake input,.has-workspace .intake select{margin:0}
 
 .studio{grid-template-columns:minmax(245px,270px) minmax(0,1fr);gap:.6rem}
-.studio.has-reader{grid-template-columns:minmax(245px,270px) minmax(0,1fr) minmax(245px,325px)}
 .results{gap:.6rem}.map-card,.bank-card,.controls,#document{border-radius:.55rem;box-shadow:0 3px 13px #173b2510}
 .card-head h2{font-family:system-ui,sans-serif;font-weight:720;font-size:1.3rem;letter-spacing:-.025em}
 .maps{display:grid;grid-template-columns:minmax(0,1fr);align-items:start;justify-items:center}
@@ -43,9 +42,8 @@ main{padding:clamp(.65rem,1.5vw,1.5rem)}
 .question .question-row{font-weight:650;line-height:1.35;margin:0}
 .question-row>span:first-child{padding:.03rem .3rem .03rem .15rem}.badge{padding:.16rem .36rem;margin-left:.35rem;font-size:.66rem;border-radius:.25rem;color:#2e4d46;background:#edf1ee}
 .badge.ready,.badge.pinned{background:#d8eee2;color:#155c49}.badge.removed{background:#fae8e1;color:#824636}.badge.excluded{background:#f7ecd1;color:#785b28}
-@media(max-width:1180px){.studio.has-reader{grid-template-columns:225px minmax(0,1fr) minmax(190px,250px)}}
-@media(max-width:940px){.studio,.studio.has-reader{grid-template-columns:220px minmax(0,1fr)}#document{grid-column:2;position:relative;top:0;max-height:460px;min-height:200px}.header-summary{display:none}.maps:has(#comparison:not([hidden])){grid-template-columns:minmax(0,1fr)}}
-@media(max-width:650px){.studio,.studio.has-reader{grid-template-columns:1fr}#document{grid-column:1;grid-row:2}.brand{font-size:.88rem;white-space:normal}.card-head,.reader-head{align-items:flex-start}}
+@media(max-width:940px){.studio{grid-template-columns:220px minmax(0,1fr)}.header-summary{display:none}.maps:has(#comparison:not([hidden])){grid-template-columns:minmax(0,1fr)}}
+@media(max-width:650px){.studio{grid-template-columns:1fr}.brand{font-size:.88rem;white-space:normal}.card-head,.reader-head{align-items:flex-start}}
 .maps{overflow:hidden}.plot{overflow:hidden}
 
 .source-input{display:flex;gap:.45rem;align-items:center}.source-input input{min-width:0}.source-input button{flex-shrink:0}.saved-workspace{min-width:0}#source-help{margin:.15rem 0 0}
@@ -111,13 +109,11 @@ main{padding:clamp(.65rem,1.5vw,1.5rem)}
 .settings-group h2{font-family:system-ui,sans-serif;font-size:.95rem;font-weight:730;margin:.2rem 0 .45rem}
 .settings-group>details{padding-block:.45rem}
 .settings-group #display{margin:.25rem 0}
-.controls{grid-area:settings}.results{grid-area:map}#document{grid-area:reader}
+.controls{grid-area:settings}.results{grid-area:map}
 .studio{grid-template-areas:"map settings";grid-template-columns:minmax(0,1fr) minmax(245px,270px)}
-.studio.has-reader{grid-template-areas:"reader map settings";grid-template-columns:minmax(200px,290px) minmax(0,1fr) minmax(235px,265px)}
 #map-card .card-head .toolbar{flex-basis:100%}
-@media(max-width:1180px){.studio.has-reader{grid-template-columns:minmax(175px,220px) minmax(0,1fr) minmax(210px,235px)}}
-@media(max-width:940px){.studio,.studio.has-reader{grid-template-columns:minmax(0,1fr) 220px}.studio.has-reader{grid-template-areas:"map settings" "reader settings"}#document{grid-area:reader}}
-@media(max-width:650px){.studio,.studio.has-reader{grid-template-columns:minmax(0,1fr);grid-template-areas:"map" "settings"}.studio.has-reader{grid-template-areas:"map" "reader" "settings"}#document{grid-area:reader}}
+@media(max-width:940px){.studio{grid-template-columns:minmax(0,1fr) 220px}}
+@media(max-width:650px){.studio{grid-template-columns:minmax(0,1fr);grid-template-areas:"map" "settings"}}
 
 html{scroll-padding-top:calc(var(--header-height,3.3rem) + .5rem)}
 .app-header{position:sticky;top:0;z-index:5;background:var(--card)}
@@ -128,7 +124,6 @@ html{scroll-padding-top:calc(var(--header-height,3.3rem) + .5rem)}
 #notice{max-width:1500px;margin-inline:auto;text-align:center;font-size:.8rem;overflow-wrap:anywhere}
 #notice.error{padding:.25rem .45rem;border-radius:.25rem}
 #job:not([hidden])+#notice:not([hidden]){margin-top:.25rem}
-@media(min-width:941px){#document{top:calc(var(--header-height,3.3rem) + .65rem);max-height:calc(100vh - var(--header-height,3.3rem) - 1rem)}}
 
 .question{position:relative}
 .editable-question .question-row{margin-right:5.8rem;min-height:1.65rem}
@@ -170,7 +165,7 @@ html{scroll-padding-top:calc(var(--header-height,3.3rem) + .5rem)}
 .has-workspace .intake{padding:.5rem .72rem}
 .has-workspace .intro{margin-bottom:.65rem}
 .has-workspace #source-help{margin-top:.12rem}
-@media(min-width:1181px){.studio:not(.has-reader){grid-template-columns:minmax(0,1fr) minmax(270px,298px)}}
+@media(min-width:1181px){.studio{grid-template-columns:minmax(0,1fr) minmax(270px,298px)}}
 @media(max-width:650px){.plot{height:clamp(17rem,72vw,29rem)}.map-actions{width:100%;align-items:stretch}.map-actions>button{flex:1}}
 
 #job-progress[hidden]~#phase{margin-top:0}
@@ -236,3 +231,18 @@ html{scroll-padding-top:calc(var(--header-height,3.3rem) + .5rem)}
 }
 
 .cluster-legend-caption{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* Opening the reader must not resize either plot. Reserve a permanent gutter
+   on desktop; on smaller screens the reader floats above the unchanged map. */
+.studio{--reader-width:clamp(14rem,19vw,19rem);--reader-gap:.65rem}
+#document{
+  position:fixed;z-index:9;
+  inset-inline-start:max(clamp(.65rem,1.5vw,1.5rem),calc((100% - 1580px)/2 + 1.5rem));
+  top:calc(var(--header-height,3.3rem) + .65rem);
+  width:min(var(--reader-width),calc(100% - 2.5rem));
+  min-height:0;max-height:calc(100dvh - var(--header-height,3.3rem) - 1.3rem);
+  box-shadow:0 5px 20px #173b2526;
+}
+@media(min-width:1200px){
+  .studio{padding-inline-start:calc(var(--reader-width) + var(--reader-gap))}
+}
