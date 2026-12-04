@@ -281,7 +281,11 @@ async function refresh(redraw=false){
   if(!key)return;
   const previous=state?.frames?.at(-1)?.file;
   const lastView=state?.view?.file;
+  const hadSummary=Boolean(state?.summary);
   state=await get(api(''));
+  if(state.summary&&!hadSummary)renderPreview(state.summary);
+  else if(!state.summary&&state.job.action==='baseline'&&['failed','cancelled','interrupted'].includes(state.job.status))
+    $('preview-result').replaceChildren(el('p',state.job.phase));
   const latest=state.frames.at(-1);
   if(redraw||latest?.file!==previous||state.view?.file!==lastView){
     viewNumber=latest?.number??null;if(compareNumber===viewNumber)compareNumber=null;
@@ -299,6 +303,7 @@ async function start(name){
   catch(e){if(key===old)renderState();throw e;}
   if(key!==old)return;
   if(name==='display')renderRedraw(result.job);
+  if(name==='baseline')$('preview-result').replaceChildren(el('p','Applying filters to the new baseline…'));
   if(result.id!==old){key=result.id;localStorage.setItem('sfd-workspace',key);state=result;await loadWorkspaces();}
   notify(name==='baseline'&&result.id!==old?'New filter snapshot created. Your previous run is still saved.':'Job started.');
   await refresh(true);

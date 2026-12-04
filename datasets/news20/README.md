@@ -1,5 +1,5 @@
-# 20 Newsgroups demo
+# 20 Newsgroups
 
-The adapter prefers the project's notebook-01 cache. If that cache is absent, it uses scikit-learn's official train/test splits and downloads the public dataset on first use. The sample contains at most ten training and four test posts per class, with headers, footers and quotes removed on an upstream fetch. The full corpus is not committed.
+This adapter reads the full official train and test splits from scikit-learn, downloading the public dataset only if it is not already cached. It removes headers, footers and quoted replies, and skips posts left empty by that cleanup. It does not sample or cap the classes. The ZIP is generated locally and is not committed.
 
-The labeled ZIP includes `metadata.csv` with relative paths, topic labels and the original split. The unlabeled ZIP excludes the metadata. The full dataset can also be imported as a separately prepared ZIP.
+The labeled ZIP includes `metadata.csv` with relative paths, topic labels and the original split. Use `--unlabeled` to leave out the metadata.
