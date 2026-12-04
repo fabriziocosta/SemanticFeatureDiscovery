@@ -83,3 +83,8 @@ main{padding:clamp(.65rem,1.5vw,1.5rem)}
 
 .controls>.maintenance{flex-wrap:nowrap;white-space:nowrap;align-items:stretch;gap:.35rem}
 .controls>.maintenance>*{display:flex;align-items:center;justify-content:center;flex:1 1 auto;text-align:center;min-width:0;padding-inline:.32rem;font-size:.78rem}
+
+#document{display:flex;flex-direction:column;overflow:hidden}
+.reader-head,.reader-footer{flex:none}
+.reader-body{flex:1;min-height:0;overflow:auto}
+.reader-footer{padding:.55rem .85rem;border-top:1px solid var(--line);background:var(--card);text-align:right;color:var(--shade);font-size:.79rem;font-variant-numeric:tabular-nums}

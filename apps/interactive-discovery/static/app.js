@@ -78,7 +78,7 @@ async function selectWorkspace(id, initial=null){
   if(!key)return;
   localStorage.setItem('sfd-workspace',key);
   state=initial??await get(api(''));
-  pinned=null;viewNumber=null;compareNumber=null;
+  clearDocument();viewNumber=null;compareNumber=null;
   $('studio').hidden=false;document.body.classList.add('has-workspace');$('workflow').hidden=false;$('top-summary').hidden=false;
   $('source-path').value=state.dataset_path??'';
   $('dataset').textContent=`${state.name} · ${state.count} documents`;
@@ -209,10 +209,17 @@ async function reviewAction(id,action,extra={}){
   state=await get(api('review'),{id,action,...extra});$('estimate-result').textContent='';
   await refresh(false);
 }
+function clearDocument(){
+  pinned=null;hoverToken++;
+  $('doc-title').textContent='Hover over a point';
+  $('doc-text').textContent='';
+  $('doc-features').replaceChildren();
+  $('doc-word-count').hidden=true;
+}
 function setDocPanel(on){
   $('document').hidden=!on;$('studio').classList.toggle('has-reader',on);
   $('detail-toggle').setAttribute('aria-expanded',on?'true':'false');
-  if(!on){pinned=null;hoverToken++;}
+  if(!on)clearDocument();
   requestAnimationFrame(()=>{for(const id of ['plot','comparison'])if($(id).data&&!$(id).hidden)Plotly.Plots.resize($(id));});
 }
 async function loadDocument(row,num){
@@ -220,6 +227,9 @@ async function loadDocument(row,num){
   const item=await get(api(`doc?row=${row}&round=${num}`));
   if(token!==hoverToken||$('document').hidden)return;
   $('doc-title').textContent=item.title;$('doc-text').textContent=item.text;
+  $('doc-word-count').textContent=`${item.words.toLocaleString()} ${item.words===1?'word':'words'}`;
+  $('doc-word-count').hidden=false;
+  if(pinned!==null)$('doc-text').parentElement.scrollTop=0;
   $('doc-features').replaceChildren(...(item.features??[]).map(q=>el('p',`${q.text} · applicability ${q.applicability?.toFixed(2)??'missing'} · product ${q.product?.toFixed(2)??'missing'}`)));
 }
 function draw(id,frame){
@@ -235,7 +245,7 @@ function draw(id,frame){
      hovertemplate:'%{text}<extra></extra>',marker:{size:Math.max(4,Math.min(10,150/Math.sqrt(frame.points.length))),
      color:name==='Noise'?'#a8ada5':palette[i%palette.length],opacity:.84}}));
   // Equal total margins keep the plotting area square as well as the outer figure.
-  Plotly.react(ui,data,{paper_bgcolor:'#fffef8',plot_bgcolor:'#fffef8',margin:{t:32,b:60,l:46,r:46,autoexpand:false},
+  Plotly.react(ui,data,{paper_bgcolor:'#ffffff',plot_bgcolor:'#ffffff',margin:{t:32,b:60,l:46,r:46,autoexpand:false},
     title:{text:frame.number===0?'TF-IDF baseline':`Semantic round ${frame.number}`,font:{size:14}},
     xaxis:{zeroline:false,showgrid:false,showticklabels:false},yaxis:{zeroline:false,showgrid:false,showticklabels:false,scaleanchor:'x',scaleratio:1},
     legend:{orientation:'h',x:.5,xanchor:'center',y:-.02,yanchor:'top',font:{size:10},maxheight:50,itemclick:'toggleothers',itemdoubleclick:'toggleothers'},hovermode:'closest',uirevision:`${key}/${frame.number}`},
@@ -362,7 +372,8 @@ async function init(){
   action('auto',()=>{if(confirm('Run the remaining configured rounds without pausing for manual review?'))return start('auto');});
   action('cancel',async()=>{await get(api('cancel'),{});await refresh(false);});
   action('detail-toggle',()=>setDocPanel($('document').hidden));action('close-document',()=>setDocPanel(false));
-  action('unpin',()=>{pinned=null;$('doc-title').textContent='Hover over a point';$('doc-text').textContent='';$('doc-features').replaceChildren();});
+  action('unpin',clearDocument);
+
   action('delete',async()=>{if(!confirm('Delete this saved workspace? Source files will not be changed.'))return;
     await get(api('delete'),{});clearTimeout(timer);key=null;localStorage.removeItem('sfd-workspace');$('studio').hidden=true;$('workflow').hidden=true;$('top-summary').hidden=true;document.body.classList.remove('has-workspace');await loadWorkspaces();notify('Workspace deleted.');});
   action('edit-cancel',()=>$('editor').close());
