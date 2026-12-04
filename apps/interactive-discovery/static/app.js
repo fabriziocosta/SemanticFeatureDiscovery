@@ -98,7 +98,6 @@ function renderPreview(p){
     counts.append(el('summary','Class counts'),el('p','Included / total documents'),rows);
     dst.append(counts);
   }
-  list('Excluded examples',p.examples.map(c=>`${c.id} · ${c.reason} · ${c.words} words`));
   list('Unusual examples',p.unusual.map(c=>`${c.id} · distance ${c.distance.toFixed(2)}`));
   const bins = Array(16).fill(0);
   let max=Math.max(1,...p.lengths);
