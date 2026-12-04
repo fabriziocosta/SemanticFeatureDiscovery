@@ -80,9 +80,8 @@ main{padding:clamp(.65rem,1.5vw,1.5rem)}
 .controls>.maintenance>*{display:flex;align-items:center;justify-content:center;flex:1 1 auto;text-align:center;min-width:0;padding-inline:.32rem;font-size:.78rem}
 
 #document{display:flex;flex-direction:column;overflow:hidden}
-.reader-head,.reader-footer{flex:none}
+.reader-head{flex:none}
 .reader-body{flex:1;min-height:0;overflow:auto}
-.reader-footer{padding:.55rem .85rem;border-top:1px solid var(--line);background:var(--card);text-align:right;color:var(--shade);font-size:.79rem;font-variant-numeric:tabular-nums}
 
 
 #job{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,3fr) minmax(0,1fr);align-items:start;gap:.45rem}
@@ -194,3 +193,17 @@ html{scroll-padding-top:calc(var(--header-height,3.3rem) + .5rem)}
 .cluster-score-track span{display:block;height:100%;background:#287756}
 .cluster-score.no .cluster-score-track span{background:#ad5646}
 .cluster-score.insufficient .cluster-score-track span{background:#667c82}
+
+.reader-word-count{margin:.35rem 0 .65rem;text-align:right;color:var(--shade);font-size:.75rem;font-variant-numeric:tabular-nums}
+.reader-scores{border-top:1px solid var(--line)}
+.reader-scores-key{margin:.5rem 0 .25rem;color:var(--shade);font-size:.71rem;font-weight:650}
+#doc-features{margin:0;padding:0;list-style:none}
+#doc-features li{padding:.38rem 0;border-bottom:1px solid var(--line)}
+#doc-features li>p{margin:0 0 .2rem;overflow-wrap:anywhere;font-size:.79rem;line-height:1.35}
+.doc-score{display:grid;grid-template-columns:.7rem minmax(0,1fr) 2.1rem;gap:.35rem;align-items:center;color:var(--shade);font-size:.69rem;line-height:1.35}
+.doc-score-track{height:.32rem;border-radius:1rem;background:#e2e9e5;overflow:hidden}
+.doc-score-track>span{height:100%;display:block;border-radius:inherit}
+.doc-score.applicability .doc-score-track>span{background:#437f9c}
+.doc-score.product .doc-score-track>span{background:var(--accent)}
+.doc-score-track.unavailable{background:transparent;border:1px dashed var(--line)}
+.doc-score-value{text-align:right;font-variant-numeric:tabular-nums}

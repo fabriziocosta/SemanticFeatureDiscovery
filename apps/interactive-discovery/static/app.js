@@ -288,6 +288,7 @@ function clearDocument(){
   $('doc-title').textContent='Hover over a point';
   $('doc-text').textContent='';
   $('doc-features').replaceChildren();
+  $('doc-scores').hidden=true;
   $('doc-word-count').hidden=true;
 }
 function setDocPanel(on){
@@ -295,6 +296,32 @@ function setDocPanel(on){
   $('detail-toggle').setAttribute('aria-expanded',on?'true':'false');
   if(!on)clearDocument();
   requestAnimationFrame(()=>{for(const id of ['plot','comparison'])if($(id).data&&!$(id).hidden)Plotly.Plots.resize($(id));});
+}
+function renderDocumentScores(features){
+  $('doc-scores').hidden=!features.length;
+  $('doc-features').replaceChildren(...features.map(q=>{
+    const item=el('li');
+    item.append(el('p',q.text));
+    for(const [key,letter,label] of [['applicability','A','Applicability'],['product','P','Product (yes probability)']]){
+      const row=el('div'), tag=el('span',letter), track=el('span'), fill=el('span');
+      row.className=`doc-score ${key}`;tag.title=label;tag.setAttribute('aria-hidden','true');
+      track.className='doc-score-track';track.append(fill);
+      const available=Number.isFinite(q[key]), score=available?Math.min(1,Math.max(0,q[key])):null;
+      const value=el('span',available?score.toFixed(2):'—');value.className='doc-score-value';
+      value.setAttribute('aria-hidden','true');
+      if(available){
+        track.setAttribute('role','meter');track.setAttribute('aria-label',label);
+        track.setAttribute('aria-valuemin','0');track.setAttribute('aria-valuemax','1');
+        track.setAttribute('aria-valuenow',score);
+        fill.style.width=`${100*score}%`;
+      }else{
+        track.classList.add('unavailable');track.setAttribute('role','img');
+        track.setAttribute('aria-label',`${label} unavailable`);
+      }
+      row.append(tag,track,value);item.append(row);
+    }
+    return item;
+  }));
 }
 async function loadDocument(row,num){
   const token=++hoverToken;
@@ -304,7 +331,7 @@ async function loadDocument(row,num){
   $('doc-word-count').textContent=`${item.words.toLocaleString()} ${item.words===1?'word':'words'}`;
   $('doc-word-count').hidden=false;
   if(pinned!==null)$('doc-text').parentElement.scrollTop=0;
-  $('doc-features').replaceChildren(...(item.features??[]).map(q=>el('p',`${q.text} · applicability ${q.applicability?.toFixed(2)??'missing'} · product ${q.product?.toFixed(2)??'missing'}`)));
+  renderDocumentScores(item.features??[]);
 }
 function draw(id,frame,showTitle=false){
   const ui=$(id), groups=new Map();
