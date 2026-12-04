@@ -127,22 +127,48 @@ function paintProgress(bar,job){
   if(measured)bar.setAttribute('aria-valuenow',percent);
   else bar.removeAttribute('aria-valuenow');
 }
+function elapsedLabel(seconds){
+  const t=Math.max(0,Math.floor(seconds));
+  const h=Math.floor(t/3600), m=Math.floor(t/60)%60;
+  return [h?`${h}h`:'',h||m?`${m}m`:'',`${t%60}s`].filter(Boolean).join(' ');
+}
+let phaseTiming;
+function phaseEta(job){
+  if(job.status!=='running'||!(job.total>0)||!(job.done<job.total)||job.done==null)return null;
+  if(job.eta>0)return job.eta;
+  // Estimate only a measured phase, not later requests or steps with unknown cost.
+  const id=JSON.stringify([key,job.started,job.action,job.phase,job.total]);
+  if(phaseTiming?.id!==id||job.done<phaseTiming.done)
+    phaseTiming={id,firstDone:job.done,firstElapsed:job.elapsed??0,done:job.done,eta:null};
+  if(job.done>phaseTiming.done){
+    const seconds=(job.elapsed??0)-phaseTiming.firstElapsed;
+    const done=job.done-phaseTiming.firstDone;
+    phaseTiming.eta=done>=2&&seconds>0?seconds*(job.total-job.done)/done:null;
+    phaseTiming.done=job.done;
+  }
+  return phaseTiming.eta;
+}
+function renderProgressTimes(prefix,job,visible){
+  $(`${prefix}-times`).hidden=!visible;
+  if(!visible)return;
+  $(`${prefix}-elapsed`).textContent=`${elapsedLabel(job.elapsed??0)} elapsed`;
+  const remaining=phaseEta(job);
+  $(`${prefix}-eta`).textContent=remaining>0?`Step ETA ~${elapsedLabel(Math.ceil(remaining))}`:'ETA not yet available';
+}
 function renderRedraw(job){
-  const panel=$('redraw-status');
-  panel.hidden=job.action!=='display'||!['running','cancelling'].includes(job.status);
-  if(panel.hidden)return;
+  const panel=$('redraw-status'), visible=job.action==='display'&&['running','cancelling'].includes(job.status);
+  panel.hidden=!visible;
+  renderProgressTimes('redraw',job,visible);
+  if(!visible)return;
   paintProgress($('redraw-progress'),job);
-  const elapsed=Math.floor(job.elapsed??0);
-  const remaining=job.eta>0&&job.status!=='cancelling'?` · ~${Math.ceil(job.eta)}s left in this step`:'';
-  const phase=job.status==='cancelling'?'Cancelling…':job.phase||'Starting redraw…';
-  $('redraw-time').textContent=`${phase} · ${elapsed}s elapsed${remaining}`;
+  $('redraw-time').textContent=job.status==='cancelling'?'Cancelling…':job.phase||'Starting redraw…';
 }
 function renderState(){
   const latest=state.frames.at(-1);
   $('top-summary').textContent=`${state.count} documents${latest?` · ${latest.selected.length} included · round ${latest.number}`:''}`;
   const busy=['running','cancelling'].includes(state.job.status);
   const phase=state.job.status==='cancelling'?'Cancelling…':state.job.phase??'';
-  const elapsed=state.job.elapsed?` · ${Math.round(state.job.elapsed)}s elapsed`:'';
+  const elapsed=!busy&&state.job.elapsed?` · ${elapsedLabel(state.job.elapsed)} elapsed`:'';
   const showStatus=!(busy&&state.job.action==='display')&&Boolean(phase);
   $('phase').textContent=showStatus?phase+elapsed:'';
   $('phase').hidden=!showStatus;
@@ -151,6 +177,7 @@ function renderState(){
   $('job').hidden=!busy&&!showStatus;
   $('job-progress').hidden=!busy||state.job.action==='display';
   $('cancel').hidden=!busy;
+  renderProgressTimes('job',state.job,!$('job-progress').hidden);
   if(!$('job-progress').hidden)paintProgress($('job-progress'),state.job);
   for(const id of ['baseline','display','cluster','propose','round','auto','delete','preview','reset','estimate'])
     $(id).disabled=busy || (['display','cluster'].includes(id)&&!latest) ||

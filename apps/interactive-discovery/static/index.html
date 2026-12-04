@@ -49,6 +49,7 @@
       <details open><summary>Display</summary><div class="form-grid" id="display-fields"></div><button id="display">Redraw view only</button>
         <div class="redraw-status" id="redraw-status" hidden>
           <div id="redraw-progress" class="redraw-track" role="progressbar" aria-label="Redraw progress" aria-valuemin="0" aria-valuemax="100"><span></span></div>
+          <div class="progress-times" id="redraw-times" hidden><span id="redraw-elapsed"></span><span id="redraw-eta"></span></div>
           <p id="redraw-time" class="hint" role="status"></p>
         </div></details>
       <details id="analysis-panel"><summary>Analysis and clustering</summary>
@@ -85,6 +86,7 @@
         <div id="job" hidden>
           <div class="job-status">
             <div id="job-progress" class="redraw-track" role="progressbar" aria-label="Job progress" aria-valuemin="0" aria-valuemax="100" hidden><span></span></div>
+          <div class="progress-times" id="job-times" hidden><span id="job-elapsed"></span><span id="job-eta"></span></div>
             <p id="phase" role="status"></p>
           </div>
           <button id="cancel" class="danger" hidden>Cancel</button>
