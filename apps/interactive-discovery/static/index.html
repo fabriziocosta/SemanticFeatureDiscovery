@@ -15,12 +15,24 @@
 <main>
   <section class="intro"><div><p class="eyebrow">DOCUMENT EXPLORER</p><h1>Find what separates<br>your documents.</h1><p>Build a lexical map, then refine it with questions you can inspect, edit, and test.</p></div>
     <div class="intake">
-      <form id="dataset-form">
-        <label for="source-path">Local dataset</label>
-        <div class="source-input"><input id="source-path" required spellcheck="false" autocomplete="off" placeholder="/path/to/text-folder or dataset.zip" aria-describedby="source-help"><button type="submit" class="primary" id="open-dataset">Open dataset</button></div>
-        <p class="hint" id="source-help">Enter a folder or ZIP path on this computer. Saved results are found beside the dataset.</p>
-      </form>
-      <details class="saved-workspace"><summary>Previous runs</summary><select id="workspace" aria-label="Previous runs"><option value="">Choose a previous run</option></select></details>
+      <div class="intake-source">
+        <form id="dataset-form">
+          <label for="source-path">Local dataset</label>
+          <div class="source-input"><input id="source-path" required spellcheck="false" autocomplete="off" placeholder="/path/to/text-folder or dataset.zip" aria-describedby="source-help"><button type="submit" class="primary" id="open-dataset">Open dataset</button></div>
+          <p class="hint" id="source-help">Enter a folder or ZIP path on this computer. Saved results are found beside the dataset.</p>
+        </form>
+        <details class="saved-workspace"><summary>Previous runs</summary><select id="workspace" aria-label="Previous runs"><option value="">Choose a previous run</option></select></details>
+      </div>
+      <details class="intake-credentials" id="api-credentials"><summary>API credentials</summary>
+        <p class="hint">Ollama needs no key. Keys never appear in exports.</p>
+        <label>Provider<select id="key-provider"><option>openai</option><option>openrouter</option></select></label>
+        <label>Key source<select id="key-source"><option value="environment">Environment variable</option><option value="keychain">macOS Keychain</option><option value="manual">Enter for this session</option></select></label>
+        <label id="key-service-row">Keychain service<select id="key-service"></select></label>
+        <div id="key-manual-row"><label>API key<input id="api-key" type="password" autocomplete="off" spellcheck="false"></label>
+        <label class="check"><input id="key-remember" type="checkbox"> Save to macOS Keychain</label></div>
+        <div class="actions"><button id="key-save">Use this source</button><button id="key-clear">Clear session key</button></div>
+        <p class="hint" id="credential-note"></p>
+      </details>
     </div>
   </section>
   <div id="notice" role="status" aria-live="polite">Open a local dataset or choose a saved workspace.</div>
@@ -60,16 +72,6 @@
         <label class="check"><input type="checkbox" id="allow_hosted"> Allow this run to send text to the chosen hosted provider</label>
         <div class="actions"><button id="auto">Auto-run rounds…</button></div>
       </details><button class="section-action" id="propose" aria-label="Propose questions">Propose</button></div>
-      <details><summary>API credentials</summary>
-        <p class="hint">Ollama needs no key. Keys never appear in exports.</p>
-        <label>Provider<select id="key-provider"><option>openai</option><option>openrouter</option></select></label>
-        <label>Key source<select id="key-source"><option value="environment">Environment variable</option><option value="keychain">macOS Keychain</option><option value="manual">Enter for this session</option></select></label>
-        <label id="key-service-row">Keychain service<select id="key-service"></select></label>
-        <div id="key-manual-row"><label>API key<input id="api-key" type="password" autocomplete="off" spellcheck="false"></label>
-        <label class="check"><input id="key-remember" type="checkbox"> Save to macOS Keychain</label></div>
-        <div class="actions"><button id="key-save">Use this source</button><button id="key-clear">Clear session key</button></div>
-        <p class="hint" id="credential-note"></p>
-      </details>
       <div class="actions maintenance"><a id="export" download>Export run</a><button id="delete" class="danger">Delete workspace</button></div>
     </aside>
     <div class="results">
