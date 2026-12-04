@@ -80,3 +80,6 @@ main{padding:clamp(.65rem,1.5vw,1.5rem)}
 
 #analysis-panel h3{font-size:.79rem;margin:.65rem 0 .3rem;color:var(--shade)}
 #analysis-panel .cluster-action{margin-top:.6rem}
+
+.controls>.maintenance{flex-wrap:nowrap;white-space:nowrap;align-items:stretch;gap:.35rem}
+.controls>.maintenance>*{display:flex;align-items:center;justify-content:center;flex:1 1 auto;text-align:center;min-width:0;padding-inline:.32rem;font-size:.78rem}

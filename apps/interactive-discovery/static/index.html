@@ -26,7 +26,7 @@
   <div id="notice" role="status" aria-live="polite">Open a local dataset or choose a saved workspace.</div>
   <section class="studio" id="studio" hidden>
     <aside class="controls" id="filter-panel">
-      <details open><summary>01 / Filter the corpus</summary>
+      <details open><summary>Filter the corpus</summary>
         <div id="dataset" class="hint"></div><div id="histogram" aria-label="Document length histogram"></div>
         <div class="form-grid" id="filters">
           <label>Min words<input type="number" id="min_words" min="0"></label>
@@ -46,18 +46,18 @@
         <div class="actions"><button id="preview">Preview filters</button><button id="reset">Reset</button><button class="primary" id="baseline">Build baseline map</button></div>
         <div id="preview-result" class="hint"></div>
       </details>
-      <details open><summary>02 / 2D display · IMSTE</summary><div class="form-grid" id="display-fields"></div><button id="display">Redraw view only</button>
+      <details open><summary>Display</summary><div class="form-grid" id="display-fields"></div><button id="display">Redraw view only</button>
         <div class="redraw-status" id="redraw-status" hidden>
           <div id="redraw-progress" class="redraw-track" role="progressbar" aria-label="Redraw progress" aria-valuemin="0" aria-valuemax="100"><span></span></div>
           <p id="redraw-time" class="hint" role="status"></p>
         </div></details>
-      <details id="analysis-panel"><summary>03 / Analysis and clustering</summary>
+      <details id="analysis-panel"><summary>Analysis and clustering</summary>
         <h3>Analysis embedding · IMSTE</h3><div class="form-grid" id="analysis-fields"></div>
         <p class="hint">Clustering uses this independent embedding, 3D by default.</p>
         <h3>Clustering · HDBSCAN</h3><div class="form-grid" id="cluster-fields"></div>
         <div class="actions cluster-action"><button class="primary" id="cluster">Run clustering</button></div>
       </details>
-      <details><summary>04 / Discovery and model presets</summary>
+      <details><summary>Models</summary>
         <label>Model preset<select id="profile"><option>ollama</option><option>openrouter</option><option>openai</option></select></label>
         <div class="hint" id="model-note"></div>
         <div class="form-grid" id="discovery-fields"></div>
@@ -74,7 +74,7 @@
         <div class="actions"><button id="key-save">Use this source</button><button id="key-clear">Clear session key</button></div>
         <p class="hint" id="credential-note"></p>
       </details>
-      <div class="actions maintenance"><a id="export" download>Export run</a><button id="delete" class="danger">Delete workspace…</button></div>
+      <div class="actions maintenance"><a id="export" download>Export run</a><button id="delete" class="danger">Delete workspace</button></div>
     </aside>
     <div class="results">
       <section class="map-card" id="map-card">
