@@ -115,12 +115,24 @@ main{padding:clamp(.65rem,1.5vw,1.5rem)}
 .intake-options>details[open]>summary{color:var(--accent)}
 .intake-options>details:focus-within>summary{color:var(--accent)}
 .intake-options #dataset-form,.intake-options #workspace{margin:.12rem 0 0}
-.intake-credentials>.hint{margin:.2rem 0 .55rem}
-.intake-credentials .actions,.intake-credentials label+label{margin-top:.45rem}
+
+/* Keep the disclosure strip compact; its credential form is a distinct surface. */
+.intake-options:has(>#api-credentials[open]){grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,2.2fr)}
+.credential-card{display:grid;gap:.65rem;padding:.7rem;background:var(--card);border:1px solid var(--line);border-radius:.275rem}
+.credential-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,9.5rem),1fr));gap:.65rem}
+.credential-card label:not(.check){display:grid;gap:.27rem;font-size:.75rem;font-weight:650;color:var(--shade)}
+.credential-card :is(select,input:not([type=checkbox])){margin:0;min-height:2.15rem;padding:.35rem .45rem;border-radius:.2rem;font-size:.82rem;font-weight:500;color:var(--ink)}
+.credential-extra .check{margin-top:.5rem;font-weight:500}
+.credential-state{display:flex;gap:.25rem .35rem;flex-wrap:wrap}
+.credential-state>span{display:inline-block;padding:.12rem .35rem;background:#edf1f6;border-radius:.2rem;font-size:.68rem}
+.credential-footer{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.45rem;padding-top:.55rem;border-top:1px solid var(--line)}
+.credential-footer p{margin:0;font-size:.7rem;flex:1 1 8rem}
+.credential-actions{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:.35rem;margin-inline-start:auto}
+.credential-actions button{padding:.33rem .55rem;font-size:.75rem}
 @media(max-width:620px){
   .intake-options>details{padding-inline:.5rem}
   .intake-options>details>summary{font-size:.74rem}
-  .intake-options:has(>details[open]){grid-template-columns:minmax(0,1fr)}
+  .intake-options:has(>details[open]),.intake-options:has(>#api-credentials[open]){grid-template-columns:minmax(0,1fr)}
   .intake-options:has(>details[open])>details+details{border-inline-start:0;border-top:1px solid var(--line)}
 }
 

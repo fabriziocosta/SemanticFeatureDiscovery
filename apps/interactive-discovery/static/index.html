@@ -43,14 +43,22 @@
         </details>
         <details class="saved-workspace"><summary>Previous runs</summary><select id="workspace" aria-label="Previous runs"><option value="">Choose a previous run</option></select></details>
         <details class="intake-credentials" id="api-credentials"><summary>API credentials</summary>
-        <p class="hint">Ollama needs no key. Keys never appear in exports.</p>
-        <label>Provider<select id="key-provider"><option>openai</option><option>openrouter</option></select></label>
-        <label>Key source<select id="key-source"><option value="environment">Environment variable</option><option value="keychain">macOS Keychain</option><option value="manual">Enter for this session</option></select></label>
-        <label id="key-service-row">Keychain service<select id="key-service"></select></label>
-        <div id="key-manual-row"><label>API key<input id="api-key" type="password" autocomplete="off" spellcheck="false"></label>
-        <label class="check"><input id="key-remember" type="checkbox"> Save to macOS Keychain</label></div>
-        <div class="actions"><button id="key-save">Use this source</button><button id="key-clear">Clear session key</button></div>
-        <p class="hint" id="credential-note"></p>
+          <div class="credential-card">
+            <div class="credential-fields">
+              <label>Provider<select id="key-provider"><option value="openai">OpenAI</option><option value="openrouter">OpenRouter</option></select></label>
+              <label>Key source<select id="key-source"><option value="environment">Environment variable</option><option value="keychain">macOS Keychain</option><option value="manual">Enter for this session</option></select></label>
+            </div>
+            <label class="credential-extra" id="key-service-row" hidden>Keychain service<select id="key-service"></select></label>
+            <div class="credential-extra" id="key-manual-row" hidden>
+              <label>API key<input id="api-key" type="password" autocomplete="off" spellcheck="false"></label>
+              <label class="check"><input id="key-remember" type="checkbox"> Save to macOS Keychain</label>
+            </div>
+            <div class="credential-state hint" id="credential-note" aria-live="polite"></div>
+            <div class="credential-footer">
+              <p class="hint">Ollama needs no key. Keys aren’t exported.</p>
+              <div class="credential-actions"><button id="key-clear" hidden>Clear session key</button><button class="primary" id="key-save">Apply</button></div>
+            </div>
+          </div>
         </details>
       </div>
     </div>

@@ -578,7 +578,13 @@ function renderCredentials(){
   $('key-source').value=state.source;
   $('key-service').replaceChildren(...state.services.map(s=>new Option(s,s)));
   if(state.service)$('key-service').value=state.service;
-  $('credential-note').textContent=`${state.manual_available?'A session key is set. ':''}${state.env_available?'An environment key is available. ':''}${state.keychain_available?'macOS Keychain available.':'Keychain lookup requires macOS.'}`;
+  const available=[
+    state.env_available?'Environment key available':null,
+    state.keychain_available?'Keychain available':null,
+    state.manual_available?'Session key set':null
+  ].filter(Boolean);
+  $('credential-note').replaceChildren(...(available.length?available:['No key sources detected']).map(label=>el('span',label)));
+  $('key-clear').hidden=!state.manual_available;
   credentialFields();
 }
 function credentialFields(){
