@@ -354,7 +354,7 @@ class Studio:
 
     def start(self,key,action,body):
         path=self.path(key)
-        if action not in {"baseline","display","cluster","propose","round","auto"}:
+        if action not in {"baseline","display","cluster","features","round"}:
             raise ValueError("Unknown action.")
         with self.lock:
             if key in self.jobs:
@@ -417,8 +417,8 @@ class Studio:
                 s.update(patch)
                 write_json(path/"state.json",s)
         try:
-            self._perform(key,action,body,progress,publish)
-            status,msg="complete","Ready"
+            message=self._perform(key,action,body,progress,publish)
+            status,msg="complete",message or "Ready"
         except Cancelled:
             status,msg="cancelled","Cancelled; the previous completed map is still available."
         except Exception as exc:
@@ -490,58 +490,44 @@ class Studio:
             publish(frames=state["frames"][:-1]+[frame],options=opts,
                     review=None if defaults.get("analysis")!=opts["analysis"] or defaults.get("cluster")!=opts["cluster"] else state["review"])
             return
-        if action in {"propose","round","auto"} and any(
-            opts[k]!=prev["options"][k] for k in ("analysis","cluster")
-        ):
-            raise ValueError("Run clustering with the updated analysis settings first.")
-        if action=="propose":
-            proposal=propose(path,prev,docs,opts,mode,state["audit"],progress,self.credentials.key,self.cache_path(state))
-            publish(review=proposal,options=opts)
-            return
+        if not prev["clustered"] or any(opts[k]!=prev["options"][k] for k in ("analysis","cluster")):
+            raise ValueError("Run clustering with the current analysis settings first.")
+        review=state["review"]
+        matching_review=review is not None and review.get("profile")==opts["discovery"]["profile"]
+        if action=="round" and not matching_review:
+            raise ValueError("Use Features → Run to prepare questions with the current model preset.")
+        if not matching_review:
+            review=propose(path,prev,docs,opts,mode,state["audit"],progress,self.credentials.key,
+                           self.cache_path(state))
+            publish(review=review,options=opts)
+            if opts["discovery"]["review_questions"]:
+                return "Questions ready for review"
         suite=model_suite(opts["discovery"])
         key_value=self.credentials.key(suite.decision.provider)
-        audit=state["audit"]
-        frames=state["frames"]
-        review=state["review"]
-        steps=1 if action=="round" else max(0,opts["discovery"]["rounds"]-prev["number"])
-        if review is None and action=="round":
-            raise ValueError("Propose and review a bank before applying a round.")
-        if review is not None and review.get("profile") != opts["discovery"]["profile"]:
-            raise ValueError("The model preset changed. Propose and review a new bank first.")
-        for _ in range(steps):
-            if review is None:
-                review=propose(path,prev,docs,opts,mode,audit,progress,self.credentials.key,self.cache_path(state))
-            questions=bank_selection(review["questions"],opts["discovery"]["question_cap"])
-            if not questions:
-                raise ValueError("No questions ready. Promote a candidate or propose a new bank.")
-            bank=[read_question(q) for q in questions]
-            texts=scoring_texts([docs[i] for i in selection])
-            scores=score(suite,texts,bank,self.cache_path(state),opts["discovery"]["workers"],progress,key=key_value)
-            features=feature_matrix(scores)
-            layout_matrix=blend(z,features)
-            analysis=layout(layout_matrix,opts["analysis"],opts["analysis"]["n_components"],seed,progress)
-            display_ref=lexical_reference(x,DEFAULTS["analysis"]["reference_components"],seed)
-            visual=layout(blend(display_ref,features),opts["display"],2,seed,progress)
-            progress("Updating clusters and evaluation")
-            labels=cluster(analysis,opts["cluster"])
-            metrics=cluster_metrics(labels,old)
-            if mode=="supervised":
-                metrics["evaluation"]=evaluate(x,features,docs,prev)
-            metrics["question_coverage"]=[{"id":q.id,"assessable_fraction":float((np.nan_to_num(features[:,2*j])>=.5).mean())}
-                                          for j,q in enumerate(bank)]
-            file=f"frame-{uuid4().hex}.npz"
-            atomic_npz(path/file,display=visual,analysis=analysis,features=features,clusters=labels)
-            prev={**prev,"file":file,"clustered":True,"number":prev["number"]+1,"options":opts,
-                  "metrics":metrics,"bank":questions,"candidate_review":review}
-            frames=frames+[prev]
-            publish(frames=frames,review=None,options=opts,view=None)
-            review=None
-            old=labels
-        # A completed round is published before making more model requests.
-        if action=="round" and prev["number"]<opts["discovery"]["rounds"]:
-            review=propose(path,prev,docs,opts,mode,audit,progress,self.credentials.key,self.cache_path(state))
-            publish(review=review)
-
+        questions=bank_selection(review["questions"],opts["discovery"]["question_cap"])
+        if not questions:
+            raise ValueError("No questions ready. Promote a candidate or propose a new bank.")
+        bank=[read_question(q) for q in questions]
+        texts=scoring_texts([docs[i] for i in selection])
+        scores=score(suite,texts,bank,self.cache_path(state),opts["discovery"]["workers"],progress,key=key_value)
+        features=feature_matrix(scores)
+        layout_matrix=blend(z,features)
+        analysis=layout(layout_matrix,opts["analysis"],opts["analysis"]["n_components"],seed,progress)
+        display_ref=lexical_reference(x,DEFAULTS["analysis"]["reference_components"],seed)
+        visual=layout(blend(display_ref,features),opts["display"],2,seed,progress)
+        progress("Updating clusters and evaluation")
+        labels=cluster(analysis,opts["cluster"])
+        metrics=cluster_metrics(labels,old)
+        if mode=="supervised":
+            metrics["evaluation"]=evaluate(x,features,docs,prev)
+        metrics["question_coverage"]=[{"id":q.id,"assessable_fraction":float((np.nan_to_num(features[:,2*j])>=.5).mean())}
+                                      for j,q in enumerate(bank)]
+        file=f"frame-{uuid4().hex}.npz"
+        atomic_npz(path/file,display=visual,analysis=analysis,features=features,clusters=labels)
+        prev={**prev,"file":file,"clustered":True,"number":prev["number"]+1,"options":opts,
+              "metrics":metrics,"bank":questions,"candidate_review":review}
+        publish(frames=state["frames"]+[prev],review=None,options=opts,view=None)
+        return f"Round {prev['number']} complete"
 
     def export(self,key):
         path=self.path(key)

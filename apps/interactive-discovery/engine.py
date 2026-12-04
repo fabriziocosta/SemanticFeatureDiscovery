@@ -36,7 +36,7 @@ DEFAULTS = {
     "display":VIEW,
     "analysis":{**VIEW,"n_components":3,"mst_neighbors":15,"reference_components":50},
     "cluster":{"min_cluster_size":5,"min_samples":3,"cluster_selection_method":"eom"},
-    "discovery":{"profile":"ollama","workers":4,"rounds":3,"question_cap":100,"packets":3,
+    "discovery":{"profile":"ollama","workers":4,"review_questions":False,"question_cap":100,"packets":3,
                  "questions_per_packet":3,"merge_threshold":.92,"allow_hosted":False},
 }
 
@@ -44,6 +44,8 @@ DEFAULTS = {
 def validated(section, custom=None):
     custom = custom or {}
     defaults = DEFAULTS[section]
+    if section=="discovery" and isinstance(custom,dict):
+        custom={k:v for k,v in custom.items() if k!="rounds"}  # Older saved runs.
     if not isinstance(custom,dict) or set(custom)-set(defaults):
         raise ValueError(f"Invalid {section} options.")
     out = {**defaults, **custom}
@@ -53,7 +55,7 @@ def validated(section, custom=None):
         "n_msts":(1,30),"gravity_strength":(0,5),"mean_shift_iterations":(0,25),"n_epochs":(1,400),
         "n_components":(2,24),"mst_neighbors":(2,300),"reference_components":(2,200),
         "min_cluster_size":(2,25000),"min_samples":(1,25000),"workers":(1,32),
-        "rounds":(1,10),"question_cap":(1,100),"packets":(1,10),"questions_per_packet":(1,8),
+        "question_cap":(1,100),"packets":(1,10),"questions_per_packet":(1,8),
         "merge_threshold":(.5,1),
     }
     for k,v in out.items():

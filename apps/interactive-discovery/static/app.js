@@ -4,7 +4,7 @@ const palette = ['#008270','#bf5d42','#505999','#ad8700','#406d94','#743e7d','#4
 const labels = {n_msts:'Spanning trees',gravity_strength:'Gravity strength',mean_shift_iterations:'Mean-shift iterations',
  n_epochs:'Optimisation epochs',n_components:'Dimensions',mst_neighbors:'MST neighbors',reference_components:'Reference dimensions',
  min_cluster_size:'Min cluster size',min_samples:'Min samples',cluster_selection_method:'Selection method',workers:'Workers',
- rounds:'Auto-run rounds',question_cap:'Question cap',packets:'Comparison packets',questions_per_packet:'Questions per packet',
+ question_cap:'Question cap',packets:'Comparison packets',questions_per_packet:'Questions per packet',
  merge_threshold:'Merge cosine threshold'};
 let config, credentials, key, state, viewNumber=null, compareNumber=null, pinned=null, hoverToken=0, timer=null, editId=null;
 const el = (tag, text) => { const n=document.createElement(tag); if(text!==undefined)n.textContent=text; return n; };
@@ -36,7 +36,7 @@ function applyDocumentLimit(){
 }
 function copyForm(section, values){
   for(const [k,v] of Object.entries(values)){
-    const input=section==='filters'||['profile','allow_hosted'].includes(k)?$(k):$(`${section}-${k}`);
+    const input=section==='filters'||['profile','allow_hosted','review_questions'].includes(k)?$(k):$(`${section}-${k}`);
     if(!input)continue;
     if(typeof v==='boolean')input.checked=v; else input.value=v;
   }
@@ -48,7 +48,7 @@ function copyForm(section, values){
 }
 function readForm(section) {
   return Object.fromEntries(Object.entries(config.defaults[section]).map(([k,v])=>{
-    const input=section==='filters'||['profile','allow_hosted'].includes(k)?$(k):$(`${section}-${k}`);
+    const input=section==='filters'||['profile','allow_hosted','review_questions'].includes(k)?$(k):$(`${section}-${k}`);
     if(section==='filters'&&['max_documents','per_class'].includes(k)&&input.disabled)return [k,0];
     return [k,typeof v==='boolean'?input.checked:typeof v==='number'?Number(input.value||0):input.value];
   }));
@@ -69,7 +69,7 @@ async function loadWorkspaces(){
 function initControls(s){
   for(const [section,defaults] of Object.entries(config.defaults)){
     const values=section==='filters'?s.filters:(s.options??{})[section];
-    copyForm(section,values??defaults);
+    copyForm(section,{...defaults,...values});
   }
   syncModel();
 }
@@ -174,26 +174,34 @@ function renderState(){
   $('top-summary').textContent=`${state.count} documents${latest?` · ${latest.selected.length} included · round ${latest.number}`:''}`;
   const busy=['running','cancelling'].includes(state.job.status);
   renderJob(state.job);
-  for(const id of ['baseline','display','cluster','propose','round','auto','delete','preview','reset','estimate'])
+  for(const id of ['baseline','display','cluster','features','round','delete','preview','reset','estimate'])
     $(id).disabled=busy || (['display','cluster'].includes(id)&&!latest) ||
-      (['propose','auto'].includes(id)&&!latest?.clustered) || (['round','estimate'].includes(id)&&!state.review);
+      (id==='features'&&!latest?.clustered) || (['round','estimate'].includes(id)&&!state.review);
   $('export').href=api('export');
   $('frame').replaceChildren(...state.frames.map(f=>new Option(f.number===0?'Baseline':`Round ${f.number}`,f.number)));
   if(latest){ if(viewNumber===null||!state.frames.some(f=>f.number===viewNumber))viewNumber=latest.number;
     $('frame').value=viewNumber; }
   $('compare').replaceChildren(new Option('None',''),...state.frames.filter(f=>f.number!==viewNumber).map(f=>new Option(f.number===0?'Baseline':`Round ${f.number}`,f.number)));
   $('compare').value=compareNumber??'';
+  $('round').hidden=busy||!state.review;
   if(!busy)renderBank(false); else $('questions').querySelectorAll('button').forEach(b=>{b.disabled=true;});
 }
 function renderBank(busy){
-  const review=state.review, dst=$('questions');
-  const bank=review?.questions??state.frames.at(-1)?.bank??[];
+  const frame=state.frames.find(f=>f.number===viewNumber)??state.frames.at(-1);
+  const atLatest=frame===state.frames.at(-1);
+  const review=atLatest?state.review:null, dst=$('questions');
+  const used=new Set((frame?.bank??[]).map(q=>q.id));
+  const bank=review?.questions??frame?.candidate_review?.questions??frame?.bank??[];
+  $('estimate').hidden=!review;
+  if(!review)$('estimate-result').textContent='';
   $('review-note').textContent=review?
-    `Round ${review.round} · ${bank.length} candidates · ${review.screen_count} screening documents · ${review.validation_count} reserved for merge checks · up to ${review.upper_bound_score_pairs} document–question pairs before cache reuse.`:
-    (bank.length?'Frozen bank from the latest round. Propose questions to review and edit the next bank.':'Build a baseline, run clustering, then propose questions.');
+    `Round ${review.round} · ${bank.length} candidates. Review the questions, then choose Finish round.`:
+    (bank.length?`Round ${frame.number} · ${used.size} questions used out of ${bank.length} candidates.`:
+    'Build a baseline, run clustering, then use Features → Run.');
   dst.replaceChildren(...bank.map(q=>{
     const article=el('details');article.className='question';
     const head=el('summary'), name=el('span',q.text), badge=el('span',q.pinned?'Pinned':q.status);
+    if(!review&&used.has(q.id)&&!q.pinned)badge.textContent='Used';
     head.className='question-row';name.className='question-text';badge.className=`badge ${q.pinned?'pinned':q.status}`;
     head.append(name,badge);
     article.append(head,el('small',`${q.origin??'retained'} · utility ${(+q.utility||0).toFixed(3)}`),el('p',q.decision_rule));
@@ -201,10 +209,10 @@ function renderBank(busy){
       const evidence=el('details'), links=el('div');links.className='actions';
       evidence.append(el('summary','Source examples'),links);
       for(const [name,ids] of [['Yes',q.yes_ids],['No',q.no_ids]])for(const id of ids??[]){
-        const i=Number(String(id).replace(/^row-/,'')), row=state.frames.at(-1)?.selected?.[i];
+        const i=Number(String(id).replace(/^row-/,'')), row=frame?.selected?.[i];
         if(row===undefined)continue;
         const link=el('button',`${name}: ${id}`);link.onclick=()=>{
-          pinned=row;setDocPanel(true);loadDocument(row,state.frames.at(-1).number).catch(e=>notify(e.message,true));
+          pinned=row;setDocPanel(true);loadDocument(row,frame.number).catch(e=>notify(e.message,true));
         };
         links.append(link);
       }
@@ -370,7 +378,7 @@ async function init(){
     observer.observe($('plot'));observer.observe($('comparison'));
   }
   for(const section of ['display','analysis','cluster','discovery'])for(const [k,v] of Object.entries(config.defaults[section]))
-    if(!['profile','allow_hosted'].includes(k))$(`${section}-fields`).append(field(section,k,v));
+    if(!['profile','allow_hosted','review_questions'].includes(k))$(`${section}-fields`).append(field(section,k,v));
   $('dataset-form').onsubmit=async event=>{
     event.preventDefault();
     const button=$('open-dataset');button.disabled=true;
@@ -398,8 +406,7 @@ async function init(){
   action('estimate',async()=>{const e=await get(api('estimate'),readForm('discovery'));$('estimate-result').textContent=`${e.cached} cached · ${e.new} new pairs across ${e.unique_inputs} unique texts.`;});
   action('preview',async()=>renderPreview(await get(api('preview'),readForm('filters'))));
   action('reset',async()=>{copyForm('filters',config.defaults.filters);renderPreview(await get(api('preview'),readForm('filters')));});
-  for(const cmd of ['baseline','display','cluster','propose','round'])action(cmd,()=>start(cmd));
-  action('auto',()=>{if(confirm('Run the remaining configured rounds without pausing for manual review?'))return start('auto');});
+  for(const cmd of ['baseline','display','cluster','features','round'])action(cmd,()=>start(cmd));
   action('cancel',async()=>{await get(api('cancel'),{});await refresh(false);});
   action('detail-toggle',()=>setDocPanel($('document').hidden));action('close-document',()=>setDocPanel(false));
   action('unpin',clearDocument);

@@ -125,8 +125,10 @@ def test_saved_workflow_review_and_reclustering(tmp_path, monkeypatch, modules):
     clustered=run("cluster",{})
     with np.load(studio.path(key)/clustered["frames"][0]["file"]) as f:
         assert f["analysis"].shape==(28,3) and f["display"].shape==(28,2)
-    pending=run("propose",{})
+    pending=run("features",{"discovery":{"review_questions":True,"question_cap":3}})
     assert pending["review"]["screen_count"]>=4
+    assert len(pending["frames"])==1
+    assert pending["job"]["phase"]=="Questions ready for review"
     studio.review(key,{"action":"pin","id":q.id})
     studio.review(key,{"action":"remove","id":other.id})
     estimate=studio.estimate(key,{"question_cap":3})
@@ -152,6 +154,19 @@ def test_saved_workflow_review_and_reclustering(tmp_path, monkeypatch, modules):
     fork=run("baseline",{"filters":{"mode":"supervised","max_documents":12}})
     assert fork["id"]!=key and len(fork["frames"][0]["selected"])==12
     assert again.cache_path(fork)==again.cache_path(again.state(key))
+
+    # One click without the review gate publishes exactly one new frame;
+    # there is no background proposal for a further round.
+    for number in (2,3):
+        finished=run("features",{"discovery":{"review_questions":False,"question_cap":3}})
+        assert [frame["number"] for frame in finished["frames"]]==list(range(number+1))
+        assert finished["job"]["phase"]==f"Round {number} complete"
+        assert finished["review"] is None and finished["frames"][-1]["candidate_review"]["round"]==number
+        assert again.view(key,number)["number"]==number
+    # The obsolete multi-round action is no longer exposed.
+    with pytest.raises(ValueError,match="Unknown action"):
+        studio.start(key,"auto",{})
+
 
 
 def test_cancel_preserves_last_completed_frame(tmp_path, monkeypatch, modules):

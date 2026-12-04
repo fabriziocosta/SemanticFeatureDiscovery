@@ -65,13 +65,14 @@
         <p class="hint">Clustering uses this independent embedding, 3D by default.</p>
         <h3>Clustering · HDBSCAN</h3><div class="form-grid" id="cluster-fields"></div>
       </details><button class="section-action" id="cluster" aria-label="Run clustering">Run</button></div>
-      <div class="control-section"><details id="model-settings"><summary>Models</summary>
+      <div class="control-section"><details id="model-settings"><summary>Features</summary>
         <label>Model preset<select id="profile"><option>ollama</option><option>openrouter</option><option>openai</option></select></label>
         <div class="hint" id="model-note"></div>
         <div class="form-grid" id="discovery-fields"></div>
         <label class="check"><input type="checkbox" id="allow_hosted"> Allow this run to send text to the chosen hosted provider</label>
-        <div class="actions"><button id="auto">Auto-run rounds…</button></div>
-      </details><button class="section-action" id="propose" aria-label="Propose questions">Run</button></div>
+        <label class="check"><input type="checkbox" id="review_questions"> Review questions before scoring</label>
+        <p class="hint">Run advances one round. Turn on review to pause before scoring and rebuilding the map.</p>
+      </details><button class="section-action" id="features" aria-label="Run one feature discovery round">Run</button></div>
       <div class="actions maintenance"><a id="export" download>Export run</a><button id="delete" class="danger">Delete workspace</button></div>
     </aside>
     <div class="results">
@@ -91,8 +92,8 @@
         <div class="maps" id="maps"><div class="plot" id="plot"></div><div class="plot" id="comparison" hidden></div></div>
         <p class="hint map-hint">Click or double-click a legend entry to isolate its group. Click the isolated entry again to show all groups.</p><div id="metrics" class="metrics"></div>
       </section>
-      <section class="bank-card" id="bank-card"><div class="card-head"><div><p class="eyebrow">QUESTION BANK</p><h2>Review the next round</h2></div><button class="primary" id="round">Apply bank and run next round</button></div>
-        <div class="actions estimate"><button id="estimate">Check score cache</button><span class="hint" id="estimate-result"></span></div><p class="hint" id="review-note">Build a baseline, cluster the documents, then propose questions.</p>
+      <section class="bank-card" id="bank-card"><div class="card-head"><div><p class="eyebrow">QUESTION BANK</p><h2>Questions by round</h2></div><button class="primary" id="round" hidden>Finish round</button></div>
+        <div class="actions estimate"><button id="estimate">Check score cache</button><span class="hint" id="estimate-result"></span></div><p class="hint" id="review-note">Build a baseline, run clustering, then use Features → Run.</p>
         <div id="questions"></div><details><summary>Decision history</summary><ul id="audit"></ul></details>
       </section>
     </div>
