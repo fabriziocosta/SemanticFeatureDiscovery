@@ -21,3 +21,14 @@ python -m experiments.news20.benchmark_models --cache <prepared-news20-cache> --
 ```
 
 Omit `--run` to inspect the plan without sending posts. The script saves detailed timings under `runs/`.
+
+## Kev 9B follow-up
+
+The same sample, Gemma generator, Qwen embedder, fixed question bank, and single-worker settings were rerun with Kev 9B as the only model change. The preset now selects Kev 9B; Kev 0.8B remains an override for fast runs.
+
+| Ollama scorer | Score 20 posts (s) | Posts/s | Median per post (ms) | Approx. total (s) |
+| --- | ---: | ---: | ---: | ---: |
+| `kev:0.8b-mxfp8` | 2.94 | 6.80 | 143 | 10.35 |
+| `kev:9b-nvfp4` | 16.86 | 1.19 | 828 | 25.47 |
+
+Kev 9B took 5.7× as long to score as Kev 0.8B, with no refusals in the pilot. Its median latency was 0.83 seconds per post after warm-up. It ran on the GPU with about 11 GB resident according to Ollama. This is usable for a small pilot; use the 0.8B override for fast iteration unless a quality test shows that 9B merits the extra time.
