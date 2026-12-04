@@ -24,7 +24,7 @@ Omit `--run` to inspect the plan without sending posts. The script saves detaile
 
 ## Kev 9B follow-up
 
-The same sample, Gemma generator, Qwen embedder, fixed question bank, and single-worker settings were rerun with Kev 9B as the only model change. The preset now selects Kev 9B; Kev 0.8B remains an override for fast runs.
+The same sample, Gemma generator, Qwen embedder, fixed question bank, and single-worker settings were rerun with Kev 9B as the only model change. Kev 0.8B is the default for fast runs; Kev 9B is available as an override.
 
 | Ollama scorer | Score 20 posts (s) | Posts/s | Median per post (ms) | Approx. total (s) |
 | --- | ---: | ---: | ---: | ---: |
