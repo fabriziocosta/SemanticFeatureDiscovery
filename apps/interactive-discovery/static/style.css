@@ -59,3 +59,13 @@ main{padding:clamp(.65rem,1.5vw,1.5rem)}
 #filters select{appearance:none;padding-right:1.15rem;background:
   linear-gradient(45deg,transparent 50%,var(--shade) 50%) right .65rem center / .27rem .27rem no-repeat,
   linear-gradient(135deg,var(--shade) 50%,transparent 50%) right .38rem center / .27rem .27rem no-repeat,white}
+
+.class-counts>summary{margin-bottom:.25rem}
+.class-counts>p{margin:.15rem 0 .45rem}
+.class-count-list{display:grid;gap:.52rem;margin:0;padding:0 .3rem 0 0;list-style:none;max-height:16rem;overflow:auto}
+.class-count-list li{margin:0;min-width:0}
+.class-count-head{display:flex;justify-content:space-between;gap:.3rem;align-items:baseline}
+.class-count-head span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.class-count-head strong{flex:none;font-variant-numeric:tabular-nums;color:var(--ink)}
+.class-count-track{height:.38rem;margin-top:.18rem;border-radius:1rem;background:#e4ebe7;overflow:hidden}
+.class-count-track>div{height:100%;border-radius:inherit;background:var(--accent)}

@@ -77,12 +77,27 @@ async function selectWorkspace(id, initial=null){
 }
 function renderPreview(p){
   const dst=$('preview-result');
+  const showCounts=dst.querySelector('.class-counts')?.open??true;
   dst.replaceChildren(el('p',`${p.included} of ${p.total} included. ${Object.entries(p.exclude_counts).map(([k,v])=>`${v} excluded by ${k}`).join('; ')}`));
   if(p.notice)dst.append(el('p',p.notice));
   if(p.unusual_count)dst.append(el('p',`${p.unusual_count} flagged as unusual. ${$('outliers_on').checked?'Exclusion is enabled.':'Preview only.'}`));
   const list = (title,items) => {if(!items.length)return;
     const d=el('details'),u=el('ul');d.append(el('summary',title),u);for(const item of items)u.append(el('li',item));dst.append(d);};
-  list('Class counts',p.classes.map(c=>`${c.label}: ${c.included} / ${c.original}`));
+  if(p.classes.length){
+    const counts=el('details');counts.className='class-counts';counts.open=showCounts;
+    const rows=el('ul');rows.className='class-count-list';
+    for(const c of p.classes){
+      const row=el('li'),head=el('div');head.className='class-count-head';
+      const label=el('span',c.label);label.title=c.label;
+      const count=el('strong',`${c.included} / ${c.original}`);
+      head.append(label,count);
+      const track=el('div');track.className='class-count-track';track.setAttribute('aria-hidden','true');
+      const fill=el('div');fill.style.width=`${c.original?100*c.included/c.original:0}%`;
+      track.append(fill);row.append(head,track);rows.append(row);
+    }
+    counts.append(el('summary','Class counts'),el('p','Included / total documents'),rows);
+    dst.append(counts);
+  }
   list('Excluded examples',p.examples.map(c=>`${c.id} · ${c.reason} · ${c.words} words`));
   list('Unusual examples',p.unusual.map(c=>`${c.id} · distance ${c.distance.toFixed(2)}`));
   const bins = Array(16).fill(0);
