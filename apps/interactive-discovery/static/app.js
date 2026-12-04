@@ -27,16 +27,29 @@ function field(section,k,value){
   else{input.type='number';input.step=Number.isInteger(value)&&!['gravity_strength','merge_threshold'].includes(k)?'1':'.01';}
   input.value=value;node.append(input);return node;
 }
+function applyDocumentLimit(){
+  const mode=$('document-limit-mode').value;
+  $('document-limit-value').hidden=mode==='none';
+  for(const name of ['max_documents','per_class']){
+    const input=$(name);input.disabled=input.hidden=name!==mode;
+  }
+}
 function copyForm(section, values){
   for(const [k,v] of Object.entries(values)){
     const input=section==='filters'||['profile','allow_hosted'].includes(k)?$(k):$(`${section}-${k}`);
     if(!input)continue;
     if(typeof v==='boolean')input.checked=v; else input.value=v;
   }
+  if(section==='filters'){
+    // Older snapshots can contain both; keep their saved result, but prefer the total cap for future edits.
+    $('document-limit-mode').value=values.max_documents?'max_documents':values.per_class?'per_class':'none';
+    applyDocumentLimit();
+  }
 }
 function readForm(section) {
   return Object.fromEntries(Object.entries(config.defaults[section]).map(([k,v])=>{
     const input=section==='filters'||['profile','allow_hosted'].includes(k)?$(k):$(`${section}-${k}`);
+    if(section==='filters'&&['max_documents','per_class'].includes(k)&&input.disabled)return [k,0];
     return [k,typeof v==='boolean'?input.checked:typeof v==='number'?Number(input.value||0):input.value];
   }));
 }
@@ -324,6 +337,7 @@ async function init(){
       notify([message,...workspace.warnings].join(' · '));
     }catch(e){notify(e.message,true);}finally{button.disabled=false;}
   };
+  $('document-limit-mode').onchange=applyDocumentLimit;
   $('workspace').onchange=()=>selectWorkspace($('workspace').value).catch(e=>notify(e.message,true));
   $('profile').onchange=()=>{$('discovery-workers').value=$('profile').value==='ollama'?4:6;syncModel();};
   $('frame').onchange=()=>{viewNumber=+$('frame').value;renderState();renderMaps().catch(e=>notify(e.message,true));};
