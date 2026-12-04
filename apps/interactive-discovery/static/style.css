@@ -232,17 +232,39 @@ html{scroll-padding-top:calc(var(--header-height,3.3rem) + .5rem)}
 
 .cluster-legend-caption{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
-/* Opening the reader must not resize either plot. Reserve a permanent gutter
-   on desktop; on smaller screens the reader floats above the unchanged map. */
-.studio{--reader-width:clamp(14rem,19vw,19rem);--reader-gap:.65rem}
+
+/* Use a separate grid track, never a drawer over the map. On ordinary
+   displays the reader takes the settings track and settings move below. */
+.studio{--settings-width:270px}
+@media(min-width:1181px){.studio{--settings-width:298px}}
+@media(max-width:940px){.studio{--settings-width:220px}}
 #document{
-  position:fixed;z-index:9;
-  inset-inline-start:max(clamp(.65rem,1.5vw,1.5rem),calc((100% - 1580px)/2 + 1.5rem));
+  grid-area:reader;
+  min-height:0;min-width:0;width:100%;
   top:calc(var(--header-height,3.3rem) + .65rem);
-  width:min(var(--reader-width),calc(100% - 2.5rem));
-  min-height:0;max-height:calc(100dvh - var(--header-height,3.3rem) - 1.3rem);
-  box-shadow:0 5px 20px #173b2526;
+  max-height:calc(100dvh - var(--header-height,3.3rem) - 1.3rem);
 }
-@media(min-width:1200px){
-  .studio{padding-inline-start:calc(var(--reader-width) + var(--reader-gap))}
+@media(min-width:651px) and (max-width:1919px){
+  .studio:has(#document:not([hidden])){
+    grid-template-areas:"reader map" ". settings";
+    grid-template-columns:var(--settings-width) minmax(0,1fr);
+  }
 }
+@media(min-width:1920px){
+  .studio:has(#document:not([hidden])){
+    --reader-width:320px;
+    margin-inline:calc((var(--reader-width) + .6rem) / -2);
+    grid-template-areas:"reader map settings";
+    grid-template-columns:var(--reader-width) minmax(0,1fr) var(--settings-width);
+  }
+}
+@media(max-width:650px){
+  .studio:has(#document:not([hidden])){grid-template-areas:"map" "reader" "settings"}
+  #document{position:static;max-height:75dvh;scroll-margin-top:.5rem}
+}
+.reader-body #doc-cluster{margin:.7rem 0 .15rem;line-height:1.25}
+.reader-document-id{margin:.55rem 0 .25rem;font: .69rem/1.35 ui-monospace, "Courier New", monospace;color:var(--shade);overflow-wrap:anywhere}
+#doc-cluster:not([hidden]) + .reader-document-id{margin-top:.15rem}
+.reader-scores-head{padding-top:.5rem}
+.reader-sort{display:flex;align-items:center;gap:.35rem}
+.reader-sort input{margin:0;accent-color:var(--accent)}

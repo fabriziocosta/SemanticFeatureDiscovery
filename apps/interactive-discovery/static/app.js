@@ -7,6 +7,8 @@ const labels = {n_msts:'Spanning trees',gravity_strength:'Gravity strength',mean
  question_cap:'Question cap',packets:'Comparison packets',questions_per_packet:'Questions per packet',
  merge_threshold:'Merge cosine threshold'};
 let config, credentials, key, state, viewNumber=null, compareNumber=null, readerDocument=null, hoverToken=0, timer=null, editId=null;
+let readerScores=[], readerPoint=null;
+const clusterByRound=new Map();
 const el = (tag, text) => { const n=document.createElement(tag); if(text!==undefined)n.textContent=text; return n; };
 const safe = s => String(s ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 async function get(path, data) {
@@ -78,7 +80,7 @@ async function selectWorkspace(id, initial=null){
   if(!key)return;
   localStorage.setItem('sfd-workspace',key);
   state=initial??await get(api(''));
-  clearDocument();viewNumber=null;compareNumber=null;
+  setDocPanel(false);clusterByRound.clear();viewNumber=null;compareNumber=null;
   $('studio').hidden=false;document.body.classList.add('has-workspace');$('top-summary').hidden=false;
   $('source-path').value=state.dataset_path??'';
   $('dataset').textContent=`${state.name} · ${state.count} documents`;
@@ -291,18 +293,25 @@ async function reviewAction(id,action,extra={}){
   }
 }
 function clearDocument(){
-  readerDocument=null;hoverToken++;
-  $('doc-title').textContent='Hover over a point';
+  readerDocument=null;readerPoint=null;readerScores=[];hoverToken++;
+  $('doc-cluster').hidden=true;$('doc-cluster').textContent='';
+  $('doc-title').textContent='';$('doc-title').removeAttribute('title');
   $('doc-text').textContent='';
   $('doc-features').replaceChildren();
   $('doc-scores').hidden=true;
   $('doc-word-count').hidden=true;
 }
 function setDocPanel(on){
+  const wasHidden=$('document').hidden;
   $('document').hidden=!on;
   if(!on)clearDocument();
+  else if(wasHidden&&matchMedia('(max-width:650px)').matches)$('document').scrollIntoView({block:'nearest'});
 }
-function renderDocumentScores(features){
+function renderDocumentScores(){
+  const rank=q=>Number.isFinite(q.product)?q.product:-Infinity;
+  const features=$('doc-sort').checked
+    ? [...readerScores].sort((a,b)=>rank(a)===rank(b)?0:rank(a)>rank(b)?-1:1)
+    : readerScores;
   $('doc-scores').hidden=!features.length;
   $('doc-features').replaceChildren(...features.map(q=>{
     const item=el('li');
@@ -328,6 +337,10 @@ function renderDocumentScores(features){
     return item;
   }));
 }
+function renderReaderCluster(){
+  const name=readerPoint&&clusterByRound.get(readerPoint.num)?.get(readerPoint.row);
+  $('doc-cluster').textContent=name||'';$('doc-cluster').hidden=!name;
+}
 async function loadDocument(row,num){
   const selection=`${key}/${num}/${row}`;
   if(readerDocument===selection)return;
@@ -337,11 +350,14 @@ async function loadDocument(row,num){
   try{item=await get(api(`doc?row=${row}&round=${num}`));}
   catch(error){if(token===hoverToken)readerDocument=null;throw error;}
   if(token!==hoverToken||$('document').hidden)return;
-  $('doc-title').textContent=item.title;$('doc-text').textContent=item.text;
+  readerPoint={row,num};renderReaderCluster();
+  $('doc-title').textContent=item.id||item.title;
+  $('doc-title').title=item.title||item.id||'';
+  $('doc-text').textContent=item.text;
   $('doc-word-count').textContent=`${item.words.toLocaleString()} ${item.words===1?'word':'words'}`;
   $('doc-word-count').hidden=false;
   $('doc-text').parentElement.scrollTop=0;
-  renderDocumentScores(item.features??[]);
+  readerScores=item.features??[];renderDocumentScores();
 }
 function clusterLegend(id, entries, byCluster, scope){
   const ui=$(id), pane=$(`${id}-pane`), names=$(`${id}-names`), selectors=$(`${id}-selectors`);
@@ -388,6 +404,12 @@ function draw(id,frame,showTitle=false){
   const ui=$(id), groups=new Map();
   const kind=$('colors').value, byCluster=kind==='cluster'&&frame.clustered;
   const titles=new Map((frame.cluster_profiles??[]).map(profile=>[profile.cluster,profile.title]));
+  const pointClusters=new Map();
+  if(frame.clustered)for(const p of frame.points)
+    if(Number.isInteger(p.cluster))pointClusters.set(p.row,p.cluster<0?'Noise':titles.get(p.cluster)||`Cluster ${p.cluster+1}`);
+  clusterByRound.delete(frame.number);clusterByRound.set(frame.number,pointClusters);
+  if(clusterByRound.size>4)clusterByRound.delete(clusterByRound.keys().next().value);
+  if(readerPoint?.num===frame.number)renderReaderCluster();
   for(const p of frame.points){
     const c=byCluster?p.cluster:kind==='label'?(p.label??'Unlabeled'):'Documents';
     if(!groups.has(c))groups.set(c,[]);
@@ -405,7 +427,7 @@ function draw(id,frame,showTitle=false){
   const data=entries.map(({group,points:p,label,short,color})=>({
     type:'scattergl',mode:'markers',name:safe(byCluster?short:label),uid:`${kind}-${Array.from(String(group),c=>c.codePointAt(0).toString(16)).join("-")}`,
     ...(byCluster?{visible:isolated===null||isolated===group}:{}),
-    x:p.map(d=>d.x),y:p.map(d=>d.y),text:p.map(d=>safe(d.title)),customdata:p.map(d=>d.row),
+    x:p.map(d=>d.x),y:p.map(d=>d.y),text:p.map(d=>[d.title,pointClusters.get(d.row)].filter(Boolean).map(safe).join('<br>')),customdata:p.map(d=>d.row),
     hovertemplate:'%{text}<extra></extra>',marker:{size:Math.max(4,Math.min(10,150/Math.sqrt(frame.points.length))),
     color,opacity:.84}
   }));
@@ -653,6 +675,7 @@ async function init(){
   for(const cmd of ['baseline','advance','display','titles'])action(cmd,()=>start(cmd));
   action('cancel',async()=>{await get(api('cancel'),{});await refresh(false);});
   action('close-document',()=>setDocPanel(false));
+  $('doc-sort').addEventListener('change',renderDocumentScores);
 
   action('delete',async()=>{if(!confirm('Delete this saved workspace? Source files will not be changed.'))return;
     await get(api('delete'),{});clearTimeout(timer);key=null;localStorage.removeItem('sfd-workspace');$('studio').hidden=true;$('top-summary').hidden=true;document.body.classList.remove('has-workspace');await loadWorkspaces();notify('Workspace deleted.');});
