@@ -20,7 +20,7 @@
         <p id="phase" role="status"></p>
       </div>
       <button id="cancel" type="button" aria-label="Cancel run" title="Cancel run" hidden>×</button>
-      <button id="titles" type="button" hidden>Retry titles</button>
+      <button id="titles" data-icon="arrow-clockwise" type="button" hidden>Retry titles</button>
     </div>
     <div id="notice" role="status" aria-live="polite">Open a local dataset or choose a saved workspace.</div>
     </div>
@@ -32,13 +32,13 @@
     <div class="intake">
       <div class="dataset-toolbar">
         <div class="dataset-identity"><p class="eyebrow">LOCAL DATASET</p><h2 id="dataset-name">No dataset open</h2></div>
-        <button type="button" id="browse-dataset" class="primary">Browse…</button>
+        <button type="button" id="browse-dataset" data-icon="folder2-open" class="primary">Browse…</button>
       </div>
       <div class="intake-options">
         <details id="dataset-path-panel"><summary>Enter path</summary>
           <form id="dataset-form">
             <label for="source-path">Folder or ZIP path</label>
-            <div class="source-input"><input id="source-path" required spellcheck="false" autocomplete="off" placeholder="/path/to/dataset.zip"><button type="submit" id="open-dataset">Open</button></div>
+            <div class="source-input"><input id="source-path" required spellcheck="false" autocomplete="off" placeholder="/path/to/dataset.zip"><button type="submit" id="open-dataset" data-icon="folder2-open">Open</button></div>
           </form>
         </details>
         <details class="saved-workspace"><summary>Previous runs</summary><select id="workspace" aria-label="Previous runs"><option value="">Choose a previous run</option></select></details>
@@ -56,7 +56,7 @@
             <div class="credential-state hint" id="credential-note" aria-live="polite"></div>
             <div class="credential-footer">
               <p class="hint" id="provider-help">Keys aren’t exported.</p>
-              <div class="credential-actions"><button id="key-clear" hidden>Clear session key</button><button class="primary" id="key-save">Apply</button></div>
+              <div class="credential-actions"><button id="key-clear" data-icon="key" hidden>Clear session key</button><button class="primary" id="key-save" data-icon="check-lg">Apply</button></div>
             </div>
           </div>
         </details>
@@ -66,7 +66,7 @@
   <section class="studio" id="studio" hidden>
     <div class="results">
       <section class="map-card" id="map-card">
-        <div class="card-head"><div><p class="eyebrow">CORPUS MAP</p><h2 id="map-title">Baseline</h2></div><div class="actions map-actions"><button id="advance" class="primary">Advance round</button></div><div class="toolbar">
+        <div class="card-head"><div><p class="eyebrow">CORPUS MAP</p><h2 id="map-title">Baseline</h2></div><div class="actions map-actions"><button id="advance" data-icon="play" class="primary">Advance round</button></div><div class="toolbar">
           <label>Round<select id="frame"></select></label><label>Compare with<select id="compare"></select></label><label>Color by<select id="colors"><option value="cluster">Cluster</option><option value="label">Supplied label</option><option value="none">None</option></select></label>
         </div></div>
         <div class="maps" id="maps">
@@ -90,7 +90,7 @@
       </details>
       <details class="bank-card" id="bank-card">
         <summary class="section-heading"><h2>Questions by round</h2><span class="hint" id="bank-summary"></span></summary>
-        <div class="actions estimate"><button id="estimate">Check score cache</button><span class="hint" id="estimate-result"></span></div><p class="hint" id="review-note">Use Advance round to build the map and generate questions.</p>
+        <div class="actions estimate"><button id="estimate" data-icon="database-check">Check score cache</button><span class="hint" id="estimate-result"></span></div><p class="hint" id="review-note">Use Advance round to build the map and generate questions.</p>
         <div id="questions"></div><details><summary>Decision history</summary><ul id="audit"></ul></details>
       </details>
     </div>
@@ -132,11 +132,11 @@
           </div>
         </details>
         <p class="hint" id="limit-hint">Limits cap available documents; they do not add any. Zero means no cap.</p>
-        <div class="actions"><button id="preview">Preview filters</button><button id="reset">Reset</button></div>
+        <div class="actions"><button id="preview" data-icon="funnel">Preview filters</button><button id="reset" data-icon="arrow-counterclockwise">Reset</button></div>
         <div id="preview-result" class="hint"></div>
       </details>
       <details id="display-settings"><summary>Display</summary><div class="form-grid" id="display-fields"></div>
-      <button id="display">Redraw map</button></details>
+      <button id="display" data-icon="arrows-angle-expand">Redraw map</button></details>
       </section>
       <section class="settings-group"><h2 class="section-heading">Discovery settings</h2>
       <details id="analysis-panel"><summary>Clustering</summary>
@@ -154,7 +154,7 @@
         <p class="hint">Turn on review to pause before scoring and rebuilding the map.</p>
       </details>
       </section>
-      <div class="actions maintenance"><a id="export" download>Export run</a><button id="delete" class="danger">Delete workspace</button></div>
+      <div class="actions maintenance"><a id="export" data-icon="download" download>Export run</a><button id="delete" data-icon="trash" class="danger">Delete workspace</button></div>
     </aside>
   </section>
 </main>
@@ -162,13 +162,13 @@
   <h2 id="dataset-picker-title">Choose a dataset</h2>
   <form id="picker-path-form">
     <label for="picker-path">Folder path</label>
-    <div class="source-input"><input id="picker-path" spellcheck="false" autocomplete="off"><button type="submit">Go</button></div>
+    <div class="source-input"><input id="picker-path" spellcheck="false" autocomplete="off"><button type="submit" data-icon="arrow-right">Go</button></div>
   </form>
-  <div class="actions picker-navigation"><button type="button" id="picker-home">Home</button><button type="button" id="picker-up" disabled>Up one folder</button></div>
+  <div class="actions picker-navigation"><button type="button" id="picker-home" data-icon="house">Home</button><button type="button" id="picker-up" data-icon="arrow-up" disabled>Up one folder</button></div>
   <p class="hint" role="status" id="picker-status"></p>
   <ul id="picker-files" aria-label="Folders and ZIP files"></ul>
-  <div class="actions picker-footer"><button id="picker-cancel" type="button">Cancel</button><button type="button" class="primary" id="picker-open-folder" disabled>Open this folder</button></div>
+  <div class="actions picker-footer"><button id="picker-cancel" data-icon="x-lg" type="button">Cancel</button><button type="button" class="primary" id="picker-open-folder" data-icon="folder2-open" disabled>Open this folder</button></div>
 </dialog>
-<dialog id="editor"><form id="edit-form"><h2>Edit question</h2><label>Question<textarea id="edit-text" required></textarea></label><label>Evidence rule<textarea id="edit-rule" required></textarea></label><div class="actions"><button type="button" id="edit-cancel">Cancel</button><button class="primary" type="submit">Save new revision</button></div></form></dialog>
+<dialog id="editor"><form id="edit-form"><h2>Edit question</h2><label>Question<textarea id="edit-text" required></textarea></label><label>Evidence rule<textarea id="edit-rule" required></textarea></label><div class="actions"><button type="button" id="edit-cancel" data-icon="x-lg">Cancel</button><button class="primary" type="submit" data-icon="floppy">Save new revision</button></div></form></dialog>
 </body>
 </html>

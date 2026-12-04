@@ -301,3 +301,37 @@ main{--settings-width:270px;--studio-gap:.6rem}
 .reader-scores-head{padding-top:.5rem}
 .reader-sort{display:flex;align-items:center;gap:.35rem}
 .reader-sort input{margin:0;accent-color:var(--accent)}
+
+/* Bootstrap Icons 1.11.3 (MIT), subset served locally for offline use.
+   License: ../THIRD_PARTY_NOTICES.md */
+@font-face{font-family:"Studio Icons";src:url("/studio-icons.woff") format("woff");font-display:block}
+[data-icon]::before{content:var(--action-glyph) / "";display:inline-block;margin-inline-end:.4em;vertical-align:-.1em;font:normal 1.05em/1 "Studio Icons";flex:none}
+#picker-files [data-icon]::before{margin-inline-end:0}
+#picker-files button{justify-content:flex-start}
+#picker-files button small{margin-inline-start:auto}
+.question-pencil[data-icon]::before{margin:0}
+.controls>.maintenance>*{white-space:normal}
+[data-icon="arrow-clockwise"]{--action-glyph:"\f116"}
+[data-icon="arrow-counterclockwise"]{--action-glyph:"\f117"}
+[data-icon="arrow-down"]{--action-glyph:"\f128"}
+[data-icon="arrow-right"]{--action-glyph:"\f138"}
+[data-icon="arrow-up"]{--action-glyph:"\f148"}
+[data-icon="arrows-angle-expand"]{--action-glyph:"\f14a"}
+[data-icon="check-lg"]{--action-glyph:"\f633"}
+[data-icon="check2-circle"]{--action-glyph:"\f270"}
+[data-icon="database-check"]{--action-glyph:"\f8b0"}
+[data-icon="diagram-2"]{--action-glyph:"\f2ec"}
+[data-icon="download"]{--action-glyph:"\f30a"}
+[data-icon="file-earmark-text"]{--action-glyph:"\f38b"}
+[data-icon="file-earmark-zip"]{--action-glyph:"\f391"}
+[data-icon="floppy"]{--action-glyph:"\f7d8"}
+[data-icon="folder2-open"]{--action-glyph:"\f3d8"}
+[data-icon="funnel"]{--action-glyph:"\f3e1"}
+[data-icon="house"]{--action-glyph:"\f425"}
+[data-icon="key"]{--action-glyph:"\f44f"}
+[data-icon="pencil"]{--action-glyph:"\f4cb"}
+[data-icon="pin-angle"]{--action-glyph:"\f4eb"}
+[data-icon="pin-angle-fill"]{--action-glyph:"\f4ea"}
+[data-icon="play"]{--action-glyph:"\f4f5"}
+[data-icon="trash"]{--action-glyph:"\f5de"}
+[data-icon="x-lg"]{--action-glyph:"\f659"}

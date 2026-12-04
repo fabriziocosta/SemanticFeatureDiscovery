@@ -749,6 +749,9 @@ class Handler(BaseHTTPRequestHandler):
             url=urlsplit(self.path)
             route=url.path
             options=parse_qs(url.query)
+            if method=="GET" and route=="/studio-icons.woff":
+                self.send(200,(STATIC/"studio-icons.woff").read_bytes(),"font/woff")
+                return
             if method=="GET" and route in {"/","/app.js","/style.css","/plotly.js"}:
                 if route=="/plotly.js":
                     from plotly.offline import get_plotlyjs

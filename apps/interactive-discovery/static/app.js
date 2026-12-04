@@ -206,6 +206,7 @@ function renderState(){
   if(retry)$('job').hidden=false;
   $('title_representatives').disabled=busy;
   $('advance').textContent=state.review?'Finish round':'Advance round';
+  $('advance').dataset.icon=state.review?'check2-circle':'play';
   if(!busy)renderBank(false); else $('questions').querySelectorAll('button,input').forEach(b=>{b.disabled=true;});
 }
 let savingQuestion=false;
@@ -251,7 +252,7 @@ function renderBank(busy){
         reviewAction(q.id,'use',{use:use.checked}).catch(e=>{use.checked=!use.checked;use.disabled=false;notify(e.message,true);});
       };
       const toggle=el('label','Use');toggle.className='question-toggle';toggle.prepend(use);
-      const edit=el('button','✎');edit.className='question-pencil';edit.title='Edit question';
+      const edit=el('button');edit.dataset.icon='pencil';edit.className='question-pencil';edit.title='Edit question';
       edit.setAttribute('aria-label','Edit question');edit.disabled=busy;edit.onclick=()=>openQuestionEditor(q);
       actions.append(toggle,edit);card.append(actions);
     }
@@ -262,7 +263,7 @@ function renderBank(busy){
       for(const [name,ids] of [['Yes',q.yes_ids],['No',q.no_ids]])for(const id of ids??[]){
         const i=Number(String(id).replace(/^row-/,'')), row=frame?.selected?.[i];
         if(row===undefined)continue;
-        const link=el('button',`${name}: ${id}`);link.onclick=()=>{
+        const link=el('button',`${name}: ${id}`);link.dataset.icon='file-earmark-text';link.onclick=()=>{
           revealDocument(row,frame.number);
         };
         links.append(link);
@@ -278,7 +279,7 @@ function renderBank(busy){
         buttons.push(['Accept merge','merge']);
       }
       for(const [text,cmd] of buttons){
-        const b=el('button',text);b.disabled=busy;b.onclick=()=>{
+        const b=el('button',text);b.dataset.icon={promote:'arrow-up',demote:'arrow-down',pin:q.pinned?'pin-angle-fill':'pin-angle',merge:'diagram-2'}[cmd];b.disabled=busy;b.onclick=()=>{
           if(cmd==='pin'&&!q.pinned&&q.status==='excluded'&&!confirm('Pin this question despite its screening result?'))return;
           reviewAction(q.id,cmd).catch(e=>notify(e.message,true));};
         bar.append(b);
@@ -496,7 +497,7 @@ function renderClusterProfiles(frame){
       const docs=el('ul');docs.className='cluster-representatives';
       for(const example of profile.representatives){
         const row=el('li'), button=el('button',example.title||example.id);
-        button.type='button';button.onclick=()=>{
+        button.type='button';button.dataset.icon='file-earmark-text';button.onclick=()=>{
           revealDocument(example.row,frame.number);
         };
         row.append(button);docs.append(row);
@@ -638,6 +639,7 @@ async function browseDataset(path){
     const rows=folder.entries.map(entry=>{
       const row=el('li'),button=el('button');
       button.type='button';
+      button.dataset.icon=entry.kind==='folder'?'folder2-open':'file-earmark-zip';
       button.append(el('span',entry.name),el('small',entry.kind==='folder'?'Folder ›':'ZIP'));
       button.onclick=entry.kind==='folder'?()=>browseDataset(entry.path):()=>usePickedDataset(entry.path);
       row.append(button);return row;
