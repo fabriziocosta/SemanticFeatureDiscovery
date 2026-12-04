@@ -534,7 +534,7 @@ class Studio:
         progress("Titling clusters",len(profiles),len(profiles))
         file=f"titles-{uuid4().hex}.json"
         write_json(path/file,{"signature":signature,"profiles":profiles})
-        frames=[{**f,"titles":{"signature":signature,"file":file}} if f["number"]==frame["number"] else f
+        frames=[{**f,"title_failed":False,"titles":{"signature":signature,"file":file}} if f["number"]==frame["number"] else f
                 for f in state["frames"]]
         publish(frames=frames)
         return f"Saved titles for {len(profiles)} clusters in round {frame['number']}."
@@ -609,6 +609,7 @@ class Studio:
                 frame={**prev,"file":file,"clustered":True,"options":opts,
                        "metrics":{**prev["metrics"],**cluster_metrics(labels,old)}}
                 frame.pop("titles",None)
+                frame.pop("title_failed",None)
                 if action=="cluster" or not prev["clustered"]:
                     publish(frames=state["frames"][:-1]+[frame],options=opts,planning=None,review=None)
                 else:
@@ -663,6 +664,7 @@ class Studio:
               "metrics":metrics,"bank":questions,"candidate_review":review}
         prev.pop("source_file",None)
         prev.pop("titles",None)
+        prev.pop("title_failed",None)
         publish(frames=state["frames"]+[prev],review=None,planning=None,options=opts,view=None)
         complete=f"Round {prev['number']} complete"
         if not np.any(labels>=0):
@@ -673,7 +675,8 @@ class Studio:
             raise
         except Exception:
             # Titling adds display metadata only. It must not roll back the completed map.
-            return f"{complete}. Cluster titles could not be saved; use Title clusters to retry."
+            publish(frames=state["frames"]+[{**prev,"title_failed":True}])
+            return f"{complete}. Cluster titles could not be saved."
         return complete
 
     def export(self,key):

@@ -247,10 +247,12 @@ def test_saved_workflow_review_and_reclustering(tmp_path, monkeypatch, modules):
     failed_titles=run("advance",cfg)
     assert failed_titles["frames"][-1]["number"]==3
     assert not failed_titles["frames"][-1].get("titles")
+    assert failed_titles["frames"][-1]["title_failed"] is True
     assert "could not be saved" in failed_titles["job"]["phase"]
     fail_titles=False
     recovered=run("titles",{"round":3,"representatives":3})
     assert recovered["frames"][-1]["titles"]["signature"]["representatives"]==3
+    assert recovered["frames"][-1]["title_failed"] is False
 
 
 

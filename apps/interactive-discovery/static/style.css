@@ -87,8 +87,8 @@ main{padding:clamp(.65rem,1.5vw,1.5rem)}
 #job{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,3fr) minmax(0,1fr);align-items:start;gap:.45rem}
 .job-status{grid-column:2;width:min(100%,24rem);margin-inline:auto;text-align:center}
 #phase{margin:.38rem 0 0;font-size:.79rem;color:var(--shade);font-variant-numeric:tabular-nums}
-#cancel{grid-column:3;justify-self:end}
-@media(max-width:650px){#job{grid-template-columns:minmax(0,1fr)}.job-status,#cancel{grid-column:1}}
+#cancel,#titles{grid-column:3;justify-self:end}
+@media(max-width:650px){#job{grid-template-columns:minmax(0,1fr)}.job-status,#cancel,#titles{grid-column:1}}
 .question .question-row{display:grid;grid-template-columns:.7rem minmax(0,1fr) max-content;align-items:start;gap:.4rem}
 .question-row::before{content:"";width:.4rem;height:.4rem;border-right:1px solid currentColor;border-bottom:1px solid currentColor;transform:rotate(-45deg);margin:.45rem 0 0 .08rem}
 .question details[open]>.question-row::before{transform:rotate(45deg)}
@@ -207,3 +207,5 @@ html{scroll-padding-top:calc(var(--header-height,3.3rem) + .5rem)}
 .doc-score.product .doc-score-track>span{background:var(--accent)}
 .doc-score-track.unavailable{background:transparent;border:1px dashed var(--line)}
 .doc-score-value{text-align:right;font-variant-numeric:tabular-nums}
+
+.cluster-titles>summary{margin:.25rem 0 .45rem;font-size:.86rem;color:var(--shade)}

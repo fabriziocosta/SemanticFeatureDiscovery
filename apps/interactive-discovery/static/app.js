@@ -184,11 +184,13 @@ function renderState(){
   $('compare').replaceChildren(new Option('None',''),...state.frames.filter(f=>f.number!==viewNumber).map(f=>new Option(f.number===0?'Baseline':`Round ${f.number}`,f.number)));
   $('compare').value=compareNumber??'';
   const viewed=state.frames.find(f=>f.number===viewNumber);
-  const titleable=Boolean(viewed?.number>0&&viewed.clustered&&viewed.bank?.length);
-  $('cluster-titles').hidden=!titleable;
-  $('titles').disabled=busy||!titleable;
+  const previousFailure=viewed===latest&&state.job.phase?.includes('Cluster titles could not be saved');
+  const retry=Boolean(!busy&&viewed?.number>0&&viewed.clustered&&viewed.bank?.length&&
+    !viewed.titles&&(viewed.title_failed||previousFailure));
+  $('titles').hidden=!retry;
+  $('titles').disabled=!retry;
+  if(retry)$('job').hidden=false;
   $('title_representatives').disabled=busy;
-  $('titles').textContent=viewed?.titles?'Retitle clusters':'Title clusters';
   $('advance').textContent=state.review?'Finish round':'Advance round';
   if(!busy)renderBank(false); else $('questions').querySelectorAll('button,input').forEach(b=>{b.disabled=true;});
 }
@@ -394,6 +396,8 @@ function renderClusterProfiles(frame){
     ?new Set([...target.querySelectorAll('details[open]')].map(d=>d.dataset.cluster)):new Set();
   target.dataset.scope=scope;
   const profiles=frame?.cluster_profiles??[];
+  $('cluster-titles').hidden=!profiles.length;
+  $('cluster-profiles-title').textContent=profiles.length?`Cluster profiles (${profiles.length})`:'Cluster profiles';
   target.replaceChildren(...profiles.map(profile=>{
     const card=el('details');card.className='cluster-profile';card.dataset.cluster=profile.cluster;
     card.open=open.has(card.dataset.cluster);
