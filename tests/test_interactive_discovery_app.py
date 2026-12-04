@@ -83,8 +83,17 @@ def test_saved_workflow_review_and_reclustering(tmp_path, monkeypatch, modules):
             calls.append((text,[x.id for x in bank]))
             return [(.85,.1,.05) if (("train" in x.text.lower())==("train" in text)) else (.1,.85,.05) for x in bank]
         def close(self): pass
+    title_calls=[]
     class Suite:
         question=decision=embedding=ModelChoice("ollama","fake")
+        question_model="fake"
+        @contextmanager
+        def cluster_title_session(self,**kwargs):
+            def title(evidence):
+                assert evidence["examples"]
+                title_calls.append(evidence)
+                return f"Topic {len(title_calls)}"
+            yield title
         def decision_backend(self,**kwargs): return Backend()
         @contextmanager
         def question_session(self,**kwargs):
@@ -213,6 +222,19 @@ def test_saved_workflow_review_and_reclustering(tmp_path, monkeypatch, modules):
     bank={item["id"]:item["status"] for item in pending["review"]["questions"]}
     assert bank[original["id"]]=="removed" and bank[revised["id"]]=="ready"
     assert not pending["next_questions"]
+
+    titled=run("titles",{"round":1,"representatives":2})
+    assert titled["frames"][1]["titles"]["signature"]["representatives"]==2
+    assert not titled["frames"][2].get("titles")
+    profiles=studio.view(key,1)["cluster_profiles"]
+    assert len(profiles)==2 and len(title_calls)==2
+    assert all(len(profile["representatives"])==2 for profile in profiles)
+    assert all("text" not in r for p in profiles for r in p["representatives"])
+    run("titles",{"round":1,"representatives":2})
+    assert len(title_calls)==2
+    with zipfile.ZipFile(io.BytesIO(studio.export(key))) as result:
+        assert "cluster-titles-01.json" in result.namelist()
+
 
 
 

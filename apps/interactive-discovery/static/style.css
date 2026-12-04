@@ -175,3 +175,22 @@ html{scroll-padding-top:calc(var(--header-height,3.3rem) + .5rem)}
 @media(max-width:650px){.plot{width:100%}.map-actions{width:100%;align-items:stretch}.map-actions>button{flex:1}}
 
 #job-progress[hidden]~#phase{margin-top:0}
+
+.cluster-titles{padding:.4rem 1rem .8rem}
+.cluster-titles>.actions{align-items:end}
+#title-representatives{max-width:7rem}
+.cluster-profile{margin:.4rem 0;padding:.45rem .65rem;border:1px solid var(--line);border-radius:.45rem}
+.cluster-profile>summary{margin:.1rem 0;overflow-wrap:anywhere}
+.cluster-profile>summary small{margin-left:.65rem;color:var(--shade);font-weight:500;white-space:nowrap}
+.cluster-profile h4{margin:.75rem 0 .3rem}
+.cluster-representatives,.cluster-question-list{list-style:none;margin:0;padding:0}
+.cluster-representatives button{text-align:left;overflow-wrap:anywhere;margin:.15rem 0}
+.cluster-question-list li{padding:.35rem 0;border-top:1px solid var(--line)}
+.cluster-question-list p{margin:.2rem 0;font-weight:650}
+.cluster-question-list small{color:var(--shade)}
+.cluster-scores{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.55rem;margin:.25rem 0}
+.cluster-score{font-size:.76rem;overflow-wrap:anywhere}
+.cluster-score-track{display:block;height:.35rem;margin:.15rem 0;background:#e6eeeb;border-radius:2rem;overflow:hidden}
+.cluster-score-track span{display:block;height:100%;background:#287756}
+.cluster-score.no .cluster-score-track span{background:#ad5646}
+.cluster-score.insufficient .cluster-score-track span{background:#667c82}

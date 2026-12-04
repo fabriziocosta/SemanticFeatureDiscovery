@@ -4,6 +4,7 @@ from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from functools import partial
 
+from .cluster_summary import generate_cluster_title
 from .models import (
     PROVIDERS, Question, decision_backend_factory, generate_questions, question_client,
     resolve_question_model,
@@ -75,6 +76,12 @@ class ModelSuite:
         """Return validated single-document questions and supporting example IDs."""
         with self.question_session(api_key=api_key) as generate:
             return generate(examples, limit=limit, mode=mode, strategy=strategy, allow_empty=allow_empty)
+
+    @contextmanager
+    def cluster_title_session(self, *, api_key=None):
+        """Use the same configured generator for descriptive cluster titles."""
+        with question_client(self.question.provider,api_key=api_key) as client:
+            yield partial(generate_cluster_title,client,provider=self.question.provider,model=self.question_model)
 
     def decision_backend(self, *, api_key=None):
         """Build a lazy DecisionBackend. The batch caller owns its lifecycle."""

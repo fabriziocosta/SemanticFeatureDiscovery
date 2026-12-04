@@ -9,6 +9,8 @@ For example, a question such as **“Does this post describe a hardware compatib
 
 **Browser app:** [Run the local interactive studio](apps/interactive-discovery/README.md) for local text folders or ZIPs, square 2D maps, and human-reviewed discovery rounds.
 
+For reusable cluster interpretation, `ClusterSummarizer` accepts cluster labels, the interleaved applicability and yes-product features, questions, and documents. It averages yes/no/insufficient-evidence probabilities without turning missing scores into “no,” and finds documents nearest the centroid in the semantic feature space. Studio uses the same class when proposing cluster titles.
+
 ## How it works
 
 1. **Find useful contrasts.** Without labels, embed the reference vectors with iterated minimum spanning tree embedding (IMSTE), cluster them with HDBSCAN, and compare neighbouring clusters and subgroups. With labels, use cross-fitted Random Forest errors to find the class pairs the current features confuse.

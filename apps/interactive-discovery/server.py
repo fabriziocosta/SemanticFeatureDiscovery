@@ -30,6 +30,7 @@ from engine import (
     evaluate, init_reference, layout, lexical_reference, load_json, model_suite, propose,
     question_json, read_question, score, scoring_texts, validated, write_json,
 )
+from semantic_feature_discovery import ClusterSummarizer
 from semantic_feature_discovery.features import feature_matrix
 from semantic_feature_discovery.models import summarize_score_cache
 
@@ -101,6 +102,11 @@ class Studio:
                 raise ValueError("Invalid workspace artifact name.")
             if (p/name).is_symlink():
                 raise ValueError("Workspace artifacts cannot be links.")
+        for frame in s["frames"]:
+            if frame.get("titles"):
+                name=frame["titles"]["file"]
+                if not re.fullmatch(r"titles-[a-f0-9]{32}\.json",name) or (p/name).is_symlink():
+                    raise ValueError("Invalid cluster title artifact.")
         if any((p/name).is_symlink() for name in ("documents.json","lexical.npz")):
             raise ValueError("Workspace artifacts cannot be links.")
         return s
@@ -285,7 +291,9 @@ class Studio:
                             "cluster":clusters[j],"x":points[j][0],"y":points[j][1]}
                            for j,i in enumerate(frame["selected"])],
                 "number":frame["number"],"clustered":frame["clustered"],"metrics":frame["metrics"],
-                "bank":frame["bank"]}
+                "bank":frame["bank"],
+                "cluster_profiles":(load_json(self.path(key)/frame["titles"]["file"])["profiles"]
+                                    if frame.get("titles") else [])}
 
     def document(self,key,i,num=None):
         docs=self.docs(key)
@@ -410,7 +418,7 @@ class Studio:
 
     def start(self,key,action,body):
         path=self.path(key)
-        if action not in {"baseline","display","cluster","features","round","advance"}:
+        if action not in {"baseline","display","cluster","features","round","advance","titles"}:
             raise ValueError("Unknown action.")
         with self.lock:
             if key in self.jobs:
@@ -491,7 +499,49 @@ class Studio:
                 write_json(path/"state.json",s)
                 self.jobs.pop(key,None)
 
+    def _title_clusters(self,key,body,progress,publish):
+        state=self.state(key)
+        number=body.get("round")
+        if number is not None and type(number) is not int:
+            raise ValueError("Choose a valid round to title.")
+        frame=self._frame(state,number)
+        if not frame["clustered"] or not frame["bank"]:
+            raise ValueError("Choose a completed semantic round with clusters and question features.")
+        summarizer=ClusterSummarizer(representatives=body.get("representatives",5))
+        discovery=validated("discovery",body.get("discovery",state.get("options",{}).get("discovery")))
+        suite=model_suite(discovery)
+        path=self.path(key)
+        signature={"representation":frame["file"],"representatives":summarizer.representatives,
+                   "provider":suite.question.provider,"model":suite.question_model,"version":1}
+        saved=frame.get("titles")
+        if saved and saved["signature"]==signature and (path/saved["file"]).is_file():
+            return f"Cluster titles already saved for round {frame['number']}."
+        docs=self.docs(key)
+        rows=frame["selected"]
+        selected=[docs[i] for i in rows]
+        # Do not send source titles or supplied labels to the title generator.
+        scoring=scoring_texts(selected)
+        prompt_docs={i:dict(text=t) for i,t in zip(rows,scoring,strict=True)}
+        progress("Summarizing cluster answers")
+        with np.load(path/frame["file"]) as matrix:
+            profiles=summarizer.summarize(matrix["clusters"],matrix["features"],frame["bank"],selected,rows=rows)
+        if not profiles:
+            raise ValueError("This round has no assigned clusters to title.")
+        with suite.cluster_title_session(api_key=self.credentials.key(suite.question.provider)) as generate:
+            for j,profile in enumerate(profiles):
+                progress("Titling clusters",j,len(profiles))
+                profile["title"]=generate(summarizer.title_evidence(profile,prompt_docs))
+        progress("Titling clusters",len(profiles),len(profiles))
+        file=f"titles-{uuid4().hex}.json"
+        write_json(path/file,{"signature":signature,"profiles":profiles})
+        frames=[{**f,"titles":{"signature":signature,"file":file}} if f["number"]==frame["number"] else f
+                for f in state["frames"]]
+        publish(frames=frames)
+        return f"Saved titles for {len(profiles)} clusters in round {frame['number']}."
+
     def _perform(self,key,action,body,progress,publish):
+        if action=="titles":
+            return self._title_clusters(key,body,progress,publish)
         path=self.path(key)
         state=self.state(key)
         if action=="advance" and not state["frames"]:
@@ -558,6 +608,7 @@ class Studio:
                 atomic_npz(path/file,display=visual,analysis=analysis,features=features,clusters=labels)
                 frame={**prev,"file":file,"clustered":True,"options":opts,
                        "metrics":{**prev["metrics"],**cluster_metrics(labels,old)}}
+                frame.pop("titles",None)
                 if action=="cluster" or not prev["clustered"]:
                     publish(frames=state["frames"][:-1]+[frame],options=opts,planning=None,review=None)
                 else:
@@ -611,6 +662,7 @@ class Studio:
         prev={**prev,"file":file,"clustered":True,"number":prev["number"]+1,"options":opts,
               "metrics":metrics,"bank":questions,"candidate_review":review}
         prev.pop("source_file",None)
+        prev.pop("titles",None)
         publish(frames=state["frames"]+[prev],review=None,planning=None,options=opts,view=None)
         return f"Round {prev['number']} complete"
 
@@ -625,6 +677,8 @@ class Studio:
                 [{k:d[k] for k in ("id","title","label","words")} for d in self.docs(key)],ensure_ascii=False))
             for f in s["frames"]:
                 archive.write(path/f["file"],f"round-{f['number']:02d}.npz")
+                if f.get("titles"):
+                    archive.write(path/f["titles"]["file"],f"cluster-titles-{f['number']:02d}.json")
             if s.get("view"):
                 archive.write(path/s["view"]["file"], "current-display.npy")
         return stream.getvalue()

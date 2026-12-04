@@ -56,6 +56,14 @@
         </div></div>
         <div class="maps" id="maps"><div class="plot" id="plot"></div><div class="plot" id="comparison" hidden></div></div>
         <p class="hint map-hint">Click a legend group to isolate it. Click it again to restore the others.</p>
+        <section id="cluster-titles" class="cluster-titles" hidden>
+          <div class="actions">
+            <label>Representative documents per cluster<input id="title-representatives" type="number" min="1" max="20" step="1" value="5"></label>
+            <button id="titles" type="button" disabled>Title clusters</button>
+          </div>
+          <p class="hint">Uses the selected question-generation model to title the shown round from representative documents and its scored questions.</p>
+          <div id="cluster-profiles"></div>
+        </section>
         <details id="map-metrics" hidden><summary id="metrics-title">Round metrics</summary><div id="metrics" class="metrics"></div></details>
       </section>
       <section class="bank-card" id="bank-card"><div class="card-head"><div><p class="eyebrow">QUESTION BANK</p><h2>Questions by round</h2></div></div>

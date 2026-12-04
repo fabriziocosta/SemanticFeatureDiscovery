@@ -169,11 +169,12 @@ function renderJob(job,starting=false){
   renderProgressTimes('job',job,busy);
   if(busy)paintProgress($('job-progress'),job);
 }
+let startingJob=false;
 function renderState(){
   const latest=state.frames.at(-1);
   $('top-summary').textContent=`${state.count} documents${latest?` · ${latest.selected.length} included · round ${latest.number}`:''}`;
-  const busy=['running','cancelling'].includes(state.job.status);
-  renderJob(state.job);
+  const busy=startingJob||['running','cancelling'].includes(state.job.status);
+  if(!startingJob)renderJob(state.job);
   for(const id of ['baseline','advance','display','delete','preview','reset','estimate'])
     $(id).disabled=busy || (id==='advance'&&savingQuestion) || (id==='display'&&!latest) || (id==='estimate'&&!state.review);
   $('export').href=api('export');
@@ -182,6 +183,12 @@ function renderState(){
     $('frame').value=viewNumber; }
   $('compare').replaceChildren(new Option('None',''),...state.frames.filter(f=>f.number!==viewNumber).map(f=>new Option(f.number===0?'Baseline':`Round ${f.number}`,f.number)));
   $('compare').value=compareNumber??'';
+  const viewed=state.frames.find(f=>f.number===viewNumber);
+  const titleable=Boolean(viewed?.number>0&&viewed.clustered&&viewed.bank?.length);
+  $('cluster-titles').hidden=!titleable;
+  $('titles').disabled=busy||!titleable;
+  $('title-representatives').disabled=busy||!titleable;
+  $('titles').textContent=viewed?.titles?'Retitle clusters':'Title clusters';
   $('advance').textContent=state.review?'Finish round':'Advance round';
   if(!busy)renderBank(false); else $('questions').querySelectorAll('button,input').forEach(b=>{b.disabled=true;});
 }
@@ -301,16 +308,22 @@ async function loadDocument(row,num){
 }
 function draw(id,frame,showTitle=false){
   const ui=$(id), groups=new Map();
-  const kind=$('colors').value;
+  const kind=$('colors').value, byCluster=kind==='cluster'&&frame.clustered;
+  const titles=new Map((frame.cluster_profiles??[]).map(profile=>[profile.cluster,profile.title]));
   for(const p of frame.points){
-    const c=kind==='label'?(p.label??'Unlabeled'):kind==='cluster'&&frame.clustered?(p.cluster<0?'Noise':`Cluster ${p.cluster+1}`):'Documents';
+    const c=byCluster?p.cluster:kind==='label'?(p.label??'Unlabeled'):'Documents';
     if(!groups.has(c))groups.set(c,[]);
     groups.get(c).push(p);
   }
-  const data=[...groups].sort(([a],[b])=>a.localeCompare(b)).map(([name,p],i)=>({type:'scattergl',mode:'markers',name,
-     x:p.map(d=>d.x),y:p.map(d=>d.y),text:p.map(d=>safe(d.title)),customdata:p.map(d=>d.row),
-     hovertemplate:'%{text}<extra></extra>',marker:{size:Math.max(4,Math.min(10,150/Math.sqrt(frame.points.length))),
-     color:name==='Noise'?'#a8ada5':palette[i%palette.length],opacity:.84}}));
+  const data=[...groups].sort(([a],[b])=>byCluster?a-b:a.localeCompare(b)).map(([group,p],i)=>{
+    const fallback=byCluster?(group<0?'Noise':`Cluster ${group+1}`):group;
+    const title=byCluster?titles.get(group):null;
+    const name=title?`${fallback}: ${title}`:fallback;
+    return {type:'scattergl',mode:'markers',name:safe(name),uid:`${kind}:${group}`,
+      x:p.map(d=>d.x),y:p.map(d=>d.y),text:p.map(d=>safe(d.title)),customdata:p.map(d=>d.row),
+      hovertemplate:'%{text}<extra></extra>',marker:{size:Math.max(4,Math.min(10,150/Math.sqrt(frame.points.length))),
+      color:byCluster&&group<0?'#a8ada5':palette[(byCluster?group:i)%palette.length],opacity:.84}};
+  });
   // Equal total margins keep the plotting area square as well as the outer figure.
   Plotly.react(ui,data,{paper_bgcolor:'#ffffff',plot_bgcolor:'#ffffff',margin:{t:32,b:60,l:46,r:46,autoexpand:false},
     ...(showTitle?{title:{text:frame.number===0?'TF-IDF baseline':`Round ${frame.number}`,font:{size:13}}}:{}),
@@ -348,48 +361,108 @@ function renderMetrics(m={}){
   }
   $('map-metrics').hidden=!dst.childElementCount;
 }
+function renderClusterProfiles(frame){
+  const target=$('cluster-profiles'), scope=`${key}/${frame?.number??''}`;
+  const open=target.dataset.scope===scope
+    ?new Set([...target.querySelectorAll('details[open]')].map(d=>d.dataset.cluster)):new Set();
+  target.dataset.scope=scope;
+  const profiles=frame?.cluster_profiles??[];
+  target.replaceChildren(...profiles.map(profile=>{
+    const card=el('details');card.className='cluster-profile';card.dataset.cluster=profile.cluster;
+    card.open=open.has(card.dataset.cluster);
+    const title=el('span',`Cluster ${profile.cluster+1}: ${profile.title}`), size=el('small',`${profile.size} documents`);
+    const head=el('summary');head.append(title,size);card.append(head);
+    if(profile.representatives.length){
+      const docs=el('ul');docs.className='cluster-representatives';
+      for(const example of profile.representatives){
+        const row=el('li'), button=el('button',example.title||example.id);
+        button.type='button';button.onclick=()=>{
+          pinned=example.row;setDocPanel(true);
+          loadDocument(example.row,frame.number).catch(e=>notify(e.message,true));
+        };
+        row.append(button);docs.append(row);
+      }
+      card.append(el('h4','Representative documents'),docs);
+    }
+    if(profile.questions.length){
+      const questions=el('ul');questions.className='cluster-question-list';
+      const directions={yes:'Leans yes',no:'Leans no',mixed:'Mixed',insufficient:'Insufficient evidence'};
+      for(const q of profile.questions){
+        const question=el('li'), scores=el('div');scores.className='cluster-scores';
+        for(const [name,label] of [['yes','Yes'],['no','No'],['insufficient','Insufficient']]){
+          const score=el('div');score.className=`cluster-score ${name}`;
+          const value=q[name], available=Number.isFinite(value), pct=available?Math.max(0,Math.min(100,100*value)):0;
+          const track=el('span'), fill=el('span');track.className='cluster-score-track';
+          track.setAttribute('aria-hidden','true');fill.style.width=`${pct}%`;track.append(fill);
+          score.append(el('span',`${label}: ${available?`${Math.round(pct)}%`:'unavailable'}`),track);scores.append(score);
+        }
+        const detail=el('small',[directions[q.direction],q.missing?`${q.missing} missing scores`:null].filter(Boolean).join(' · '));
+        question.append(el('p',q.text),scores,detail);questions.append(question);
+      }
+      card.append(el('h4','Question profiles'),questions);
+    }
+    return card;
+  }));
+}
+let mapRequestId=0;
 async function renderMaps(){
+  const request=++mapRequestId;
   const latest=state.frames.at(-1);
-  if(!latest){if($('plot').data)Plotly.purge($('plot'));$('plot').replaceChildren();$('comparison').hidden=true;renderMetrics();return;}
+  if(!latest){if($('plot').data)Plotly.purge($('plot'));$('plot').replaceChildren();$('comparison').hidden=true;renderMetrics();renderClusterProfiles();return;}
   const frame=await get(api(`view?round=${viewNumber}`));
+  if(request!==mapRequestId)return;
   $('map-title').textContent=frame.number===0?'Baseline':`Round ${frame.number}`;
   $('comparison').hidden=compareNumber===null||compareNumber===viewNumber;
-  draw('plot',frame,!$('comparison').hidden);renderMetrics(frame.metrics);
-  if(!$('comparison').hidden)draw('comparison',await get(api(`view?round=${compareNumber}`)),true);
+  draw('plot',frame,!$('comparison').hidden);renderMetrics(frame.metrics);renderClusterProfiles(frame);
+  if(!$('comparison').hidden){
+    const compare=await get(api(`view?round=${compareNumber}`));
+    if(request===mapRequestId)draw('comparison',compare,true);
+  }
 }
 async function refresh(redraw=false){
   clearTimeout(timer);
   if(!key)return;
   const previous=state?.frames?.at(-1)?.file;
   const lastView=state?.view?.file;
+  const titleFiles=()=>[viewNumber,compareNumber].map(n=>state?.frames.find(f=>f.number===n)?.titles?.file??'').join('|');
+  const previousTitles=titleFiles();
   const hadSummary=Boolean(state?.summary);
   state=await get(api(''));
   if(state.summary&&!hadSummary)renderPreview(state.summary);
   else if(!state.summary&&['baseline','advance'].includes(state.job.action)&&['failed','cancelled','interrupted'].includes(state.job.status))
     $('preview-result').replaceChildren(el('p',state.job.phase));
   const latest=state.frames.at(-1);
-  if(redraw||latest?.file!==previous||state.view?.file!==lastView){
+  const mapChanged=redraw||latest?.file!==previous||state.view?.file!==lastView;
+  if(mapChanged){
     viewNumber=latest?.number??null;if(compareNumber===viewNumber)compareNumber=null;
-    await renderMaps();}
+  }
+  if(mapChanged||titleFiles()!==previousTitles)await renderMaps();
   renderState();
   if(['running','cancelling'].includes(state.job.status))
     timer=setTimeout(()=>refresh().catch(e=>notify(e.message,true)),1000);
 }
 async function start(name){
-  if(!key)return;
-  const old=key;
+  if(!key||startingJob||['running','cancelling'].includes(state.job.status))return;
+  const old=key, body=payload();
+  if(name==='titles'){
+    const input=$('title-representatives'), viewed=state.frames.find(f=>f.number===viewNumber);
+    if(!viewed?.number||!viewed.clustered||!viewed.bank?.length)return;
+    if(!input.checkValidity()||!input.value)throw Error('Choose between 1 and 20 representative documents.');
+    body.round=viewNumber;body.representatives=input.valueAsNumber;
+  }
   notify('');
+  startingJob=true;renderState();
   renderJob({action:name,phase:'Starting…'},true);
-  $(name).disabled=true;
   let result;
-  try{result=await get(api(name),payload());}
-  catch(e){if(key===old)renderState();throw e;}
-  if(key!==old)return;
+  try{result=await get(api(name),body);}
+  catch(e){startingJob=false;if(key===old)renderState();throw e;}
+  startingJob=false;
+  if(key!==old){if(state)renderState();return;}
   renderJob(result.job);
   if(['baseline','advance'].includes(name)&&(!state.frames.length||result.id!==old))$('preview-result').replaceChildren(el('p','Applying filters to the new baseline…'));
   if(result.id!==old){key=result.id;localStorage.setItem('sfd-workspace',key);state=result;await loadWorkspaces();}
   if(['baseline','advance'].includes(name)&&result.id!==old)notify('New filter snapshot created. Your previous run is still saved.');
-  await refresh(true);
+  await refresh(name!=='titles');
 }
 function renderCredentials(){
   const p=$('key-provider').value, state=credentials[p];
@@ -490,7 +563,7 @@ async function init(){
   action('estimate',async()=>{const e=await get(api('estimate'),readForm('discovery'));$('estimate-result').textContent=`${e.cached} cached · ${e.new} new pairs across ${e.unique_inputs} unique texts.`;});
   action('preview',async()=>renderPreview(await get(api('preview'),readForm('filters'))));
   action('reset',async()=>{copyForm('filters',config.defaults.filters);renderPreview(await get(api('preview'),readForm('filters')));});
-  for(const cmd of ['baseline','advance','display'])action(cmd,()=>start(cmd));
+  for(const cmd of ['baseline','advance','display','titles'])action(cmd,()=>start(cmd));
   action('cancel',async()=>{await get(api('cancel'),{});await refresh(false);});
   action('detail-toggle',()=>setDocPanel($('document').hidden));action('close-document',()=>setDocPanel(false));
   action('unpin',clearDocument);
