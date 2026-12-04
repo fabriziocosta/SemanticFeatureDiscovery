@@ -36,7 +36,7 @@ function applyDocumentLimit(){
 }
 function copyForm(section, values){
   for(const [k,v] of Object.entries(values)){
-    const input=section==='filters'||['profile','allow_hosted','review_questions'].includes(k)?$(k):$(`${section}-${k}`);
+    const input=section==='filters'||['profile','allow_hosted','review_questions','title_representatives'].includes(k)?$(k):$(`${section}-${k}`);
     if(!input)continue;
     if(typeof v==='boolean')input.checked=v; else input.value=v;
   }
@@ -48,7 +48,7 @@ function copyForm(section, values){
 }
 function readForm(section) {
   return Object.fromEntries(Object.entries(config.defaults[section]).map(([k,v])=>{
-    const input=section==='filters'||['profile','allow_hosted','review_questions'].includes(k)?$(k):$(`${section}-${k}`);
+    const input=section==='filters'||['profile','allow_hosted','review_questions','title_representatives'].includes(k)?$(k):$(`${section}-${k}`);
     if(section==='filters'&&['max_documents','per_class'].includes(k)&&input.disabled)return [k,0];
     return [k,typeof v==='boolean'?input.checked:typeof v==='number'?Number(input.value||0):input.value];
   }));
@@ -187,7 +187,7 @@ function renderState(){
   const titleable=Boolean(viewed?.number>0&&viewed.clustered&&viewed.bank?.length);
   $('cluster-titles').hidden=!titleable;
   $('titles').disabled=busy||!titleable;
-  $('title-representatives').disabled=busy||!titleable;
+  $('title_representatives').disabled=busy;
   $('titles').textContent=viewed?.titles?'Retitle clusters':'Title clusters';
   $('advance').textContent=state.review?'Finish round':'Advance round';
   if(!busy)renderBank(false); else $('questions').querySelectorAll('button,input').forEach(b=>{b.disabled=true;});
@@ -472,7 +472,7 @@ async function start(name){
   if(!key||startingJob||['running','cancelling'].includes(state.job.status))return;
   const old=key, body=payload();
   if(name==='titles'){
-    const input=$('title-representatives'), viewed=state.frames.find(f=>f.number===viewNumber);
+    const input=$('title_representatives'), viewed=state.frames.find(f=>f.number===viewNumber);
     if(!viewed?.number||!viewed.clustered||!viewed.bank?.length)return;
     if(!input.checkValidity()||!input.value)throw Error('Choose between 1 and 20 representative documents.');
     body.round=viewNumber;body.representatives=input.valueAsNumber;
@@ -550,7 +550,7 @@ async function init(){
     observer.observe($('plot'));observer.observe($('comparison'));
   }
   for(const section of ['display','analysis','cluster','discovery'])for(const [k,v] of Object.entries(config.defaults[section]))
-    if(!['profile','allow_hosted','review_questions'].includes(k))$(`${section}-fields`).append(field(section,k,v));
+    if(!['profile','allow_hosted','review_questions','title_representatives'].includes(k))$(`${section}-fields`).append(field(section,k,v));
   action('browse-dataset',()=>{
     pickerFolder=null;
     $('picker-path').value=$('source-path').value;

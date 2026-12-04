@@ -84,12 +84,15 @@ def test_saved_workflow_review_and_reclustering(tmp_path, monkeypatch, modules):
             return [(.85,.1,.05) if (("train" in x.text.lower())==("train" in text)) else (.1,.85,.05) for x in bank]
         def close(self): pass
     title_calls=[]
+    fail_titles=False
     class Suite:
         question=decision=embedding=ModelChoice("ollama","fake")
         question_model="fake"
         @contextmanager
         def cluster_title_session(self,**kwargs):
             def title(evidence):
+                if fail_titles:
+                    raise RuntimeError("Fake title service unavailable")
                 assert evidence["examples"]
                 title_calls.append(evidence)
                 return f"Topic {len(title_calls)}"
@@ -149,6 +152,9 @@ def test_saved_workflow_review_and_reclustering(tmp_path, monkeypatch, modules):
     assert len(complete["frames"])==2
     assert [r["id"] for r in complete["frames"][1]["bank"]]==[q.id]
     assert complete["frames"][1]["metrics"]["evaluation"]["holdout"]==8
+    auto_profiles=studio.view(key,1)["cluster_profiles"]
+    assert len(title_calls)==2 and len(auto_profiles)==2
+    assert all(len(p["representatives"])==5 for p in auto_profiles)
     initial=len(calls)
     redraw=run("display",{"display":{"n_epochs":5}})
     assert len(calls)==initial and redraw["view"]["number"]==1
@@ -223,17 +229,28 @@ def test_saved_workflow_review_and_reclustering(tmp_path, monkeypatch, modules):
     assert bank[original["id"]]=="removed" and bank[revised["id"]]=="ready"
     assert not pending["next_questions"]
 
+    generated=len(title_calls)
+    titled_round_two=studio.frame(key,2)["titles"]
     titled=run("titles",{"round":1,"representatives":2})
     assert titled["frames"][1]["titles"]["signature"]["representatives"]==2
-    assert not titled["frames"][2].get("titles")
+    assert titled["frames"][2]["titles"]==titled_round_two
     profiles=studio.view(key,1)["cluster_profiles"]
-    assert len(profiles)==2 and len(title_calls)==2
+    assert len(profiles)==2 and len(title_calls)==generated+2
     assert all(len(profile["representatives"])==2 for profile in profiles)
     assert all("text" not in r for p in profiles for r in p["representatives"])
     run("titles",{"round":1,"representatives":2})
-    assert len(title_calls)==2
+    assert len(title_calls)==generated+2
     with zipfile.ZipFile(io.BytesIO(studio.export(key))) as result:
         assert "cluster-titles-01.json" in result.namelist()
+
+    fail_titles=True
+    failed_titles=run("advance",cfg)
+    assert failed_titles["frames"][-1]["number"]==3
+    assert not failed_titles["frames"][-1].get("titles")
+    assert "could not be saved" in failed_titles["job"]["phase"]
+    fail_titles=False
+    recovered=run("titles",{"round":3,"representatives":3})
+    assert recovered["frames"][-1]["titles"]["signature"]["representatives"]==3
 
 
 

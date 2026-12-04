@@ -507,8 +507,8 @@ class Studio:
         frame=self._frame(state,number)
         if not frame["clustered"] or not frame["bank"]:
             raise ValueError("Choose a completed semantic round with clusters and question features.")
-        summarizer=ClusterSummarizer(representatives=body.get("representatives",5))
         discovery=validated("discovery",body.get("discovery",state.get("options",{}).get("discovery")))
+        summarizer=ClusterSummarizer(representatives=body.get("representatives",discovery["title_representatives"]))
         suite=model_suite(discovery)
         path=self.path(key)
         signature={"representation":frame["file"],"representatives":summarizer.representatives,
@@ -664,7 +664,17 @@ class Studio:
         prev.pop("source_file",None)
         prev.pop("titles",None)
         publish(frames=state["frames"]+[prev],review=None,planning=None,options=opts,view=None)
-        return f"Round {prev['number']} complete"
+        complete=f"Round {prev['number']} complete"
+        if not np.any(labels>=0):
+            return f"{complete}. No clusters to title."
+        try:
+            self._title_clusters(key,{"round":prev["number"],"discovery":discovery},progress,publish)
+        except Cancelled:
+            raise
+        except Exception:
+            # Titling adds display metadata only. It must not roll back the completed map.
+            return f"{complete}. Cluster titles could not be saved; use Title clusters to retry."
+        return complete
 
     def export(self,key):
         path=self.path(key)

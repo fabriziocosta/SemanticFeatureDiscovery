@@ -58,10 +58,9 @@
         <p class="hint map-hint">Click a legend group to isolate it. Click it again to restore the others.</p>
         <section id="cluster-titles" class="cluster-titles" hidden>
           <div class="actions">
-            <label>Representative documents per cluster<input id="title-representatives" type="number" min="1" max="20" step="1" value="5"></label>
             <button id="titles" type="button" disabled>Title clusters</button>
           </div>
-          <p class="hint">Uses the selected question-generation model to title the shown round from representative documents and its scored questions.</p>
+          <p class="hint">New rounds title clusters automatically. Use this button to title an older round or retry.</p>
           <div id="cluster-profiles"></div>
         </section>
         <details id="map-metrics" hidden><summary id="metrics-title">Round metrics</summary><div id="metrics" class="metrics"></div></details>
@@ -121,6 +120,7 @@
         <label>Model preset<select id="profile"><option>ollama</option><option>openrouter</option><option>openai</option></select></label>
         <div class="hint" id="model-note"></div>
         <div class="form-grid" id="discovery-fields"></div>
+        <label>Title examples per cluster<input id="title_representatives" type="number" min="1" max="20" step="1" value="5"></label>
         <label class="check"><input type="checkbox" id="allow_hosted"> Allow this run to send text to the chosen hosted provider</label>
         <label class="check"><input type="checkbox" id="review_questions"> Review questions before scoring</label>
         <p class="hint">Turn on review to pause before scoring and rebuilding the map.</p>

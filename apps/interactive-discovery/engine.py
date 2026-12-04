@@ -37,7 +37,7 @@ DEFAULTS = {
     "analysis":{**VIEW,"n_components":3,"mst_neighbors":15,"reference_components":50},
     "cluster":{"min_cluster_size":5,"min_samples":3,"cluster_selection_method":"eom"},
     "discovery":{"profile":"ollama","workers":4,"review_questions":False,"question_cap":100,"packets":3,
-                 "questions_per_packet":3,"merge_threshold":.92,"allow_hosted":False},
+                 "questions_per_packet":3,"merge_threshold":.92,"allow_hosted":False,"title_representatives":5},
 }
 
 
@@ -56,7 +56,7 @@ def validated(section, custom=None):
         "n_components":(2,24),"mst_neighbors":(2,300),"reference_components":(2,200),
         "min_cluster_size":(2,25000),"min_samples":(1,25000),"workers":(1,32),
         "question_cap":(1,100),"packets":(1,10),"questions_per_packet":(1,8),
-        "merge_threshold":(.5,1),
+        "merge_threshold":(.5,1),"title_representatives":(1,20),
     }
     for k,v in out.items():
         d = defaults[k]
