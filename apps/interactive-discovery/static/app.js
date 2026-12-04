@@ -79,7 +79,7 @@ async function selectWorkspace(id, initial=null){
   localStorage.setItem('sfd-workspace',key);
   state=initial??await get(api(''));
   clearDocument();viewNumber=null;compareNumber=null;
-  $('studio').hidden=false;document.body.classList.add('has-workspace');$('workflow').hidden=false;$('top-summary').hidden=false;
+  $('studio').hidden=false;document.body.classList.add('has-workspace');$('top-summary').hidden=false;
   $('source-path').value=state.dataset_path??'';
   $('dataset').textContent=`${state.name} · ${state.count} documents`;
   $('preview-result').replaceChildren();$('questions').replaceChildren();
@@ -414,7 +414,7 @@ async function init(){
   action('unpin',clearDocument);
 
   action('delete',async()=>{if(!confirm('Delete this saved workspace? Source files will not be changed.'))return;
-    await get(api('delete'),{});clearTimeout(timer);key=null;localStorage.removeItem('sfd-workspace');$('studio').hidden=true;$('workflow').hidden=true;$('top-summary').hidden=true;document.body.classList.remove('has-workspace');await loadWorkspaces();notify('Workspace deleted.');});
+    await get(api('delete'),{});clearTimeout(timer);key=null;localStorage.removeItem('sfd-workspace');$('studio').hidden=true;$('top-summary').hidden=true;document.body.classList.remove('has-workspace');await loadWorkspaces();notify('Workspace deleted.');});
   action('edit-cancel',()=>$('editor').close());
   $('edit-form').onsubmit=e=>{e.preventDefault();reviewAction(editId,'edit',{text:$('edit-text').value,decision_rule:$('edit-rule').value}).then(()=>$('editor').close()).catch(err=>notify(err.message,true));};
   await loadWorkspaces();
