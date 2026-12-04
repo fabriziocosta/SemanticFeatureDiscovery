@@ -45,8 +45,8 @@
         <details class="intake-credentials" id="api-credentials"><summary>API credentials</summary>
           <div class="credential-card">
             <div class="credential-fields">
-              <label>Provider<select id="key-provider"><option value="openai">OpenAI</option><option value="openrouter">OpenRouter</option></select></label>
-              <label>Key source<select id="key-source"><option value="environment">Environment variable</option><option value="keychain">macOS Keychain</option><option value="manual">Enter for this session</option></select></label>
+              <label>Provider<select id="key-provider"><option value="ollama">Ollama</option><option value="openai">OpenAI</option><option value="openrouter">OpenRouter</option></select></label>
+              <label id="key-source-row">Key source<select id="key-source"><option value="environment">Environment variable</option><option value="keychain">macOS Keychain</option><option value="manual">Enter for this session</option></select></label>
             </div>
             <label class="credential-extra" id="key-service-row" hidden>Keychain service<select id="key-service"></select></label>
             <div class="credential-extra" id="key-manual-row" hidden>
@@ -55,7 +55,7 @@
             </div>
             <div class="credential-state hint" id="credential-note" aria-live="polite"></div>
             <div class="credential-footer">
-              <p class="hint">Ollama needs no key. Keys aren’t exported.</p>
+              <p class="hint" id="provider-help">Keys aren’t exported.</p>
               <div class="credential-actions"><button id="key-clear" hidden>Clear session key</button><button class="primary" id="key-save">Apply</button></div>
             </div>
           </div>
@@ -145,7 +145,7 @@
         <h3>Clustering · HDBSCAN</h3><div class="form-grid" id="cluster-fields"></div>
       </details>
       <details id="model-settings"><summary>Features</summary>
-        <label>Model preset<select id="profile"><option>ollama</option><option>openrouter</option><option>openai</option></select></label>
+        <label>Model preset<select id="profile"><option value="ollama">Ollama</option><option value="openrouter">OpenRouter</option><option value="openai">OpenAI</option></select></label>
         <div class="hint" id="model-note"></div>
         <div class="form-grid" id="discovery-fields"></div>
         <label>Title examples per cluster<input id="title_representatives" type="number" min="1" max="20" step="1" value="5"></label>

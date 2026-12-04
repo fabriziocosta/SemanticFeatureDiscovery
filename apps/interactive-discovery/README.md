@@ -28,7 +28,7 @@ With labeled supervision, train and test rows are kept separate for question dis
 
 ## Credentials and run files
 
-**Ollama** is the default and does not send documents to a hosted model. OpenAI and OpenRouter require explicit consent before any hosted calls. In **API credentials**, choose environment, a session-only explicit key, or a listed macOS Keychain service. A key entered for the session is not written to disk. Saving a typed key is opt-in and uses macOS Keychain, not the experiment YAML, ZIP export, or browser storage.
+**Ollama** is the default and does not send documents to a hosted model. OpenAI and OpenRouter require explicit consent before any hosted calls. Choose a provider under **API credentials** and click **Apply** to select it for the next run. Ollama needs no key. For hosted providers, choose an environment variable, a session-only key, or a listed macOS Keychain service. A key entered for the session is not written to disk. Saving a typed key is opt-in and uses macOS Keychain, not the experiment YAML, ZIP export, or browser storage.
 
 Each dataset owns its generated data. A text folder uses `<dataset>/.sfd/`; a ZIP called `collection.zip` uses the sibling folder `.collection.zip.sfd/`. This location contains the workspace snapshots, vectorized data, embedding and clustering results, question artifacts, and shared `scores.sqlite`. Open the same source again to resume the latest saved map matching its contents. When documents or metadata change, the app creates a new workspace instead of showing stale coordinates; unchanged document–question scores can still be reused. Move the sidecar along with the dataset to preserve the work.
 

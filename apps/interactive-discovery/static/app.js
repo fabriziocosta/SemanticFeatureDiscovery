@@ -61,6 +61,16 @@ function syncModel(){
   $('model-note').textContent=`Generate: ${m.question} · Score: ${m.decision} · Embed: ${m.embedding}`;
   $('allow_hosted').disabled=p==='ollama';
   if(p==='ollama')$('allow_hosted').checked=false;
+  $('key-provider').value=p;
+  renderCredentials();
+}
+function setModelPreset(provider){
+  if($('profile').value!==provider){
+    $('profile').value=provider;
+    $('discovery-workers').value=provider==='ollama'?4:6;
+    $('allow_hosted').checked=false;
+  }
+  syncModel();
 }
 async function loadWorkspaces(){
   const items=await get('/api/workspaces');
@@ -575,6 +585,17 @@ async function start(name){
 }
 function renderCredentials(){
   const p=$('key-provider').value, state=credentials[p];
+  const local=p==='ollama';
+  $('key-source-row').hidden=local;
+  $('provider-help').textContent=local?'Runs locally. No API key required.':'Keys aren’t exported.';
+  $('api-key').value='';
+  $('key-remember').checked=false;
+  if(local){
+    $('credential-note').replaceChildren();
+    $('key-clear').hidden=true;
+    credentialFields();
+    return;
+  }
   $('key-source').value=state.source;
   $('key-service').replaceChildren(...state.services.map(s=>new Option(s,s)));
   if(state.service)$('key-service').value=state.service;
@@ -588,9 +609,10 @@ function renderCredentials(){
   credentialFields();
 }
 function credentialFields(){
-  $('key-manual-row').hidden=$('key-source').value!=='manual';
-  $('key-service-row').hidden=$('key-source').value!=='keychain';
-  $('key-remember').disabled=!credentials[$('key-provider').value].keychain_available;
+  const provider=$('key-provider').value, local=provider==='ollama';
+  $('key-manual-row').hidden=local||$('key-source').value!=='manual';
+  $('key-service-row').hidden=local||$('key-source').value!=='keychain';
+  $('key-remember').disabled=local||!credentials[provider].keychain_available;
 }
 let pickerFolder=null, pickerToken=0;
 function usePickedDataset(path){
@@ -665,16 +687,24 @@ async function init(){
   };
   $('document-limit-mode').onchange=applyDocumentLimit;
   $('workspace').onchange=()=>selectWorkspace($('workspace').value).catch(e=>notify(e.message,true));
-  $('profile').onchange=()=>{$('discovery-workers').value=$('profile').value==='ollama'?4:6;syncModel();};
+  $('profile').onchange=()=>{$('discovery-workers').value=$('profile').value==='ollama'?4:6;$('allow_hosted').checked=false;syncModel();};
   $('frame').onchange=()=>{viewNumber=+$('frame').value;renderState();renderMaps().catch(e=>notify(e.message,true));};
   $('compare').onchange=()=>{compareNumber=$('compare').value===''?null:+$('compare').value;renderMaps().catch(e=>notify(e.message,true));};
   $('colors').onchange=()=>renderMaps().catch(e=>notify(e.message,true));
   $('key-provider').onchange=renderCredentials;$('key-source').onchange=credentialFields;
-  renderCredentials();
-  action('key-save',async()=>{const entered=$('api-key').value;$('api-key').value='';
-    credentials=await get('/api/credentials',{provider:$('key-provider').value,source:$('key-source').value,
+  syncModel();
+  action('key-save',async()=>{
+    const provider=$('key-provider').value, workspace=key;
+    if(provider==='ollama'){
+      setModelPreset(provider);notify('Ollama selected for the next run.');return;
+    }
+    const entered=$('api-key').value;$('api-key').value='';
+    credentials=await get('/api/credentials',{provider,source:$('key-source').value,
       service:$('key-service').value,key:entered,remember:$('key-remember').checked});
-    $('key-remember').checked=false;renderCredentials();notify('Credential source saved.');});
+    if(key===workspace&&$('key-provider').value===provider){
+      setModelPreset(provider);notify('Credential source saved and provider selected for the next run.');
+    }
+  });
   action('key-clear',async()=>{credentials=await get('/api/credentials',{provider:$('key-provider').value,source:'environment',clear:true});renderCredentials();notify('Session key cleared.');});
   action('estimate',async()=>{const e=await get(api('estimate'),readForm('discovery'));$('estimate-result').textContent=`${e.cached} cached · ${e.new} new pairs across ${e.unique_inputs} unique texts.`;});
   action('preview',async()=>renderPreview(await get(api('preview'),readForm('filters'))));
