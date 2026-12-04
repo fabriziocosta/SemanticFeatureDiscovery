@@ -188,9 +188,8 @@ function renderState(){
   $('top-summary').textContent=`${state.count.toLocaleString()} documents${latest?` · ${latest.selected.length.toLocaleString()} included · round ${latest.number}`:''}`;
   const busy=startingJob||['running','cancelling'].includes(state.job.status);
   if(!startingJob)renderJob(state.job);
-  for(const id of ['advance','display','delete','preview','reset','estimate'])
+  for(const id of ['advance','display','preview','reset','estimate'])
     $(id).disabled=busy || (id==='advance'&&savingQuestion) || (id==='display'&&!latest) || (id==='estimate'&&!state.review);
-  $('export').href=api('export');
   $('frame').replaceChildren(...state.frames.map(f=>new Option(f.number===0?'Baseline':`Round ${f.number}`,f.number)));
   if(latest){ if(viewNumber===null||!state.frames.some(f=>f.number===viewNumber))viewNumber=latest.number;
     $('frame').value=viewNumber; }
@@ -713,8 +712,6 @@ async function init(){
   action('cancel',async()=>{await get(api('cancel'),{});await refresh(false);});
   $('doc-sort').addEventListener('change',renderDocumentScores);
 
-  action('delete',async()=>{if(!confirm('Delete this saved workspace? Source files will not be changed.'))return;
-    await get(api('delete'),{});clearTimeout(timer);key=null;$('dataset-name').textContent='No dataset open';$('dataset-name').removeAttribute('title');clearDocument();clusterByRound.clear();localStorage.removeItem('sfd-workspace');$('studio').hidden=true;$('top-summary').hidden=true;document.body.classList.remove('has-workspace');await loadWorkspaces();notify('Workspace deleted.');});
   action('edit-cancel',()=>$('editor').close());
   $('edit-form').onsubmit=e=>{e.preventDefault();reviewAction(editId,'edit',{text:$('edit-text').value,decision_rule:$('edit-rule').value}).then(()=>$('editor').close()).catch(err=>notify(err.message,true));};
   await loadWorkspaces();

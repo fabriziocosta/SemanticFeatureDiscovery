@@ -73,8 +73,6 @@ main{padding:clamp(.65rem,1.5vw,1.5rem)}
 
 #analysis-panel h3{font-size:.79rem;margin:.65rem 0 .3rem;color:var(--shade)}
 
-.controls>.maintenance{flex-wrap:nowrap;white-space:nowrap;align-items:stretch;gap:.35rem}
-.controls>.maintenance>*{display:flex;align-items:center;justify-content:center;flex:1 1 auto;text-align:center;min-width:0;padding-inline:.32rem;font-size:.78rem}
 
 #document{display:flex;flex-direction:column;overflow:hidden}
 .reader-head{flex:none}
@@ -312,7 +310,6 @@ main{--settings-width:270px;--studio-gap:.6rem}
 #picker-files button{justify-content:flex-start}
 #picker-files button small{margin-inline-start:auto}
 .question-pencil[data-icon]::before{margin:0}
-.controls>.maintenance>*{white-space:normal}
 [data-icon="arrow-clockwise"]{--action-glyph:"\f116"}
 [data-icon="arrow-counterclockwise"]{--action-glyph:"\f117"}
 [data-icon="arrow-down"]{--action-glyph:"\f128"}
