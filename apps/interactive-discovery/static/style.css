@@ -209,3 +209,10 @@ html{scroll-padding-top:calc(var(--header-height,3.3rem) + .5rem)}
 .doc-score-value{text-align:right;font-variant-numeric:tabular-nums}
 
 .cluster-titles>summary{margin:.25rem 0 .45rem;font-size:.86rem;color:var(--shade)}
+
+#bank-card>summary{display:grid;grid-template-columns:.65rem minmax(0,1fr) auto;align-items:center;gap:.55rem;margin:0;list-style:none}
+#bank-card>summary::-webkit-details-marker{display:none}
+#bank-card>summary::before{content:"";width:.4rem;height:.4rem;border-right:1px solid currentColor;border-bottom:1px solid currentColor;transform:rotate(-45deg)}
+#bank-card[open]>summary::before{transform:rotate(45deg)}
+#bank-card:not([open])>summary{border-bottom:0}
+#bank-card>summary:hover h2{color:var(--accent)}

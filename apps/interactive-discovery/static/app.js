@@ -207,6 +207,11 @@ function renderBank(busy){
   const byId=new Map(original.map(q=>[q.id,q]));
   for(const [id,q] of Object.entries(queued))byId.set(id,q);
   const bank=[...byId.values()];
+  const card=$('bank-card'), reviewScope=review?`${key}/${review.round}`:'';
+  if(reviewScope&&card.dataset.reviewScope!==reviewScope)card.open=true;
+  card.dataset.reviewScope=reviewScope;
+  $('bank-summary').textContent=review?'Ready for review':bank.length?`${bank.length} questions`:'';
+
   const open=new Set([...dst.querySelectorAll('details[data-question][open]')].map(d=>d.dataset.question));
   $('estimate').hidden=!review;
   if(!review)$('estimate-result').textContent='';

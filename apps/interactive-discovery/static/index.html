@@ -63,10 +63,11 @@
         </details>
         <details id="map-metrics" hidden><summary id="metrics-title">Round metrics</summary><div id="metrics" class="metrics"></div></details>
       </section>
-      <section class="bank-card" id="bank-card"><div class="card-head"><div><p class="eyebrow">QUESTION BANK</p><h2>Questions by round</h2></div></div>
+      <details class="bank-card" id="bank-card">
+        <summary class="card-head"><h2>Questions by round</h2><span class="hint" id="bank-summary"></span></summary>
         <div class="actions estimate"><button id="estimate">Check score cache</button><span class="hint" id="estimate-result"></span></div><p class="hint" id="review-note">Use Advance round to build the map and generate questions.</p>
         <div id="questions"></div><details><summary>Decision history</summary><ul id="audit"></ul></details>
-      </section>
+      </details>
     </div>
     <aside id="document" hidden><div class="reader-head"><p class="eyebrow">DOCUMENT READER</p>
       <div class="actions"><button id="unpin">Unpin</button><button id="close-document">Close</button></div></div>
