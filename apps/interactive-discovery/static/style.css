@@ -51,9 +51,9 @@ main{padding:clamp(.65rem,1.5vw,1.5rem)}
 .source-input{display:flex;gap:.45rem;align-items:center}.source-input input{min-width:0}.source-input button{flex-shrink:0}.saved-workspace{min-width:0}#source-help{margin:.15rem 0 0}
 
 /* Match the corpus filter fields even when a label wraps in the narrower sidebar. */
-#filters{grid-template-columns:repeat(2,minmax(0,1fr))}
-#filters>label:not(.check){display:flex;flex-direction:column;justify-content:flex-end;min-width:0}
-#filters input[type=number],#filters select{display:block;height:2.2rem;min-height:2.2rem;font-size:.875rem}
+#filters,#advanced-filter-fields{grid-template-columns:repeat(2,minmax(0,1fr))}
+#filters>label:not(.check),#advanced-filter-fields>label:not(.check){display:flex;flex-direction:column;justify-content:flex-end;min-width:0}
+#filters input[type=number],#filters select,#advanced-filter-fields input[type=number]{display:block;height:2.2rem;min-height:2.2rem;font-size:.875rem}
 #filters select{appearance:none;padding-right:1.15rem;background:
   linear-gradient(45deg,transparent 50%,var(--shade) 50%) right .65rem center / .27rem .27rem no-repeat,
   linear-gradient(135deg,var(--shade) 50%,transparent 50%) right .38rem center / .27rem .27rem no-repeat,white}
@@ -98,8 +98,6 @@ main{padding:clamp(.65rem,1.5vw,1.5rem)}
 
 .progress-times{display:flex;justify-content:space-between;gap:.5rem;margin-top:.25rem;color:var(--shade);font-size:.72rem;font-variant-numeric:tabular-nums;text-align:left;line-height:1.3}
 .progress-times>:last-child{text-align:right}
-
-/* Keep job actions outside details so they remain operable while settings are collapsed. */
 
 .intake{grid-template-columns:minmax(0,2fr) minmax(11rem,1fr);align-items:start;gap:.85rem}
 .intake-source,.intake-credentials{min-width:0}
@@ -155,3 +153,25 @@ html{scroll-padding-top:calc(var(--header-height,3.3rem) + .5rem)}
 #picker-files button small{color:var(--shade);white-space:nowrap}
 .picker-footer{justify-content:space-between;margin-top:.75rem}
 @media(max-width:540px){#dataset-form .source-input{flex-wrap:wrap}#source-path{flex:1 0 100%}}
+
+/* Keep the map, legend, and next review surface together on normal laptop screens. */
+.plot{width:min(100%,clamp(19rem,calc(100dvh - 33rem),41rem));border:1px solid #e2e8e4;border-radius:.42rem;background:white}
+#map-card .card-head .toolbar{gap:.4rem .6rem;align-items:end;background:#f5f8f6;border:1px solid #e0e7e1;border-radius:.45rem;padding:.4rem .55rem}
+#map-card .toolbar label{flex:1 1 7rem;min-width:0;max-width:12rem}
+#map-card .toolbar select{margin-top:.14rem}
+#map-card .card-head{gap:.55rem;padding:.7rem .85rem}
+#map-title{display:inline-block;background:#e7f3ec;color:#145648;padding:.17rem .47rem;border-radius:.28rem}
+#map-metrics{margin:.25rem .85rem .7rem;border-top:1px solid var(--line);padding-top:.35rem}
+#map-metrics>summary{color:var(--shade);margin:.25rem 0;font-size:.78rem}
+#map-metrics .metrics{padding:.12rem 0 .3rem}
+#advanced-filters{border-bottom:0;border-top:1px solid #e1e8e2;padding:.28rem 0 .08rem;margin-top:.55rem}
+#advanced-filters>summary{margin:.22rem 0 .36rem;color:var(--shade);font-size:.78rem}
+.settings-group h2{padding:.35rem .5rem;background:#f0f5f1;border-radius:.26rem}
+.settings-group details[open]>summary{color:var(--accent)}
+.has-workspace .intake{padding:.5rem .72rem}
+.has-workspace .intro{margin-bottom:.65rem}
+.has-workspace #source-help{margin-top:.12rem}
+@media(min-width:1181px){.studio:not(.has-reader){grid-template-columns:minmax(0,1fr) minmax(270px,298px)}}
+@media(max-width:650px){.plot{width:100%}.map-actions{width:100%;align-items:stretch}.map-actions>button{flex:1}}
+
+#job-progress[hidden]~#phase{margin-top:0}

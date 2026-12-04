@@ -55,7 +55,8 @@
           <button id="detail-toggle" aria-expanded="false">Document panel</button>
         </div></div>
         <div class="maps" id="maps"><div class="plot" id="plot"></div><div class="plot" id="comparison" hidden></div></div>
-        <p class="hint map-hint">Click or double-click a legend entry to isolate its group. Click the isolated entry again to show all groups.</p><div id="metrics" class="metrics"></div>
+        <p class="hint map-hint">Click a legend group to isolate it. Click it again to restore the others.</p>
+        <details id="map-metrics" hidden><summary id="metrics-title">Round metrics</summary><div id="metrics" class="metrics"></div></details>
       </section>
       <section class="bank-card" id="bank-card"><div class="card-head"><div><p class="eyebrow">QUESTION BANK</p><h2>Questions by round</h2></div></div>
         <div class="actions estimate"><button id="estimate">Check score cache</button><span class="hint" id="estimate-result"></span></div><p class="hint" id="review-note">Use Advance round to build the map and generate questions.</p>
@@ -79,17 +80,21 @@
           </select></label>
           <label id="document-limit-value">Maximum<input type="number" id="max_documents" min="0" disabled hidden><input type="number" id="per_class" min="0" disabled hidden></label>
           <label>Max classes<input type="number" id="max_classes" min="0"></label>
-          <label>Outlier percentile<input type="number" id="outlier_percent" min="0" max="50"></label>
           <label>Discovery mode<select id="mode"><option>unsupervised</option><option>supervised</option></select></label>
-          <label>Sampling seed<input type="number" id="seed" min="0"></label>
-          <label class="check"><input type="checkbox" id="folder_labels"> Use category folders as labels</label>
-          <label class="check"><input type="checkbox" id="outliers_on"> Apply outlier exclusion</label>
         </div>
+        <details id="advanced-filters"><summary>Advanced filters</summary>
+          <div class="form-grid" id="advanced-filter-fields">
+            <label>Outlier percentile<input type="number" id="outlier_percent" min="0" max="50"></label>
+            <label>Sampling seed<input type="number" id="seed" min="0"></label>
+            <label class="check"><input type="checkbox" id="folder_labels"> Use category folders as labels</label>
+            <label class="check"><input type="checkbox" id="outliers_on"> Apply outlier exclusion</label>
+          </div>
+        </details>
         <p class="hint" id="limit-hint">Limits cap available documents; they do not add any. Zero means no cap.</p>
         <div class="actions"><button id="preview">Preview filters</button><button id="reset">Reset</button></div>
         <div id="preview-result" class="hint"></div>
       </details>
-      <details id="display-settings" open><summary>Display</summary><div class="form-grid" id="display-fields"></div>
+      <details id="display-settings"><summary>Display</summary><div class="form-grid" id="display-fields"></div>
       <button id="display">Redraw map</button></details>
       </section>
       <section class="settings-group"><h2>Discovery settings</h2>

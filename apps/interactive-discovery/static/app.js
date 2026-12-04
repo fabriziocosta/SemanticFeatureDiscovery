@@ -85,7 +85,7 @@ async function selectWorkspace(id, initial=null){
   $('preview-result').replaceChildren();$('questions').replaceChildren();
   if(state.summary)renderPreview(state.summary);
   initControls(state); await loadWorkspaces();
-  notify(state.warnings.length?state.warnings.join(' · '):'Workspace ready.');
+  notify(state.warnings.length?state.warnings.join(' · '):state.job.phase?'':'Workspace ready.');
   await refresh(true);
 }
 function renderPreview(p){
@@ -299,7 +299,7 @@ async function loadDocument(row,num){
   if(pinned!==null)$('doc-text').parentElement.scrollTop=0;
   $('doc-features').replaceChildren(...(item.features??[]).map(q=>el('p',`${q.text} · applicability ${q.applicability?.toFixed(2)??'missing'} · product ${q.product?.toFixed(2)??'missing'}`)));
 }
-function draw(id,frame){
+function draw(id,frame,showTitle=false){
   const ui=$(id), groups=new Map();
   const kind=$('colors').value;
   for(const p of frame.points){
@@ -313,7 +313,7 @@ function draw(id,frame){
      color:name==='Noise'?'#a8ada5':palette[i%palette.length],opacity:.84}}));
   // Equal total margins keep the plotting area square as well as the outer figure.
   Plotly.react(ui,data,{paper_bgcolor:'#ffffff',plot_bgcolor:'#ffffff',margin:{t:32,b:60,l:46,r:46,autoexpand:false},
-    title:{text:frame.number===0?'TF-IDF baseline':`Semantic round ${frame.number}`,font:{size:14}},
+    ...(showTitle?{title:{text:frame.number===0?'TF-IDF baseline':`Round ${frame.number}`,font:{size:13}}}:{}),
     xaxis:{zeroline:false,showgrid:false,showticklabels:false},yaxis:{zeroline:false,showgrid:false,showticklabels:false,scaleanchor:'x',scaleratio:1},
     legend:{orientation:'h',x:.5,xanchor:'center',y:-.02,yanchor:'top',font:{size:10},maxheight:50,itemclick:'toggleothers',itemdoubleclick:'toggleothers'},hovermode:'closest',uirevision:`${key}/${frame.number}`},
     {responsive:true,displaylogo:false}).then(()=>{
@@ -329,6 +329,9 @@ function draw(id,frame){
 }
 function renderMetrics(m={}){
   const dst=$('metrics');dst.replaceChildren();
+  const counts=m.clusters===undefined?'':`${m.clusters} clusters · ${(100*m.coverage).toFixed(1)}% assigned`;
+  $('metrics-title').textContent=counts?counts+(m.evaluation?' · Evaluation':' · Details'):'Round metrics';
+
   if(m.clusters!==undefined)dst.append(el('p',`${m.clusters} clusters · ${(m.coverage*100).toFixed(1)}% assigned${m.transition_ari===undefined?'':` · transition ARI ${m.transition_ari.toFixed(3)}`}`));
   if(m.evaluation?.notice)dst.append(el('p',m.evaluation.notice));
   if(m.evaluation?.representations){
@@ -343,15 +346,16 @@ function renderMetrics(m={}){
     for(const q of m.question_coverage)ul.append(el('li',`${bank.find(item=>item.id===q.id)?.text??q.id} · ${(100*q.assessable_fraction).toFixed(1)}%`));
     dst.append(list);
   }
+  $('map-metrics').hidden=!dst.childElementCount;
 }
 async function renderMaps(){
   const latest=state.frames.at(-1);
   if(!latest){if($('plot').data)Plotly.purge($('plot'));$('plot').replaceChildren();$('comparison').hidden=true;renderMetrics();return;}
   const frame=await get(api(`view?round=${viewNumber}`));
   $('map-title').textContent=frame.number===0?'Baseline':`Round ${frame.number}`;
-  draw('plot',frame);renderMetrics(frame.metrics);
   $('comparison').hidden=compareNumber===null||compareNumber===viewNumber;
-  if(!$('comparison').hidden)draw('comparison',await get(api(`view?round=${compareNumber}`)));
+  draw('plot',frame,!$('comparison').hidden);renderMetrics(frame.metrics);
+  if(!$('comparison').hidden)draw('comparison',await get(api(`view?round=${compareNumber}`)),true);
 }
 async function refresh(redraw=false){
   clearTimeout(timer);
