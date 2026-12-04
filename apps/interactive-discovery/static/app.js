@@ -83,6 +83,8 @@ async function selectWorkspace(id, initial=null){
   clearDocument();clusterByRound.clear();viewNumber=null;compareNumber=null;
   $('studio').hidden=false;document.body.classList.add('has-workspace');$('top-summary').hidden=false;
   $('source-path').value=state.dataset_path??'';
+  $('dataset-name').textContent=state.name;
+  $('dataset-name').title=state.dataset_path??state.name;
   $('dataset').textContent=`${state.name} · ${state.count} documents`;
   $('preview-result').replaceChildren();$('questions').replaceChildren();
   if(state.summary)renderPreview(state.summary);
@@ -650,6 +652,7 @@ async function init(){
       notify('Checking the dataset and its saved results…');
       const {workspace,reused}=await get('/api/dataset',{path:$('source-path').value});
       await selectWorkspace(workspace.id,workspace);
+      $('dataset-path-panel').open=false;
       const message=reused?'Opened existing dataset workspace.':'Opened dataset. Advance a round to begin.';
       notify([message,...workspace.warnings].join(' · '));
     }catch(e){notify(e.message,true);}finally{button.disabled=false;$('browse-dataset').disabled=false;}
@@ -675,7 +678,7 @@ async function init(){
   $('doc-sort').addEventListener('change',renderDocumentScores);
 
   action('delete',async()=>{if(!confirm('Delete this saved workspace? Source files will not be changed.'))return;
-    await get(api('delete'),{});clearTimeout(timer);key=null;clearDocument();clusterByRound.clear();localStorage.removeItem('sfd-workspace');$('studio').hidden=true;$('top-summary').hidden=true;document.body.classList.remove('has-workspace');await loadWorkspaces();notify('Workspace deleted.');});
+    await get(api('delete'),{});clearTimeout(timer);key=null;$('source-path').value='';$('dataset-name').textContent='No dataset open';$('dataset-name').removeAttribute('title');clearDocument();clusterByRound.clear();localStorage.removeItem('sfd-workspace');$('studio').hidden=true;$('top-summary').hidden=true;document.body.classList.remove('has-workspace');await loadWorkspaces();notify('Workspace deleted.');});
   action('edit-cancel',()=>$('editor').close());
   $('edit-form').onsubmit=e=>{e.preventDefault();reviewAction(editId,'edit',{text:$('edit-text').value,decision_rule:$('edit-rule').value}).then(()=>$('editor').close()).catch(err=>notify(err.message,true));};
   await loadWorkspaces();

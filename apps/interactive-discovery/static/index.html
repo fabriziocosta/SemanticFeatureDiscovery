@@ -30,15 +30,19 @@
 <main>
   <section class="intro"><div><p class="eyebrow">DOCUMENT EXPLORER</p><h1>Find what separates<br>your documents.</h1><p>Build a lexical map, then refine it with questions you can inspect, edit, and test.</p></div>
     <div class="intake">
-      <div class="intake-source">
-        <form id="dataset-form">
-          <label for="source-path">Local dataset</label>
-          <div class="source-input"><input id="source-path" required spellcheck="false" autocomplete="off" placeholder="/path/to/text-folder or dataset.zip" aria-describedby="source-help"><button type="button" id="browse-dataset">Browse…</button><button type="submit" class="primary" id="open-dataset">Open dataset</button></div>
-          <p class="hint" id="source-help">Browse for a folder or ZIP on this computer, or paste its path.</p>
-        </form>
-        <details class="saved-workspace"><summary>Previous runs</summary><select id="workspace" aria-label="Previous runs"><option value="">Choose a previous run</option></select></details>
+      <div class="dataset-toolbar">
+        <div class="dataset-identity"><p class="eyebrow">LOCAL DATASET</p><h2 id="dataset-name">No dataset open</h2></div>
+        <button type="button" id="browse-dataset" class="primary">Browse…</button>
       </div>
-      <details class="intake-credentials" id="api-credentials"><summary>API credentials</summary>
+      <div class="intake-options">
+        <details id="dataset-path-panel"><summary>Enter path</summary>
+          <form id="dataset-form">
+            <label for="source-path">Folder or ZIP path</label>
+            <div class="source-input"><input id="source-path" required spellcheck="false" autocomplete="off" placeholder="/path/to/dataset.zip"><button type="submit" id="open-dataset">Open</button></div>
+          </form>
+        </details>
+        <details class="saved-workspace"><summary>Previous runs</summary><select id="workspace" aria-label="Previous runs"><option value="">Choose a previous run</option></select></details>
+        <details class="intake-credentials" id="api-credentials"><summary>API credentials</summary>
         <p class="hint">Ollama needs no key. Keys never appear in exports.</p>
         <label>Provider<select id="key-provider"><option>openai</option><option>openrouter</option></select></label>
         <label>Key source<select id="key-source"><option value="environment">Environment variable</option><option value="keychain">macOS Keychain</option><option value="manual">Enter for this session</option></select></label>
@@ -47,7 +51,8 @@
         <label class="check"><input id="key-remember" type="checkbox"> Save to macOS Keychain</label></div>
         <div class="actions"><button id="key-save">Use this source</button><button id="key-clear">Clear session key</button></div>
         <p class="hint" id="credential-note"></p>
-      </details>
+        </details>
+      </div>
     </div>
   </section>
   <section class="studio" id="studio" hidden>
