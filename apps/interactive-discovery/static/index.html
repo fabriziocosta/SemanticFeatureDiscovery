@@ -55,8 +55,19 @@
           <label>Round<select id="frame"></select></label><label>Compare with<select id="compare"></select></label><label>Color by<select id="colors"><option value="cluster">Cluster</option><option value="label">Supplied label</option><option value="none">None</option></select></label>
           <button id="detail-toggle" aria-expanded="false">Document panel</button>
         </div></div>
-        <div class="maps" id="maps"><div class="plot" id="plot"></div><div class="plot" id="comparison" hidden></div></div>
-        <p class="hint map-hint">Click a legend group to isolate it. Click it again to restore the others.</p>
+        <div class="maps" id="maps">
+          <div class="map-pane" id="plot-pane">
+            <ul class="cluster-name-key" id="plot-names" aria-label="Cluster names" hidden></ul>
+            <div class="plot" id="plot"></div>
+            <div class="cluster-selectors" id="plot-selectors" role="group" aria-label="Filter clusters" hidden></div>
+          </div>
+          <div class="map-pane" id="comparison-pane" hidden>
+            <ul class="cluster-name-key" id="comparison-names" aria-label="Comparison cluster names" hidden></ul>
+            <div class="plot" id="comparison" hidden></div>
+            <div class="cluster-selectors" id="comparison-selectors" role="group" aria-label="Filter comparison clusters" hidden></div>
+          </div>
+        </div>
+        <p class="hint map-hint" id="map-hint">Click a legend group to isolate it. Click it again to restore the others.</p>
         <details id="map-metrics" hidden><summary id="metrics-title">Round metrics</summary><div id="metrics" class="metrics"></div></details>
       </section>
       <details class="bank-card" id="cluster-titles" hidden>

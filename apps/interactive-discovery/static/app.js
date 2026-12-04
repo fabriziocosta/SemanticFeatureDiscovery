@@ -345,6 +345,46 @@ async function loadDocument(row,num){
   $('doc-text').parentElement.scrollTop=0;
   renderDocumentScores(item.features??[]);
 }
+function clusterLegend(id, entries, byCluster, scope){
+  const ui=$(id), pane=$(`${id}-pane`), names=$(`${id}-names`), selectors=$(`${id}-selectors`);
+  pane.classList.toggle('with-cluster-legend',byCluster);
+  names.hidden=selectors.hidden=!byCluster;
+  if(!byCluster){names.replaceChildren();selectors.replaceChildren();ui.clusterLegend=null;return null;}
+  const previous=ui.clusterLegend;
+  const selection={scope,isolated:previous?.scope===scope&&entries.some(e=>e.group===previous.isolated)
+    ?previous.isolated:null};
+  ui.clusterLegend=selection;
+  const dot=color=>{const d=el('span');d.className='cluster-legend-dot';d.style.backgroundColor=color;
+    d.setAttribute('aria-hidden','true');return d;};
+  names.replaceChildren(...entries.map(entry=>{
+    const row=el('li'), caption=el('span',entry.title||entry.label);
+    const badge=el('strong',entry.short);badge.className='cluster-legend-number';
+    row.append(dot(entry.color),badge,caption);return row;
+  }));
+  const buttons=entries.map(entry=>{
+    const button=el('button');button.type='button';
+    button.append(dot(entry.color),el('span',entry.short));
+    button.title=entry.title?`${entry.label}: ${entry.title}`:entry.label;
+    button.setAttribute('aria-label',entry.label);
+    button.onclick=event=>{
+      if(event.detail>1||ui.clusterLegend!==selection||!ui.data)return;
+      selection.isolated=selection.isolated===entry.group?null:entry.group;
+      const shown=entries.map(e=>selection.isolated===null||e.group===selection.isolated);
+      updateButtons();
+      Plotly.restyle(ui,{visible:shown}).catch(e=>notify(e.message,true));
+    };
+    return button;
+  });
+  function updateButtons(){
+    for(const [i,b] of buttons.entries()){
+      b.setAttribute('aria-pressed',String(selection.isolated===entries[i].group));
+      b.classList.toggle('muted',selection.isolated!==null&&selection.isolated!==entries[i].group);
+    }
+  }
+  selectors.replaceChildren(...buttons);
+  updateButtons();
+  return selection.isolated;
+}
 function draw(id,frame,showTitle=false){
   const ui=$(id), groups=new Map();
   const kind=$('colors').value, byCluster=kind==='cluster'&&frame.clustered;
@@ -354,20 +394,27 @@ function draw(id,frame,showTitle=false){
     if(!groups.has(c))groups.set(c,[]);
     groups.get(c).push(p);
   }
-  const data=[...groups].sort(([a],[b])=>byCluster?a-b:a.localeCompare(b)).map(([group,p],i)=>{
-    const fallback=byCluster?(group<0?'Noise':`Cluster ${group+1}`):group;
-    const title=byCluster?titles.get(group):null;
-    const name=title?`${fallback}: ${title}`:fallback;
-    return {type:'scattergl',mode:'markers',name:safe(name),uid:`${kind}:${group}`,
-      x:p.map(d=>d.x),y:p.map(d=>d.y),text:p.map(d=>safe(d.title)),customdata:p.map(d=>d.row),
-      hovertemplate:'%{text}<extra></extra>',marker:{size:Math.max(4,Math.min(10,150/Math.sqrt(frame.points.length))),
-      color:byCluster&&group<0?'#a8ada5':palette[(byCluster?group:i)%palette.length],opacity:.84}};
-  });
+  const entries=[...groups].sort(([a],[b])=>byCluster?(a<0)-(b<0)||a-b:a.localeCompare(b))
+    .map(([group,points],i)=>({group,points,label:byCluster?(group<0?'Noise':`Cluster ${group+1}`):group,
+      short:byCluster?(group<0?'Noise':String(group+1)):group,
+      title:byCluster?titles.get(group):null,
+      color:byCluster&&group<0?'#a8ada5':palette[(byCluster?group:i)%palette.length]}));
+  const isolated=clusterLegend(id,entries,byCluster,`${key}/${frame.number}`);
+  if(id==='plot')$('map-hint').textContent=byCluster
+    ?'Click a number to isolate its cluster. Click it again to restore all points.'
+    :'Click a legend group to isolate it. Click it again to restore the others.';
+  const data=entries.map(({group,points:p,label,short,color})=>({
+    type:'scattergl',mode:'markers',name:safe(byCluster?short:label),uid:`${kind}-${Array.from(String(group),c=>c.codePointAt(0).toString(16)).join("-")}`,
+    ...(byCluster?{visible:isolated===null||isolated===group}:{}),
+    x:p.map(d=>d.x),y:p.map(d=>d.y),text:p.map(d=>safe(d.title)),customdata:p.map(d=>d.row),
+    hovertemplate:'%{text}<extra></extra>',marker:{size:Math.max(4,Math.min(10,150/Math.sqrt(frame.points.length))),
+    color,opacity:.84}
+  }));
   // Equal total margins keep the plotting area square as well as the outer figure.
   Plotly.react(ui,data,{paper_bgcolor:'#ffffff',plot_bgcolor:'#ffffff',margin:{t:32,b:60,l:46,r:46,autoexpand:false},
     ...(showTitle?{title:{text:frame.number===0?'TF-IDF baseline':`Round ${frame.number}`,font:{size:13}}}:{}),
     xaxis:{zeroline:false,showgrid:false,showticklabels:false},yaxis:{zeroline:false,showgrid:false,showticklabels:false,scaleanchor:'x',scaleratio:1},
-    legend:{orientation:'h',x:.5,xanchor:'center',y:-.02,yanchor:'top',font:{size:10},maxheight:50,itemclick:'toggleothers',itemdoubleclick:'toggleothers'},hovermode:'closest',uirevision:`${key}/${frame.number}`},
+    showlegend:!byCluster,legend:{orientation:'h',x:.5,xanchor:'center',y:-.02,yanchor:'top',font:{size:10},maxheight:50,itemclick:'toggleothers',itemdoubleclick:'toggleothers'},hovermode:'closest',uirevision:`${key}/${frame.number}`},
     {responsive:true,displaylogo:false}).then(()=>{
     if(ui.removeAllListeners){ui.removeAllListeners('plotly_hover');ui.removeAllListeners('plotly_click');}
     ui.on('plotly_hover',evt=>{
@@ -449,11 +496,11 @@ let mapRequestId=0;
 async function renderMaps(){
   const request=++mapRequestId;
   const latest=state.frames.at(-1);
-  if(!latest){if($('plot').data)Plotly.purge($('plot'));$('plot').replaceChildren();$('comparison').hidden=true;renderMetrics();renderClusterProfiles();return;}
+  if(!latest){if($('plot').data)Plotly.purge($('plot'));$('plot').replaceChildren();clusterLegend('plot',[],false,'');$('comparison').hidden=$('comparison-pane').hidden=true;renderMetrics();renderClusterProfiles();return;}
   const frame=await get(api(`view?round=${viewNumber}`));
   if(request!==mapRequestId)return;
   $('map-title').textContent=frame.number===0?'Baseline':`Round ${frame.number}`;
-  $('comparison').hidden=compareNumber===null||compareNumber===viewNumber;
+  $('comparison').hidden=$('comparison-pane').hidden=compareNumber===null||compareNumber===viewNumber;
   draw('plot',frame,!$('comparison').hidden);renderMetrics(frame.metrics);renderClusterProfiles(frame);
   if(!$('comparison').hidden){
     const compare=await get(api(`view?round=${compareNumber}`));
