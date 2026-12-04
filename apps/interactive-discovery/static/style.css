@@ -103,18 +103,20 @@ main{padding:clamp(.65rem,1.5vw,1.5rem)}
 .dataset-identity{min-width:0}
 .dataset-identity .eyebrow{font-size:.64rem;letter-spacing:.12em}
 #dataset-name{margin:.12rem 0 0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:730 1.08rem/1.3 system-ui,sans-serif}
-#browse-dataset{flex:none}
+
 .intake-options{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));background:#f4f7fb;border-top:1px solid var(--line)}
 .intake-options>details{min-width:0;padding:0 .75rem}
-.intake-options>details+details{border-inline-start:1px solid var(--line)}
-.intake-options>details>summary{display:flex;align-items:center;gap:.34rem;list-style:none;margin:0;padding:.48rem 0;font-size:.78rem;color:var(--shade)}
+.intake-options>*+details{border-inline-start:1px solid var(--line)}
+.intake-options>details>summary,.intake-options>#browse-dataset{display:flex;align-items:center;gap:.34rem;list-style:none;margin:0;padding:.48rem 0;font-size:.78rem;color:var(--shade)}
+.intake-options>#browse-dataset{border:0;border-radius:0;background:transparent;padding-inline:.75rem;text-align:left;min-width:0;align-self:start}
+.intake-options>#browse-dataset:hover:not(:disabled){background:#e8eef5}
 .intake-options>details>summary::-webkit-details-marker{display:none}
 .intake-options>details>summary::after{content:"";flex:none;width:.36rem;height:.36rem;margin-inline-start:auto;border-right:1px solid currentColor;border-bottom:1px solid currentColor;transform:rotate(-45deg)}
 .intake-options>details[open]>summary::after{transform:rotate(45deg)}
 .intake-options>details[open]{padding-bottom:.65rem}
 .intake-options>details[open]>summary{color:var(--accent)}
 .intake-options>details:focus-within>summary{color:var(--accent)}
-.intake-options #dataset-form,.intake-options #workspace{margin:.12rem 0 0}
+.intake-options #workspace{margin:.12rem 0 0}
 
 /* Keep the disclosure strip compact; its credential form is a distinct surface. */
 .intake-options:has(>#api-credentials[open]){grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,2.2fr)}
@@ -130,10 +132,10 @@ main{padding:clamp(.65rem,1.5vw,1.5rem)}
 .credential-actions{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:.35rem;margin-inline-start:auto}
 .credential-actions button{padding:.33rem .55rem;font-size:.75rem}
 @media(max-width:620px){
-  .intake-options>details{padding-inline:.5rem}
-  .intake-options>details>summary{font-size:.74rem}
+  .intake-options>details,.intake-options>#browse-dataset{padding-inline:.5rem}
+  .intake-options>details>summary,.intake-options>#browse-dataset{font-size:.74rem}
   .intake-options:has(>details[open]),.intake-options:has(>#api-credentials[open]){grid-template-columns:minmax(0,1fr)}
-  .intake-options:has(>details[open])>details+details{border-inline-start:0;border-top:1px solid var(--line)}
+  .intake-options:has(>details[open])>*+details{border-inline-start:0;border-top:1px solid var(--line)}
 }
 
 .settings-group+.settings-group{margin-top:1rem}
@@ -179,7 +181,7 @@ html{scroll-padding-top:calc(var(--header-height,3.3rem) + .5rem)}
 #picker-files button span{min-width:0;overflow-wrap:anywhere}
 #picker-files button small{color:var(--shade);white-space:nowrap}
 .picker-footer{justify-content:space-between;margin-top:.75rem}
-@media(max-width:540px){#dataset-form .source-input{flex-wrap:wrap}#source-path{flex:1 0 100%}}
+
 
 /* Keep the map, legend, and next review surface together on normal laptop screens. */
 .plot{border:1px solid #e0e7ef;border-radius:.21rem;background:white}
@@ -336,8 +338,8 @@ main{--settings-width:270px;--studio-gap:.6rem}
 [data-icon="trash"]{--action-glyph:"\f5de"}
 [data-icon="x-lg"]{--action-glyph:"\f659"}
 
-.intake-options summary[data-icon]::before{margin:0;color:var(--accent)}
-@media(max-width:420px){.intake-options>details>summary{gap:.27rem;font-size:.7rem}.intake-options>details>summary::after{width:.29rem;height:.29rem}}
+.intake-options [data-icon]::before{margin:0;color:var(--accent)}
+@media(max-width:420px){.intake-options>details>summary,.intake-options>#browse-dataset{gap:.27rem;font-size:.7rem}.intake-options>details>summary::after{width:.29rem;height:.29rem}}
 [data-icon="terminal"]{--action-glyph:"\f5c3"}
 [data-icon="clock-history"]{--action-glyph:"\f292"}
 [data-icon="box-arrow-in-right"]{--action-glyph:"\f1be"}

@@ -32,15 +32,9 @@
     <div class="intake">
       <div class="dataset-toolbar">
         <div class="dataset-identity"><p class="eyebrow">LOCAL DATASET</p><h2 id="dataset-name">No dataset open</h2></div>
-        <button type="button" id="browse-dataset" data-icon="folder2-open" class="primary">Browse…</button>
       </div>
       <div class="intake-options">
-        <details id="dataset-path-panel"><summary data-icon="terminal">Enter path</summary>
-          <form id="dataset-form">
-            <label for="source-path">Folder or ZIP path</label>
-            <div class="source-input"><input id="source-path" required spellcheck="false" autocomplete="off" placeholder="/path/to/dataset.zip"><button type="submit" id="open-dataset" data-icon="box-arrow-in-right">Open</button></div>
-          </form>
-        </details>
+        <button type="button" id="browse-dataset" data-icon="folder2-open" aria-haspopup="dialog">Browse…</button>
         <details class="saved-workspace"><summary data-icon="clock-history">Previous runs</summary><select id="workspace" aria-label="Previous runs"><option value="">Choose a previous run</option></select></details>
         <details class="intake-credentials" id="api-credentials"><summary data-icon="key">API credentials</summary>
           <div class="credential-card">
@@ -161,13 +155,13 @@
 <dialog id="dataset-picker" aria-labelledby="dataset-picker-title">
   <h2 id="dataset-picker-title">Choose a dataset</h2>
   <form id="picker-path-form">
-    <label for="picker-path">Folder path</label>
+    <label for="picker-path">Folder or ZIP path</label>
     <div class="source-input"><input id="picker-path" spellcheck="false" autocomplete="off"><button type="submit" data-icon="arrow-right">Go</button></div>
   </form>
   <div class="actions picker-navigation"><button type="button" id="picker-home" data-icon="house">Home</button><button type="button" id="picker-up" data-icon="arrow-up" disabled>Up one folder</button></div>
   <p class="hint" role="status" id="picker-status"></p>
   <ul id="picker-files" aria-label="Folders and ZIP files"></ul>
-  <div class="actions picker-footer"><button id="picker-cancel" data-icon="x-lg" type="button">Cancel</button><button type="button" class="primary" id="picker-open-folder" data-icon="folder-check" disabled>Open this folder</button></div>
+  <div class="actions picker-footer"><button id="picker-cancel" data-icon="x-lg" type="button">Cancel</button><button type="button" class="primary" id="picker-open-folder" data-icon="folder-check" disabled>Open dataset</button></div>
 </dialog>
 <dialog id="editor"><form id="edit-form"><h2>Edit question</h2><label>Question<textarea id="edit-text" required></textarea></label><label>Evidence rule<textarea id="edit-rule" required></textarea></label><div class="actions"><button type="button" id="edit-cancel" data-icon="x-lg">Cancel</button><button class="primary" type="submit" data-icon="floppy">Save new revision</button></div></form></dialog>
 </body>

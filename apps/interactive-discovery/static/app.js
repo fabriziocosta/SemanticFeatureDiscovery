@@ -92,7 +92,6 @@ async function selectWorkspace(id, initial=null){
   state=initial??await get(api(''));
   clearDocument();clusterByRound.clear();viewNumber=null;compareNumber=null;
   $('studio').hidden=false;document.body.classList.add('has-workspace');$('top-summary').hidden=false;
-  $('source-path').value=state.dataset_path??'';
   $('dataset-name').textContent=state.name;
   $('dataset-name').title=state.dataset_path??state.name;
   $('dataset').textContent=`${state.name} · ${state.count} documents`;
@@ -616,11 +615,19 @@ function credentialFields(){
   $('key-remember').disabled=local||!credentials[provider].keychain_available;
 }
 let pickerFolder=null, pickerToken=0;
-function usePickedDataset(path){
-  if(!path)return;
-  $('source-path').value=path;
+async function usePickedDataset(path){
+  path=path?.trim();
+  const browse=$('browse-dataset');
+  if(!path||browse.disabled)return;
   $('dataset-picker').close();
-  $('dataset-form').requestSubmit();
+  browse.disabled=true;
+  try{
+    notify('Checking the dataset and its saved results…');
+    const {workspace,reused}=await get('/api/dataset',{path});
+    await selectWorkspace(workspace.id,workspace);
+    const message=reused?'Opened existing dataset workspace.':'Opened dataset. Advance a round to begin.';
+    notify([message,...workspace.warnings].join(' · '));
+  }finally{browse.disabled=false;}
 }
 async function browseDataset(path){
   const token=++pickerToken;
@@ -641,7 +648,7 @@ async function browseDataset(path){
       button.type='button';
       button.dataset.icon=entry.kind==='folder'?'folder2-open':'file-earmark-zip';
       button.append(el('span',entry.name),el('small',entry.kind==='folder'?'Folder ›':'ZIP'));
-      button.onclick=entry.kind==='folder'?()=>browseDataset(entry.path):()=>usePickedDataset(entry.path);
+      button.onclick=entry.kind==='folder'?()=>browseDataset(entry.path):()=>usePickedDataset(entry.path).catch(e=>notify(e.message,true));
       row.append(button);return row;
     });
     files.replaceChildren(...rows);files.scrollTop=0;
@@ -649,6 +656,7 @@ async function browseDataset(path){
     if(token!==pickerToken||!$('dataset-picker').open)return;
     status.textContent=e.message;status.classList.add('error');
     $('picker-up').disabled=!pickerFolder?.parent;
+    $('picker-open-folder').disabled=!$('picker-path').value.trim();
   }
 }
 async function init(){
@@ -665,28 +673,18 @@ async function init(){
     if(!['profile','allow_hosted','review_questions','title_representatives'].includes(k))$(`${section}-fields`).append(field(section,k,v));
   action('browse-dataset',()=>{
     pickerFolder=null;
-    $('picker-path').value=$('source-path').value;
+    const path=key?state?.dataset_path:null;
+    $('picker-path').value=path??'';
     $('dataset-picker').showModal();
-    return browseDataset($('source-path').value||null);
+    return browseDataset(path);
   });
   action('picker-home',()=>browseDataset(null));
   action('picker-up',()=>browseDataset(pickerFolder?.parent));
-  action('picker-open-folder',()=>usePickedDataset(pickerFolder?.path));
+  action('picker-open-folder',()=>usePickedDataset($('picker-path').value));
   action('picker-cancel',()=>$('dataset-picker').close());
   $('dataset-picker').addEventListener('close',()=>{pickerToken++;});
+  $('picker-path').oninput=()=>{$('picker-open-folder').disabled=!$('picker-path').value.trim();};
   $('picker-path-form').onsubmit=event=>{event.preventDefault();browseDataset($('picker-path').value);};
-  $('dataset-form').onsubmit=async event=>{
-    event.preventDefault();
-    const button=$('open-dataset');button.disabled=true;$('browse-dataset').disabled=true;
-    try{
-      notify('Checking the dataset and its saved results…');
-      const {workspace,reused}=await get('/api/dataset',{path:$('source-path').value});
-      await selectWorkspace(workspace.id,workspace);
-      $('dataset-path-panel').open=false;
-      const message=reused?'Opened existing dataset workspace.':'Opened dataset. Advance a round to begin.';
-      notify([message,...workspace.warnings].join(' · '));
-    }catch(e){notify(e.message,true);}finally{button.disabled=false;$('browse-dataset').disabled=false;}
-  };
   $('document-limit-mode').onchange=applyDocumentLimit;
   $('workspace').onchange=()=>selectWorkspace($('workspace').value).catch(e=>notify(e.message,true));
   $('profile').onchange=()=>{$('discovery-workers').value=$('profile').value==='ollama'?4:6;$('allow_hosted').checked=false;syncModel();};
@@ -716,7 +714,7 @@ async function init(){
   $('doc-sort').addEventListener('change',renderDocumentScores);
 
   action('delete',async()=>{if(!confirm('Delete this saved workspace? Source files will not be changed.'))return;
-    await get(api('delete'),{});clearTimeout(timer);key=null;$('source-path').value='';$('dataset-name').textContent='No dataset open';$('dataset-name').removeAttribute('title');clearDocument();clusterByRound.clear();localStorage.removeItem('sfd-workspace');$('studio').hidden=true;$('top-summary').hidden=true;document.body.classList.remove('has-workspace');await loadWorkspaces();notify('Workspace deleted.');});
+    await get(api('delete'),{});clearTimeout(timer);key=null;$('dataset-name').textContent='No dataset open';$('dataset-name').removeAttribute('title');clearDocument();clusterByRound.clear();localStorage.removeItem('sfd-workspace');$('studio').hidden=true;$('top-summary').hidden=true;document.body.classList.remove('has-workspace');await loadWorkspaces();notify('Workspace deleted.');});
   action('edit-cancel',()=>$('editor').close());
   $('edit-form').onsubmit=e=>{e.preventDefault();reviewAction(editId,'edit',{text:$('edit-text').value,decision_rule:$('edit-rule').value}).then(()=>$('editor').close()).catch(err=>notify(err.message,true));};
   await loadWorkspaces();
