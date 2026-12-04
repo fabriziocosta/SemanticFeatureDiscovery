@@ -474,7 +474,7 @@ function renderClusterProfiles(frame){
   target.dataset.scope=scope;
   const profiles=frame?.cluster_profiles??[];
   $('cluster-titles').hidden=!profiles.length;
-  $('cluster-profiles-title').textContent=profiles.length?`Cluster profiles (${profiles.length})`:'Cluster profiles';
+  $('cluster-summary').textContent=profiles.length?`${profiles.length.toLocaleString()} ${profiles.length===1?'cluster':'clusters'}`:'';
   target.replaceChildren(...profiles.map(profile=>{
     const card=el('details');card.className='cluster-profile';card.dataset.cluster=profile.cluster;
     card.open=open.has(card.dataset.cluster);
