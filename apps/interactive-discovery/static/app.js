@@ -411,10 +411,10 @@ function draw(id,frame,showTitle=false){
     hovertemplate:'%{text}<extra></extra>',marker:{size:Math.max(4,Math.min(10,150/Math.sqrt(frame.points.length))),
     color,opacity:.84}
   }));
-  // Equal total margins keep the plotting area square as well as the outer figure.
+  // Use a wide canvas but keep equal data-unit scaling on both axes.
   Plotly.react(ui,data,{paper_bgcolor:'#ffffff',plot_bgcolor:'#ffffff',margin:{t:32,b:60,l:46,r:46,autoexpand:false},
     ...(showTitle?{title:{text:frame.number===0?'TF-IDF baseline':`Round ${frame.number}`,font:{size:13}}}:{}),
-    xaxis:{zeroline:false,showgrid:false,showticklabels:false},yaxis:{zeroline:false,showgrid:false,showticklabels:false,scaleanchor:'x',scaleratio:1},
+    xaxis:{zeroline:false,showgrid:false,showticklabels:false,constrain:'range'},yaxis:{zeroline:false,showgrid:false,showticklabels:false,scaleanchor:'x',scaleratio:1},
     showlegend:!byCluster,legend:{orientation:'h',x:.5,xanchor:'center',y:-.02,yanchor:'top',font:{size:10},maxheight:50,itemclick:'toggleothers',itemdoubleclick:'toggleothers'},hovermode:'closest',uirevision:`${key}/${frame.number}`},
     {responsive:true,displaylogo:false}).then(()=>{
     if(ui.removeAllListeners){ui.removeAllListeners('plotly_hover');ui.removeAllListeners('plotly_click');}

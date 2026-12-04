@@ -7,7 +7,7 @@ For example, a question such as **“Does this post describe a hardware compatib
 [Read the research white paper](docs/white-paper.md) for the method, prompt examples, pilot results and proposed experiments.
 
 
-**Browser app:** [Run the local interactive studio](apps/interactive-discovery/README.md) for local text folders or ZIPs, square 2D maps, and human-reviewed discovery rounds.
+**Browser app:** [Run the local interactive studio](apps/interactive-discovery/README.md) for local text folders or ZIPs, full-width 2D maps, and human-reviewed discovery rounds.
 
 For reusable cluster interpretation, `ClusterSummarizer` accepts cluster labels, the interleaved applicability and yes-product features, questions, and documents. It averages yes/no/insufficient-evidence probabilities without turning missing scores into “no,” and finds documents nearest the centroid in the semantic feature space. Studio uses the same class when proposing cluster titles.
 
