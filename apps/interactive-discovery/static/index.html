@@ -44,7 +44,11 @@
         <div class="actions"><button id="preview">Preview filters</button><button id="reset">Reset</button><button class="primary" id="baseline">Build baseline map</button></div>
         <div id="preview-result" class="hint"></div>
       </details>
-      <details open><summary>02 / 2D display · IMSTE</summary><div class="form-grid" id="display-fields"></div><button id="display">Redraw view only</button></details>
+      <details open><summary>02 / 2D display · IMSTE</summary><div class="form-grid" id="display-fields"></div><button id="display">Redraw view only</button>
+        <div class="redraw-status" id="redraw-status" hidden>
+          <div id="redraw-progress" class="redraw-track" role="progressbar" aria-label="Redraw progress" aria-valuemin="0" aria-valuemax="100"><span></span></div>
+          <p id="redraw-time" class="hint" role="status"></p>
+        </div></details>
       <details><summary>Analysis embedding · IMSTE</summary><div class="form-grid" id="analysis-fields"></div><p class="hint">Clustering uses this independent embedding, 3D by default.</p></details>
       <details><summary>Clustering · HDBSCAN</summary><div class="form-grid" id="cluster-fields"></div></details>
       <div class="actions cluster-action"><button class="primary" id="cluster">Run clustering</button></div>

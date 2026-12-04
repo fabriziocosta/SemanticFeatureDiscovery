@@ -277,6 +277,8 @@ class Studio:
         with self.lock:
             s=self.state(key)
             active=key in self.jobs
+        if active:
+            s["job"]["elapsed"]=max(0.,time.time()-s["job"]["started"])
         if not active and s["job"]["status"] in {"running","cancelling"}:
             s["job"]={"status":"interrupted","phase":"Reopen the last result or resume the same work."}
         if s["review"]:
@@ -386,17 +388,26 @@ class Studio:
     def _worker(self,key,action,body,stop):
         path=self.path(key)
         last=0.
+        step=None
+        step_start=first_done=0
         def progress(phase,done=None,total=None):
-            nonlocal last
+            nonlocal last,step,step_start,first_done
             if stop.is_set():
                 raise Cancelled()
             tick=time.monotonic()
-            if done not in (None,0,total) and tick-last<.35:
+            current=(phase,total)
+            if current!=step:
+                step,step_start,first_done=current,tick,done or 0
+            elif done not in (None,0,total) and tick-last<.35:
                 return
             last=tick
             with self.lock:
                 s=self.state(key)
-                s["job"].update(phase=phase,done=done,total=total,elapsed=time.time()-s["job"]["started"])
+                eta=None
+                if action=="display" and total and done is not None and first_done+2<=done<total:
+                    eta=(tick-step_start)*(total-done)/(done-first_done)
+                s["job"].update(phase=phase,done=done,total=total,eta=eta,
+                                elapsed=time.time()-s["job"]["started"])
                 write_json(path/"state.json",s)
         def publish(**patch):
             with self.lock:
@@ -462,6 +473,7 @@ class Studio:
         if action=="display":
             display_ref=lexical_reference(x,DEFAULTS["analysis"]["reference_components"],seed)
             visual=layout(blend(display_ref,features),opts["display"],2,seed,progress)
+            progress("Saving the 2D view")
             file=f"view-{uuid4().hex}.npy"
             np.save(path/file,visual)
             publish(view={"number":prev["number"],"file":file}, options={**defaults,"display":opts["display"]})

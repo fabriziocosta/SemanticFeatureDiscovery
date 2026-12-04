@@ -142,7 +142,7 @@ def layout(x, settings, dimensions, seed, progress):
         raise ValueError("Need at least four included texts and some variation for IMSTE.")
     coordinates = IteratedMinimumSpanningTreeEmbedder(
         **opts,n_components=dimensions,random_state=seed,
-        progress_callback=lambda i,n: progress(f"Running {dimensions}D IMSTE",i,n),
+        progress_callback=lambda i,n: progress(f"Optimising {dimensions}D layout",i,n),
     ).fit_transform(x)
     points = np.asarray(coordinates,dtype=float)
     if not np.isfinite(points).all():

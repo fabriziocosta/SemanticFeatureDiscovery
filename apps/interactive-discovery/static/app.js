@@ -106,6 +106,21 @@ function renderPreview(p){
   $('histogram').replaceChildren(...bins.map((n,i)=>{const bar=el('span');bar.style.height=`${n/peak*100}%`;
       bar.title=`${Math.floor(i*max/16)}–${Math.ceil((i+1)*max/16)} words: ${n} documents`;return bar;}));
 }
+function renderRedraw(job){
+  const panel=$('redraw-status'), bar=$('redraw-progress');
+  panel.hidden=job.action!=='display'||!['running','cancelling'].includes(job.status);
+  if(panel.hidden)return;
+  const measured=job.total>0&&job.done!=null;
+  const percent=measured?Math.round(100*job.done/job.total):0;
+  bar.classList.toggle('indeterminate',!measured);
+  bar.firstElementChild.style.width=measured?`${percent}%`:'';
+  if(measured)bar.setAttribute('aria-valuenow',percent);
+  else bar.removeAttribute('aria-valuenow');
+  const elapsed=Math.floor(job.elapsed??0);
+  const remaining=job.eta>0&&job.status!=='cancelling'?` · ~${Math.ceil(job.eta)}s left in this step`:'';
+  const phase=job.status==='cancelling'?'Cancelling…':job.phase||'Starting redraw…';
+  $('redraw-time').textContent=`${phase} · ${elapsed}s elapsed${remaining}`;
+}
 function renderState(){
   const latest=state.frames.at(-1);
   $('top-summary').textContent=`${state.count} documents${latest?` · ${latest.selected.length} included · round ${latest.number}`:''}`;
@@ -113,7 +128,8 @@ function renderState(){
   $('phase').textContent=state.job.phase??'';
   if(state.job.elapsed)$('phase').textContent+=` · ${Math.round(state.job.elapsed)}s`;
   $('phase').classList.toggle('error',state.job.status==='failed');
-  $('job-progress').hidden=!busy; $('cancel').hidden=!busy;
+  renderRedraw(state.job);
+  $('job-progress').hidden=!busy||state.job.action==='display'; $('cancel').hidden=!busy;
   if(state.job.total){$('job-progress').max=state.job.total;$('job-progress').value=state.job.done??0;}
   else $('job-progress').removeAttribute('value');
   for(const id of ['baseline','display','cluster','propose','round','auto','delete','preview','reset','estimate'])
@@ -263,7 +279,13 @@ async function refresh(redraw=false){
 }
 async function start(name){
   if(!key)return;
-  const old=key,result=await get(api(name),payload());
+  const old=key;
+  if(name==='display'){renderRedraw({action:name,status:'running'});$('display').disabled=true;}
+  let result;
+  try{result=await get(api(name),payload());}
+  catch(e){if(key===old)renderState();throw e;}
+  if(key!==old)return;
+  if(name==='display')renderRedraw(result.job);
   if(result.id!==old){key=result.id;localStorage.setItem('sfd-workspace',key);state=result;await loadWorkspaces();}
   notify(name==='baseline'&&result.id!==old?'New filter snapshot created. Your previous run is still saved.':'Job started.');
   await refresh(true);

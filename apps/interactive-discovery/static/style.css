@@ -69,3 +69,11 @@ main{padding:clamp(.65rem,1.5vw,1.5rem)}
 .class-count-head strong{flex:none;font-variant-numeric:tabular-nums;color:var(--ink)}
 .class-count-track{height:.38rem;margin-top:.18rem;border-radius:1rem;background:#e4ebe7;overflow:hidden}
 .class-count-track>div{height:100%;border-radius:inherit;background:var(--accent)}
+
+.redraw-status{width:min(100%,14rem);margin:.65rem auto .15rem;text-align:center}
+.redraw-track{height:.55rem;background:#e4ebe7;border-radius:1rem;overflow:hidden}
+.redraw-track>span{display:block;width:0;height:100%;border-radius:inherit;background:var(--accent);transition:width .18s ease}
+.redraw-track.indeterminate>span{width:35%;animation:redraw-sweep 1.25s ease-in-out infinite alternate}
+.redraw-status p{margin:.38rem 0 0;font-variant-numeric:tabular-nums}
+@keyframes redraw-sweep{from{transform:translateX(0)}to{transform:translateX(185%)}}
+@media(prefers-reduced-motion:reduce){.redraw-track>span{transition:none}.redraw-track.indeterminate>span{animation:none}}
