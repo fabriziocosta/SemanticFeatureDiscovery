@@ -67,3 +67,19 @@ def test_literal_notebook_presets_build_the_same_interface():
         suite = ModelSuite(**{role: ModelChoice(provider, model) for role, model in roles.items()})
         assert (suite.question_model, suite.decision_model, suite.embedding_model) == (
             roles["question"], roles["decision"], roles["embedding"])
+
+
+def test_notebook_worker_defaults_and_override():
+    path = Path("notebooks/00_configure_experiment.ipynb")
+    cells = json.loads(path.read_text())["cells"]
+    source = "".join(next(c["source"] for c in cells if c["cell_type"] == "code"))
+    setup = source.split('CONFIG["decision"]["base_url"]', 1)[0]
+    for edited, expected in (
+        (setup, 4),
+        (setup.replace('MODEL_OVERRIDES = {}',
+                       'MODEL_OVERRIDES = {"decision": ("ollama", "kev:9b-nvfp4")}'), 1),
+        (setup.replace('DECISION_WORKERS = None', 'DECISION_WORKERS = 2'), 2),
+    ):
+        context = {}
+        exec(compile(edited, str(path), "exec"), context)
+        assert context["CONFIG"]["decision"]["workers"] == expected
