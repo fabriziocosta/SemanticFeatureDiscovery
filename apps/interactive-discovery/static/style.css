@@ -175,8 +175,6 @@ html{scroll-padding-top:calc(var(--header-height,3.3rem) + .5rem)}
 
 #job-progress[hidden]~#phase{margin-top:0}
 
-.cluster-titles{padding:.4rem 1rem .8rem}
-.cluster-titles>.actions{align-items:end}
 #title-representatives{max-width:7rem}
 .cluster-profile{margin:.4rem 0;padding:.45rem .65rem;border:1px solid var(--line);border-radius:.45rem}
 .cluster-profile>summary{margin:.1rem 0;overflow-wrap:anywhere}
@@ -208,11 +206,12 @@ html{scroll-padding-top:calc(var(--header-height,3.3rem) + .5rem)}
 .doc-score-track.unavailable{background:transparent;border:1px dashed var(--line)}
 .doc-score-value{text-align:right;font-variant-numeric:tabular-nums}
 
-.cluster-titles>summary{margin:.25rem 0 .45rem;font-size:.86rem;color:var(--shade)}
 
-#bank-card>summary{display:grid;grid-template-columns:.65rem minmax(0,1fr) auto;align-items:center;gap:.55rem;margin:0;list-style:none}
-#bank-card>summary::-webkit-details-marker{display:none}
-#bank-card>summary::before{content:"";width:.4rem;height:.4rem;border-right:1px solid currentColor;border-bottom:1px solid currentColor;transform:rotate(-45deg)}
-#bank-card[open]>summary::before{transform:rotate(45deg)}
-#bank-card:not([open])>summary{border-bottom:0}
-#bank-card>summary:hover h2{color:var(--accent)}
+.bank-card>summary.card-head{display:grid;grid-template-columns:.65rem minmax(0,1fr) auto;align-items:center;gap:.55rem;margin:0;list-style:none}
+.bank-card>summary.card-head::-webkit-details-marker{display:none}
+.bank-card>summary.card-head::before{content:"";width:.4rem;height:.4rem;border-right:1px solid currentColor;border-bottom:1px solid currentColor;transform:rotate(-45deg)}
+.bank-card[open]>summary.card-head::before{transform:rotate(45deg)}
+.bank-card:not([open])>summary.card-head{border-bottom:0}
+.bank-card>summary.card-head:hover h2{color:var(--accent)}
+
+#cluster-profiles{padding:.35rem .85rem .75rem}
