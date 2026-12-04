@@ -109,8 +109,8 @@ main{padding:clamp(.65rem,1.5vw,1.5rem)}
 .intake-options>details+details{border-inline-start:1px solid var(--line)}
 .intake-options>details>summary{display:flex;align-items:center;gap:.34rem;list-style:none;margin:0;padding:.48rem 0;font-size:.78rem;color:var(--shade)}
 .intake-options>details>summary::-webkit-details-marker{display:none}
-.intake-options>details>summary::before{content:"";flex:none;width:.36rem;height:.36rem;border-right:1px solid currentColor;border-bottom:1px solid currentColor;transform:rotate(-45deg)}
-.intake-options>details[open]>summary::before{transform:rotate(45deg)}
+.intake-options>details>summary::after{content:"";flex:none;width:.36rem;height:.36rem;margin-inline-start:auto;border-right:1px solid currentColor;border-bottom:1px solid currentColor;transform:rotate(-45deg)}
+.intake-options>details[open]>summary::after{transform:rotate(45deg)}
 .intake-options>details[open]{padding-bottom:.65rem}
 .intake-options>details[open]>summary{color:var(--accent)}
 .intake-options>details:focus-within>summary{color:var(--accent)}
@@ -335,3 +335,11 @@ main{--settings-width:270px;--studio-gap:.6rem}
 [data-icon="play"]{--action-glyph:"\f4f5"}
 [data-icon="trash"]{--action-glyph:"\f5de"}
 [data-icon="x-lg"]{--action-glyph:"\f659"}
+
+.intake-options summary[data-icon]::before{margin:0;color:var(--accent)}
+@media(max-width:420px){.intake-options>details>summary{gap:.27rem;font-size:.7rem}.intake-options>details>summary::after{width:.29rem;height:.29rem}}
+[data-icon="terminal"]{--action-glyph:"\f5c3"}
+[data-icon="clock-history"]{--action-glyph:"\f292"}
+[data-icon="box-arrow-in-right"]{--action-glyph:"\f1be"}
+[data-icon="folder-check"]{--action-glyph:"\f3d0"}
+[data-icon="eraser"]{--action-glyph:"\f331"}
