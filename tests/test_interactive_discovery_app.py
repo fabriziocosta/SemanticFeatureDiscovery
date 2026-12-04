@@ -89,7 +89,7 @@ def test_saved_workflow_review_and_reclustering(tmp_path, monkeypatch, modules):
         @contextmanager
         def question_session(self,**kwargs):
             yield lambda *a,**k:[q,other]
-        def embed_questions(self,*a,**k): return np.eye(2)
+        def embed_questions(self,questions,**kwargs): return np.eye(len(questions))
     monkeypatch.setattr(engine,"model_suite",lambda _:Suite())
     monkeypatch.setattr(server,"model_suite",lambda _:Suite())
     def layout(x,settings,n,seed,progress):
@@ -129,6 +129,9 @@ def test_saved_workflow_review_and_reclustering(tmp_path, monkeypatch, modules):
     assert pending["review"]["screen_count"]>=4
     assert len(pending["frames"])==1
     assert pending["job"]["phase"]=="Questions ready for review"
+    off=studio.review(key,{"action":"use","id":q.id,"use":False})
+    assert next(item for item in off["review"]["questions"] if item["id"]==q.id)["status"]=="removed"
+    studio.review(key,{"action":"use","id":q.id,"use":True})
     studio.review(key,{"action":"pin","id":q.id})
     studio.review(key,{"action":"remove","id":other.id})
     estimate=studio.estimate(key,{"question_cap":3})
@@ -192,6 +195,25 @@ def test_saved_workflow_review_and_reclustering(tmp_path, monkeypatch, modules):
     assert [f["number"] for f in forked["frames"]]==[0,1]
     assert forked["id"]!=key and forked["summary"]["included"]==26
     assert studio.frame(key)["number"]==2
+
+    prior=studio.frame(key)
+    original=prior["bank"][0]
+    stopped=studio.review(key,{"action":"use","id":original["id"],"use":False})
+    assert stopped["next_questions"][original["id"]]["status"]=="removed"
+    studio.review(key,{"action":"use","id":original["id"],"use":True})
+    edited_text="Does rail travel drive the central topic?"
+    updated=studio.review(key,{"action":"edit","id":original["id"],"text":edited_text,
+                               "decision_rule":"Look for a central focus on rail travel."})
+    revised=next(item for item in updated["next_questions"].values() if item["text"]==edited_text)
+    assert revised["id"]!=original["id"] and revised["status"]=="ready"
+    assert studio.frame(key)==prior
+    cfg["filters"].pop("max_documents")
+    cfg["discovery"]["review_questions"]=True
+    pending=run("advance",cfg)
+    bank={item["id"]:item["status"] for item in pending["review"]["questions"]}
+    assert bank[original["id"]]=="removed" and bank[revised["id"]]=="ready"
+    assert not pending["next_questions"]
+
 
 
 

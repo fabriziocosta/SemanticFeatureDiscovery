@@ -175,7 +175,7 @@ function renderState(){
   const busy=['running','cancelling'].includes(state.job.status);
   renderJob(state.job);
   for(const id of ['advance','display','delete','preview','reset','estimate'])
-    $(id).disabled=busy || (id==='display'&&!latest) || (id==='estimate'&&!state.review);
+    $(id).disabled=busy || (id==='advance'&&savingQuestion) || (id==='display'&&!latest) || (id==='estimate'&&!state.review);
   $('export').href=api('export');
   $('frame').replaceChildren(...state.frames.map(f=>new Option(f.number===0?'Baseline':`Round ${f.number}`,f.number)));
   if(latest){ if(viewNumber===null||!state.frames.some(f=>f.number===viewNumber))viewNumber=latest.number;
@@ -183,26 +183,50 @@ function renderState(){
   $('compare').replaceChildren(new Option('None',''),...state.frames.filter(f=>f.number!==viewNumber).map(f=>new Option(f.number===0?'Baseline':`Round ${f.number}`,f.number)));
   $('compare').value=compareNumber??'';
   $('advance').textContent=state.review?'Finish round':'Advance round';
-  if(!busy)renderBank(false); else $('questions').querySelectorAll('button').forEach(b=>{b.disabled=true;});
+  if(!busy)renderBank(false); else $('questions').querySelectorAll('button,input').forEach(b=>{b.disabled=true;});
 }
+let savingQuestion=false;
 function renderBank(busy){
+
   const frame=state.frames.find(f=>f.number===viewNumber)??state.frames.at(-1);
   const atLatest=frame===state.frames.at(-1);
   const review=atLatest?state.review:null, dst=$('questions');
   const used=new Set((frame?.bank??[]).map(q=>q.id));
-  const bank=review?.questions??frame?.candidate_review?.questions??frame?.bank??[];
+  const original=review?.questions??frame?.candidate_review?.questions??frame?.bank??[];
+  const editable=atLatest&&Boolean(review||frame?.number);
+  const queued=editable&&!review?(state.next_questions??{}):{};
+  const byId=new Map(original.map(q=>[q.id,q]));
+  for(const [id,q] of Object.entries(queued))byId.set(id,q);
+  const bank=[...byId.values()];
+  const open=new Set([...dst.querySelectorAll('details[data-question][open]')].map(d=>d.dataset.question));
   $('estimate').hidden=!review;
   if(!review)$('estimate-result').textContent='';
   $('review-note').textContent=review?
     `Round ${review.round} · ${bank.length} candidates. Review the questions, then use Finish round above the map.`:
-    (bank.length?`Round ${frame.number} · ${used.size} questions used out of ${bank.length} candidates.`:
+    (bank.length?`Round ${frame.number} · ${used.size} used. ${editable?'Changes apply to the next round.':'This round is read-only.'}`:
     'Use Advance round to build the map and generate questions.');
   dst.replaceChildren(...bank.map(q=>{
-    const article=el('details');article.className='question';
+    const card=el('div');card.className=editable?'question editable-question':'question';
+    const article=el('details');article.dataset.question=q.id;article.open=open.has(q.id);
+    card.append(article);
     const head=el('summary'), name=el('span',q.text), badge=el('span',q.pinned?'Pinned':q.status);
     if(!review&&used.has(q.id)&&!q.pinned)badge.textContent='Used';
     head.className='question-row';name.className='question-text';badge.className=`badge ${q.pinned?'pinned':q.status}`;
     head.append(name,badge);
+    if(editable){
+      const actions=el('div');actions.className='question-inline-actions';
+      const use=el('input');use.type='checkbox';use.setAttribute('role','switch');
+      use.setAttribute('aria-label',review?'Use this question':'Use this question in the next round');
+      use.checked=review||Object.hasOwn(queued,q.id)?q.status==='ready'||q.pinned:used.has(q.id);
+      use.disabled=busy;use.onchange=()=>{
+        use.disabled=true;
+        reviewAction(q.id,'use',{use:use.checked}).catch(e=>{use.checked=!use.checked;use.disabled=false;notify(e.message,true);});
+      };
+      const toggle=el('label','Use');toggle.className='question-toggle';toggle.prepend(use);
+      const edit=el('button','✎');edit.className='question-pencil';edit.title='Edit question';
+      edit.setAttribute('aria-label','Edit question');edit.disabled=busy;edit.onclick=()=>openQuestionEditor(q);
+      actions.append(toggle,edit);card.append(actions);
+    }
     article.append(head,el('small',`${q.origin??'retained'} · utility ${(+q.utility||0).toFixed(3)}`),el('p',q.decision_rule));
     if(q.yes_ids?.length || q.no_ids?.length){
       const evidence=el('details'), links=el('div');links.className='actions';
@@ -219,8 +243,7 @@ function renderBank(busy){
     }
     if(review){
       const bar=el('div');bar.className='actions';
-      const buttons=q.status==='removed'?[['Restore','restore']]:
-        [['Promote','promote'],['Demote','demote'],[q.pinned?'Unpin':'Pin','pin'],['Remove','remove'],['Edit','edit']];
+      const buttons=q.status==='ready'?[['Promote','promote'],['Demote','demote'],[q.pinned?'Unpin':'Pin','pin']]:[];
       if(review.merges.some(m=>m.replacement===q.id)){
         const report=review.merges.find(m=>m.replacement===q.id);
         article.append(el('small',`Validated merge · ${report.originals.length} originals`));
@@ -229,21 +252,29 @@ function renderBank(busy){
       for(const [text,cmd] of buttons){
         const b=el('button',text);b.disabled=busy;b.onclick=()=>{
           if(cmd==='pin'&&!q.pinned&&q.status==='excluded'&&!confirm('Pin this question despite its screening result?'))return;
-          if(cmd==='edit'){
-            editId=q.id;$('edit-text').value=q.text;$('edit-rule').value=q.decision_rule;$('editor').showModal();return;
-          }
           reviewAction(q.id,cmd).catch(e=>notify(e.message,true));};
         bar.append(b);
       }
-      article.append(bar);
+      if(buttons.length)article.append(bar);
     }
-    return article;
+    return card;
   }));
   $('audit').replaceChildren(...state.audit.slice().reverse().slice(0,100).map(q=>el('li',`${q.action}: ${q.text}`)));
 }
+function openQuestionEditor(q){
+  editId=q.id;$('edit-text').value=q.text;$('edit-rule').value=q.decision_rule;$('editor').showModal();
+}
 async function reviewAction(id,action,extra={}){
-  state=await get(api('review'),{id,action,...extra});$('estimate-result').textContent='';
-  await refresh(false);
+  if(savingQuestion)throw Error('Wait for the current question change to save.');
+  const workspace=key;
+  savingQuestion=true;$('advance').disabled=true;
+  try{
+    const updated=await get(api('review'),{id,action,...extra});
+    if(key===workspace){state=updated;$('estimate-result').textContent='';}
+  }finally{
+    savingQuestion=false;
+    if(key===workspace)renderState();
+  }
 }
 function clearDocument(){
   pinned=null;hoverToken++;

@@ -308,14 +308,34 @@ class Studio:
                 raise ValueError("Wait for the current job before editing questions.")
             state=self.state(key)
             proposal=state["review"]
-            if proposal is None:
-                raise ValueError("Propose questions before reviewing them.")
-            bank=proposal["questions"]
+            pending=proposal is not None
             action=body.get("action")
-            q=next((item for item in bank if item["id"]==body.get("id")),None)
+            if pending:
+                bank=proposal["questions"]
+                by_id={item["id"]:item for item in bank}
+            else:
+                frame=self._frame(state)
+                history=(frame.get("candidate_review") or {}).get("questions",[])
+                if not frame["number"] or action not in {"use","edit"}:
+                    raise ValueError("Prepare a question bank before reviewing it.")
+                choices=state.setdefault("next_questions",{})
+                by_id={item["id"]:dict(item) for item in [*history,*frame["bank"]]}
+                selected={item["id"] for item in frame["bank"]}
+                for item in by_id.values():
+                    item["status"]="ready" if item["id"] in selected else "excluded"
+                by_id.update(choices)
+            q=by_id.get(body.get("id"))
             if q is None:
                 raise ValueError("Question not found in the review bank.")
-            if action=="merge":
+            if action=="use":
+                use=body.get("use")
+                if type(use) is not bool:
+                    raise ValueError("Use must be on or off.")
+                q.update(status="ready" if use else "removed",priority=1 if use else 0,
+                         pinned=bool(use and q.get("pinned")))
+                if not pending:
+                    choices[q["id"]]=q
+            elif action=="merge":
                 merge=next((m for m in proposal["merges"] if m["replacement"]==q["id"]),None)
                 if merge is None:
                     raise ValueError("This question has no validated merge.")
@@ -341,12 +361,18 @@ class Studio:
                 if not text.endswith("?") or not rule or max(len(text),len(rule))>4000:
                     raise ValueError("Enter a complete question and an evidence rule.")
                 new=read_question({"text":text,"decision_rule":rule})
-                if any(k["id"]==new.id for k in bank):
+                if new.id in by_id:
                     raise ValueError("That exact question and rule already exist.")
-                bank.append(question_json(new,status="ready",priority=q.get("priority",0),
-                                          pinned=q.get("pinned",False),origin="manual edit",
-                                          previous_id=q["id"],utility=0.))
+                edited=question_json(new,status="ready" if q["status"]=="ready" else "removed",
+                                     priority=q.get("priority",0),pinned=q.get("pinned",False),
+                                     origin="manual edit",previous_id=q["id"],utility=0.)
                 q.update(status="removed",pinned=False)
+                if pending:
+                    bank.append(edited)
+                else:
+                    choices[q["id"]]=q
+                    choices[edited["id"]]=edited
+                state["audit"].append(dict(edited,action="revision",at=time.time()))
             else:
                 raise ValueError("Invalid review action.")
             state["audit"].append(dict(q,action=action,at=time.time()))
@@ -524,10 +550,11 @@ class Studio:
         if action=="round" and not matching_review:
             raise ValueError("Choose Advance round to prepare questions with the current settings.")
         if not matching_review:
-            review=propose(path,prev,docs,opts,mode,state["audit"],progress,self.credentials.key,
-                           self.cache_path(state))
+            args=(path,prev,docs,opts,mode,state["audit"],progress,self.credentials.key,self.cache_path(state))
+            choices=state.get("next_questions",{})
+            review=propose(*args,choices=choices) if choices else propose(*args)
             review["context"]=context
-            publish(review=review,options=opts)
+            publish(review=review,options=opts,next_questions={})
             if discovery["review_questions"]:
                 return "Questions ready for review"
         suite=model_suite(opts["discovery"])

@@ -220,7 +220,7 @@ def determine_groups(x, semantic, labels, opts, mode, seed, progress):
     return ref,cluster(embedding,opts["cluster"])
 
 
-def propose(path, current, docs, opts, mode, audit, progress, credentials, cache_path):
+def propose(path, current, docs, opts, mode, audit, progress, credentials, cache_path, *, choices=None):
     selection=current["selected"]
     selected=[docs[i] for i in selection]
     texts=scoring_texts(selected)
@@ -262,8 +262,10 @@ def propose(path, current, docs, opts, mode, audit, progress, credentials, cache
     suite=model_suite(opts["discovery"])
     key=credentials(suite.question.provider)
     decisions={q["id"]:q for q in audit}
-    dropped={i for i,q in decisions.items() if q.get("status")=="removed"}
+    choices=choices or {}
+    dropped={i for i,q in {**decisions,**choices}.items() if q.get("status")=="removed"}
     bank={q["id"]:dict(q) for q in current["bank"] if q["id"] not in dropped}
+    bank.update({i:dict(q) for i,q in choices.items() if q["status"]=="ready"})
     regressions=[]
     with suite.question_session(api_key=key) as generate:
         for j,packet in enumerate(plans):
@@ -329,6 +331,7 @@ def propose(path, current, docs, opts, mode, audit, progress, credentials, cache
                                         origin="validated merge candidate",utility=max(pool[i]["utility"] for i in ids))
                         pool.append(q)
                         merges.append({"originals":[z.id for z in old],"replacement":candidate.id,"report":report})
+    pool.extend(dict(q) for q in choices.values() if q["status"]=="removed")
     return {"questions":pool,"merges":merges,"mode":mode,"round":current["number"]+1,
             "screen_count":len(screen),"validation_count":len(hold),"profile":opts["discovery"]["profile"]}
 
