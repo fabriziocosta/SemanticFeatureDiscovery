@@ -17,7 +17,7 @@ async function get(path, data) {
   return body;
 }
 const api = path => `/api/workspaces/${key}${path?'/'+path:''}`;
-const notify = (text,error=false) => { $('notice').textContent=text; $('notice').classList.toggle('error',error); };
+const notify = (text,error=false) => { $('notice').textContent=text; $('notice').hidden=!text; $('notice').classList.toggle('error',error); };
 function action(id,fn){$(id).addEventListener('click',()=>Promise.resolve().then(fn).catch(e=>notify(e.message,true)));}
 function field(section,k,value){
   const node=el('label',labels[k]??k);
@@ -343,6 +343,7 @@ async function refresh(redraw=false){
 async function start(name){
   if(!key)return;
   const old=key;
+  notify('');
   renderJob({action:name,phase:'Starting…'},true);
   $(name).disabled=true;
   let result;
@@ -352,7 +353,7 @@ async function start(name){
   renderJob(result.job);
   if(name==='advance'&&(!state.frames.length||result.id!==old))$('preview-result').replaceChildren(el('p','Applying filters to the new baseline…'));
   if(result.id!==old){key=result.id;localStorage.setItem('sfd-workspace',key);state=result;await loadWorkspaces();}
-  notify(name==='advance'&&result.id!==old?'New filter snapshot created. Your previous run is still saved.':'Job started.');
+  if(name==='advance'&&result.id!==old)notify('New filter snapshot created. Your previous run is still saved.');
   await refresh(true);
 }
 function renderCredentials(){
@@ -371,6 +372,8 @@ function credentialFields(){
 async function init(){
   config=await get('/api/config'); credentials=await get('/api/credentials');
   if(typeof ResizeObserver!=='undefined'){
+    new ResizeObserver(([entry])=>document.documentElement.style.setProperty('--header-height',
+      `${Math.ceil(entry.target.getBoundingClientRect().height)}px`)).observe($('app-header'));
     const observer=new ResizeObserver(entries=>{for(const {target} of entries)
       if(target.data&&!target.hidden)Plotly.Plots.resize(target).catch(()=>{});
     });
