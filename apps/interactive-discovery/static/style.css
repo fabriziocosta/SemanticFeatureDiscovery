@@ -70,16 +70,13 @@ main{padding:clamp(.65rem,1.5vw,1.5rem)}
 .class-count-track{height:.38rem;margin-top:.18rem;border-radius:1rem;background:#e4ebe7;overflow:hidden}
 .class-count-track>div{height:100%;border-radius:inherit;background:var(--accent)}
 
-.redraw-status{width:min(100%,14rem);margin:.65rem auto .15rem;text-align:center}
-.redraw-track{height:.55rem;background:#e4ebe7;border-radius:1rem;overflow:hidden}
-.redraw-track>span{display:block;width:0;height:100%;border-radius:inherit;background:var(--accent);transition:width .18s ease}
-.redraw-track.indeterminate>span{width:35%;animation:redraw-sweep 1.25s ease-in-out infinite alternate}
-.redraw-status p{margin:.38rem 0 0;font-variant-numeric:tabular-nums}
-@keyframes redraw-sweep{from{transform:translateX(0)}to{transform:translateX(185%)}}
-@media(prefers-reduced-motion:reduce){.redraw-track>span{transition:none}.redraw-track.indeterminate>span{animation:none}}
+.progress-track{height:.55rem;background:#e4ebe7;border-radius:1rem;overflow:hidden}
+.progress-track>span{display:block;width:0;height:100%;border-radius:inherit;background:var(--accent);transition:width .18s ease}
+.progress-track.indeterminate>span{width:35%;animation:progress-sweep 1.25s ease-in-out infinite alternate}
+@keyframes progress-sweep{from{transform:translateX(0)}to{transform:translateX(185%)}}
+@media(prefers-reduced-motion:reduce){.progress-track>span{transition:none}.progress-track.indeterminate>span{animation:none}}
 
 #analysis-panel h3{font-size:.79rem;margin:.65rem 0 .3rem;color:var(--shade)}
-#analysis-panel .cluster-action{margin-top:.6rem}
 
 .controls>.maintenance{flex-wrap:nowrap;white-space:nowrap;align-items:stretch;gap:.35rem}
 .controls>.maintenance>*{display:flex;align-items:center;justify-content:center;flex:1 1 auto;text-align:center;min-width:0;padding-inline:.32rem;font-size:.78rem}
@@ -103,3 +100,9 @@ main{padding:clamp(.65rem,1.5vw,1.5rem)}
 
 .progress-times{display:flex;justify-content:space-between;gap:.5rem;margin-top:.25rem;color:var(--shade);font-size:.72rem;font-variant-numeric:tabular-nums;text-align:left;line-height:1.3}
 .progress-times>:last-child{text-align:right}
+
+/* Keep job actions outside details so they remain operable while settings are collapsed. */
+.control-section{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start}
+.control-section>details{grid-area:1/1/2/3;min-width:0}
+.control-section>details>summary{margin:0 6.7rem .35rem 0;min-height:1.9rem;padding-top:.34rem}
+.control-section .section-action{grid-area:1/2;z-index:1;margin:.47rem .2rem 0 0;white-space:nowrap;padding:.38rem .44rem;font-size:.75rem}

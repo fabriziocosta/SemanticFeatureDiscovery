@@ -155,30 +155,25 @@ function renderProgressTimes(prefix,job,visible){
   const remaining=phaseEta(job);
   $(`${prefix}-eta`).textContent=remaining>0?`Step ETA ~${elapsedLabel(Math.ceil(remaining))}`:'ETA not yet available';
 }
-function renderRedraw(job){
-  const panel=$('redraw-status'), visible=job.action==='display'&&['running','cancelling'].includes(job.status);
-  panel.hidden=!visible;
-  renderProgressTimes('redraw',job,visible);
-  if(!visible)return;
-  paintProgress($('redraw-progress'),job);
-  $('redraw-time').textContent=job.status==='cancelling'?'Cancelling…':job.phase||'Starting redraw…';
+function renderJob(job,starting=false){
+  const busy=starting||['running','cancelling'].includes(job.status);
+  const phase=job.status==='cancelling'?'Cancelling…':job.phase??'';
+  const elapsed=!busy&&job.elapsed?` · ${elapsedLabel(job.elapsed)} elapsed`:'';
+  $('phase').textContent=phase+elapsed;
+  $('phase').hidden=!phase;
+  $('phase').classList.toggle('error',job.status==='failed');
+  $('job').hidden=!busy&&!phase;
+  $('job-progress').hidden=!busy;
+  $('cancel').hidden=!busy;
+  $('cancel').disabled=starting||job.status==='cancelling';
+  renderProgressTimes('job',job,busy);
+  if(busy)paintProgress($('job-progress'),job);
 }
 function renderState(){
   const latest=state.frames.at(-1);
   $('top-summary').textContent=`${state.count} documents${latest?` · ${latest.selected.length} included · round ${latest.number}`:''}`;
   const busy=['running','cancelling'].includes(state.job.status);
-  const phase=state.job.status==='cancelling'?'Cancelling…':state.job.phase??'';
-  const elapsed=!busy&&state.job.elapsed?` · ${elapsedLabel(state.job.elapsed)} elapsed`:'';
-  const showStatus=!(busy&&state.job.action==='display')&&Boolean(phase);
-  $('phase').textContent=showStatus?phase+elapsed:'';
-  $('phase').hidden=!showStatus;
-  $('phase').classList.toggle('error',state.job.status==='failed');
-  renderRedraw(state.job);
-  $('job').hidden=!busy&&!showStatus;
-  $('job-progress').hidden=!busy||state.job.action==='display';
-  $('cancel').hidden=!busy;
-  renderProgressTimes('job',state.job,!$('job-progress').hidden);
-  if(!$('job-progress').hidden)paintProgress($('job-progress'),state.job);
+  renderJob(state.job);
   for(const id of ['baseline','display','cluster','propose','round','auto','delete','preview','reset','estimate'])
     $(id).disabled=busy || (['display','cluster'].includes(id)&&!latest) ||
       (['propose','auto'].includes(id)&&!latest?.clustered) || (['round','estimate'].includes(id)&&!state.review);
@@ -341,12 +336,13 @@ async function refresh(redraw=false){
 async function start(name){
   if(!key)return;
   const old=key;
-  if(name==='display'){renderRedraw({action:name,status:'running'});$('display').disabled=true;}
+  renderJob({action:name,phase:'Starting…'},true);
+  $(name).disabled=true;
   let result;
   try{result=await get(api(name),payload());}
   catch(e){if(key===old)renderState();throw e;}
   if(key!==old)return;
-  if(name==='display')renderRedraw(result.job);
+  renderJob(result.job);
   if(name==='baseline')$('preview-result').replaceChildren(el('p','Applying filters to the new baseline…'));
   if(result.id!==old){key=result.id;localStorage.setItem('sfd-workspace',key);state=result;await loadWorkspaces();}
   notify(name==='baseline'&&result.id!==old?'New filter snapshot created. Your previous run is still saved.':'Job started.');
