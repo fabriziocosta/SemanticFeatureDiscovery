@@ -105,6 +105,35 @@ class Studio:
             raise ValueError("Workspace artifacts cannot be links.")
         return s
 
+    @staticmethod
+    def browse_dataset(raw=None):
+        """List only visible folders and ZIPs for the local dataset picker."""
+        if raw is None or raw=="":
+            folder=Path.home().resolve()
+        else:
+            if not isinstance(raw,str) or not (raw.startswith("~") or Path(raw).is_absolute()):
+                raise ValueError("Enter an absolute folder path.")
+            folder=Path(raw).expanduser().resolve(strict=True)
+            if folder.is_file() and folder.suffix.lower()==".zip":
+                folder=folder.parent
+        if not folder.is_dir():
+            raise ValueError("Choose a folder to browse.")
+        entries=[]
+        with os.scandir(folder) as children:
+            for child in children:
+                if child.name.startswith("."):
+                    continue
+                if child.is_dir(follow_symlinks=False):
+                    kind="folder"
+                elif child.name.lower().endswith(".zip") and child.is_file(follow_symlinks=False):
+                    kind="zip"
+                else:
+                    continue
+                entries.append({"name":child.name,"path":child.path,"kind":kind})
+        entries.sort(key=lambda e:(e["kind"]!="folder",e["name"].casefold(),e["name"]))
+        return {"path":str(folder),"parent":str(folder.parent) if folder.parent!=folder else None,
+                "entries":entries[:1000],"truncated":len(entries)>1000}
+
     def open_dataset(self, raw):
         if not isinstance(raw,str) or not raw.strip():
             raise ValueError("Enter the path to a local folder or ZIP file.")
@@ -671,6 +700,11 @@ class Handler(BaseHTTPRequestHandler):
                     self.json(self.studio.credentials.configure(self.body()));return
             if method=="GET" and route=="/api/workspaces":
                 self.json(self.studio.listing());return
+            if method=="POST" and route=="/api/dataset/browse":
+                origin=self.headers.get("Origin")
+                if origin and origin!=f"http://{self.headers.get('Host')}":
+                    raise PermissionError("Open the picker from the local app.")
+                self.json(self.studio.browse_dataset(self.body().get("path")));return
             if method=="POST" and route=="/api/dataset":
                 state,reused=self.studio.open_dataset(self.body().get("path"))
                 self.json({"workspace":state,"reused":reused},200 if reused else 201);return

@@ -294,3 +294,24 @@ def test_same_zip_name_in_distinct_folders_has_separate_storage(tmp_path, module
     assert first["id"]!=second["id"]
     assert studio.cache_path(first).parent==left/".docs.zip.sfd"
     assert studio.cache_path(second).parent==right/".docs.zip.sfd"
+
+
+def test_dataset_picker_lists_only_folders_and_zip_files(tmp_path, modules):
+    _,_,server,_=modules
+    folder=tmp_path/"Corpus folder"
+    folder.mkdir()
+    archive_path=tmp_path/"Example.ZIP"
+    archive_path.write_bytes(docs_zip())
+    (tmp_path/"not-a-dataset.txt").write_text("not selectable")
+    (tmp_path/".hidden.sfd").mkdir()
+    (tmp_path/"link.zip").symlink_to(archive_path)
+    result=server.Studio.browse_dataset(str(archive_path))
+    assert result["path"]==str(tmp_path)
+    assert result["parent"]==str(tmp_path.parent)
+    assert [(item["name"],item["kind"]) for item in result["entries"]]==[
+        ("Corpus folder","folder"),("Example.ZIP","zip"),
+    ]
+    assert not result["truncated"]
+    assert server.Studio.browse_dataset(str(folder))["entries"]==[]
+    with pytest.raises(ValueError,match="absolute"):
+        server.Studio.browse_dataset("relative/path")

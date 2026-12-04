@@ -400,6 +400,41 @@ function credentialFields(){
   $('key-service-row').hidden=$('key-source').value!=='keychain';
   $('key-remember').disabled=!credentials[$('key-provider').value].keychain_available;
 }
+let pickerFolder=null, pickerToken=0;
+function usePickedDataset(path){
+  if(!path)return;
+  $('source-path').value=path;
+  $('dataset-picker').close();
+  $('dataset-form').requestSubmit();
+}
+async function browseDataset(path){
+  const token=++pickerToken;
+  const status=$('picker-status'), files=$('picker-files');
+  status.classList.remove('error');status.textContent='Reading folders…';
+  $('picker-up').disabled=true;$('picker-open-folder').disabled=true;
+  files.replaceChildren();
+  try{
+    const folder=await get('/api/dataset/browse',{path});
+    if(token!==pickerToken||!$('dataset-picker').open)return;
+    pickerFolder=folder;
+    $('picker-path').value=folder.path;
+    $('picker-up').disabled=!folder.parent;$('picker-open-folder').disabled=false;
+    status.textContent=folder.truncated?'Showing the first 1,000 entries. Enter a path to jump to another folder.':
+      folder.entries.length?'Open a folder to browse inside it, or choose a ZIP.':'No folders or ZIPs here. You can still open this folder to load its text files.';
+    const rows=folder.entries.map(entry=>{
+      const row=el('li'),button=el('button');
+      button.type='button';
+      button.append(el('span',entry.name),el('small',entry.kind==='folder'?'Folder ›':'ZIP'));
+      button.onclick=entry.kind==='folder'?()=>browseDataset(entry.path):()=>usePickedDataset(entry.path);
+      row.append(button);return row;
+    });
+    files.replaceChildren(...rows);files.scrollTop=0;
+  }catch(e){
+    if(token!==pickerToken||!$('dataset-picker').open)return;
+    status.textContent=e.message;status.classList.add('error');
+    $('picker-up').disabled=!pickerFolder?.parent;
+  }
+}
 async function init(){
   config=await get('/api/config'); credentials=await get('/api/credentials');
   if(typeof ResizeObserver!=='undefined'){
@@ -412,16 +447,28 @@ async function init(){
   }
   for(const section of ['display','analysis','cluster','discovery'])for(const [k,v] of Object.entries(config.defaults[section]))
     if(!['profile','allow_hosted','review_questions'].includes(k))$(`${section}-fields`).append(field(section,k,v));
+  action('browse-dataset',()=>{
+    pickerFolder=null;
+    $('picker-path').value=$('source-path').value;
+    $('dataset-picker').showModal();
+    return browseDataset($('source-path').value||null);
+  });
+  action('picker-home',()=>browseDataset(null));
+  action('picker-up',()=>browseDataset(pickerFolder?.parent));
+  action('picker-open-folder',()=>usePickedDataset(pickerFolder?.path));
+  action('picker-cancel',()=>$('dataset-picker').close());
+  $('dataset-picker').addEventListener('close',()=>{pickerToken++;});
+  $('picker-path-form').onsubmit=event=>{event.preventDefault();browseDataset($('picker-path').value);};
   $('dataset-form').onsubmit=async event=>{
     event.preventDefault();
-    const button=$('open-dataset');button.disabled=true;
+    const button=$('open-dataset');button.disabled=true;$('browse-dataset').disabled=true;
     try{
       notify('Checking the dataset and its saved results…');
       const {workspace,reused}=await get('/api/dataset',{path:$('source-path').value});
       await selectWorkspace(workspace.id,workspace);
       const message=reused?'Opened existing dataset workspace.':'Opened dataset. Choose Advance round to begin.';
       notify([message,...workspace.warnings].join(' · '));
-    }catch(e){notify(e.message,true);}finally{button.disabled=false;}
+    }catch(e){notify(e.message,true);}finally{button.disabled=false;$('browse-dataset').disabled=false;}
   };
   $('document-limit-mode').onchange=applyDocumentLimit;
   $('workspace').onchange=()=>selectWorkspace($('workspace').value).catch(e=>notify(e.message,true));

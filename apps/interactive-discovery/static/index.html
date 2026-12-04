@@ -30,8 +30,8 @@
       <div class="intake-source">
         <form id="dataset-form">
           <label for="source-path">Local dataset</label>
-          <div class="source-input"><input id="source-path" required spellcheck="false" autocomplete="off" placeholder="/path/to/text-folder or dataset.zip" aria-describedby="source-help"><button type="submit" class="primary" id="open-dataset">Open dataset</button></div>
-          <p class="hint" id="source-help">Enter a folder or ZIP path on this computer. Saved results are found beside the dataset.</p>
+          <div class="source-input"><input id="source-path" required spellcheck="false" autocomplete="off" placeholder="/path/to/text-folder or dataset.zip" aria-describedby="source-help"><button type="button" id="browse-dataset">Browse…</button><button type="submit" class="primary" id="open-dataset">Open dataset</button></div>
+          <p class="hint" id="source-help">Browse for a folder or ZIP on this computer, or paste its path.</p>
         </form>
         <details class="saved-workspace"><summary>Previous runs</summary><select id="workspace" aria-label="Previous runs"><option value="">Choose a previous run</option></select></details>
       </div>
@@ -111,6 +111,17 @@
     </aside>
   </section>
 </main>
+<dialog id="dataset-picker" aria-labelledby="dataset-picker-title">
+  <h2 id="dataset-picker-title">Choose a dataset</h2>
+  <form id="picker-path-form">
+    <label for="picker-path">Folder path</label>
+    <div class="source-input"><input id="picker-path" spellcheck="false" autocomplete="off"><button type="submit">Go</button></div>
+  </form>
+  <div class="actions picker-navigation"><button type="button" id="picker-home">Home</button><button type="button" id="picker-up" disabled>Up one folder</button></div>
+  <p class="hint" role="status" id="picker-status"></p>
+  <ul id="picker-files" aria-label="Folders and ZIP files"></ul>
+  <div class="actions picker-footer"><button id="picker-cancel" type="button">Cancel</button><button type="button" class="primary" id="picker-open-folder" disabled>Open this folder</button></div>
+</dialog>
 <dialog id="editor"><form id="edit-form"><h2>Edit question</h2><label>Question<textarea id="edit-text" required></textarea></label><label>Evidence rule<textarea id="edit-rule" required></textarea></label><div class="actions"><button type="button" id="edit-cancel">Cancel</button><button class="primary" type="submit">Save new revision</button></div></form></dialog>
 </body>
 </html>

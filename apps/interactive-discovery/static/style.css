@@ -143,3 +143,15 @@ html{scroll-padding-top:calc(var(--header-height,3.3rem) + .5rem)}
 .question-toggle input:checked::after{left:.83rem}
 .question-toggle input:disabled{opacity:.5;cursor:not-allowed}
 .question-pencil{width:1.72rem;height:1.65rem;padding:0;font-size:1rem;line-height:1}
+
+#dataset-picker{width:min(620px,94vw);max-height:90dvh}
+#dataset-picker form{margin:.55rem 0}
+.picker-navigation{margin:.7rem 0 0}
+#picker-status{margin:.5rem 0}
+#picker-files{margin:.5rem 0;padding:0;list-style:none;overflow:auto;max-height:min(45dvh,24rem)}
+#picker-files li+li{margin-top:.18rem}
+#picker-files button{width:100%;display:flex;align-items:center;justify-content:space-between;gap:.5rem;text-align:left}
+#picker-files button span{min-width:0;overflow-wrap:anywhere}
+#picker-files button small{color:var(--shade);white-space:nowrap}
+.picker-footer{justify-content:space-between;margin-top:.75rem}
+@media(max-width:540px){#dataset-form .source-input{flex-wrap:wrap}#source-path{flex:1 0 100%}}
