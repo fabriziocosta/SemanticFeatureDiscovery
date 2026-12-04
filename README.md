@@ -7,7 +7,7 @@ For example, a question such as **“Does this post describe a hardware compatib
 [Read the research white paper](docs/white-paper.md) for the method, prompt examples, pilot results and proposed experiments.
 
 
-**Browser app:** [Run the local interactive studio](apps/interactive-discovery/README.md) for ZIP imports, 2D maps, and human-reviewed discovery rounds.
+**Browser app:** [Run the local interactive studio](apps/interactive-discovery/README.md) for local text folders or ZIPs, square 2D maps, and human-reviewed discovery rounds.
 
 ## How it works
 

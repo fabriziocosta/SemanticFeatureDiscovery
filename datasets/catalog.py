@@ -1,4 +1,4 @@
-"""A generic catalog of demo archives; the app consumes only these descriptors."""
+"""Catalog for preparing standalone example archives."""
 from dataclasses import asdict, dataclass
 from typing import Callable
 

@@ -1,6 +1,7 @@
 """Run the dataset explorer locally: python apps/interactive-discovery/server.py."""
 import argparse
 import contextlib
+import hashlib
 import io
 import json
 import os
@@ -11,7 +12,7 @@ import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, urlencode, urlsplit
 from uuid import uuid4
 import zipfile
 
@@ -23,8 +24,7 @@ import numpy as np
 from scipy import sparse
 
 from credentials import CredentialStore
-from corpus import MAX_UPLOAD, preview, read_zip
-from datasets.catalog import DEMOS
+from corpus import MAX_UPLOAD, preview, read_directory, read_zip
 from engine import (
     DEFAULTS, PROFILES, atomic_npz, bank_selection, blend, cluster, cluster_metrics,
     evaluate, init_reference, layout, lexical_reference, load_json, model_suite, propose,
@@ -55,17 +55,106 @@ class Studio:
         self.credentials=CredentialStore(self.root)
         self.lock=threading.RLock()
 
+    @staticmethod
+    def sidecar(dataset):
+        if dataset.is_dir():
+            return dataset/".sfd"
+        return dataset.with_name(f".{dataset.name}.sfd")
+
+    def registered_locations(self):
+        index=self.root/"dataset_locations.json"
+        try:
+            locations=load_json(index) if index.is_file() else []
+        except ValueError:
+            locations=[]
+        return [Path(raw) for raw in locations if isinstance(raw,str) and Path(raw).is_absolute()]
+
+    def stores(self):
+        # The legacy root remains available for runs saved before dataset-local storage.
+        return [self.root,*[p for p in self.registered_locations() if p.is_dir() and p.resolve()==p]]
+
+    @staticmethod
+    def _workspaces(store):
+        for p in store.iterdir():
+            if (ID.fullmatch(p.name) and not p.is_symlink() and p.is_dir() and
+                not (p/"state.json").is_symlink() and (p/"state.json").is_file()):
+                yield p
+
     def path(self, key):
-        p=self.root/_path_token(key)
-        if not (p/"state.json").is_file():
-            raise FileNotFoundError("Workspace not found.")
-        return p
+        key=_path_token(key)
+        for store in self.stores():
+            p=store/key
+            if (not p.is_symlink() and not (p/"state.json").is_symlink()
+                and (p/"state.json").is_file()):
+                return p
+        raise FileNotFoundError("Workspace not found. Open its dataset if it moved.")
 
     def state(self,key):
-        return load_json(self.path(key)/"state.json")
+        p=self.path(key)
+        s=load_json(p/"state.json")
+        if s["id"]!=key:
+            raise ValueError("Workspace metadata does not match its folder.")
+        for artifact in [*s["frames"],*([s["view"]] if s["view"] else [])]:
+            name=artifact["file"]
+            if not re.fullmatch(r"(?:frame-[a-f0-9]{32}\.npz|view-[a-f0-9]{32}\.npy)",name):
+                raise ValueError("Invalid workspace artifact name.")
+            if (p/name).is_symlink():
+                raise ValueError("Workspace artifacts cannot be links.")
+        if any((p/name).is_symlink() for name in ("documents.json","lexical.npz")):
+            raise ValueError("Workspace artifacts cannot be links.")
+        return s
 
-    def new(self,name,docs,warnings,source=None):
-        path=self.root/uuid4().hex
+    def open_dataset(self, raw):
+        if not isinstance(raw,str) or not raw.strip():
+            raise ValueError("Enter the path to a local folder or ZIP file.")
+        raw=raw.strip()
+        if not (raw.startswith("~") or Path(raw).is_absolute()):
+            raise ValueError("Enter an absolute path to a local folder or ZIP file.")
+        dataset=Path(raw).expanduser().resolve(strict=True)
+        if dataset.is_dir():
+            docs,warnings=read_directory(dataset)
+        elif dataset.is_file() and dataset.suffix.lower()==".zip":
+            with dataset.open("rb") as f:
+                docs,warnings=read_zip(f.read(MAX_UPLOAD+1))
+        else:
+            raise ValueError("Choose a folder of text files or a ZIP archive.")
+        digest=hashlib.sha256(b"sfd-dataset-v1\0")
+        for doc in docs:
+            digest.update(json.dumps(doc,ensure_ascii=False,sort_keys=True).encode("utf-8")+b"\x00")
+        fingerprint=digest.hexdigest()
+        store=self.sidecar(dataset)
+        if store.is_symlink():
+            raise ValueError("The dataset cache folder cannot be a link.")
+        with self.lock:
+            store.mkdir(mode=0o700,exist_ok=True)
+            index=self.root/"dataset_locations.json"
+            locations=self.registered_locations()
+            if store not in locations:
+                write_json(index,[str(p) for p in [*locations,store]])
+            existing=[]
+            for p in self._workspaces(store):
+                try:
+                    state=self.state(p.name)
+                except (ValueError,KeyError,TypeError):
+                    continue
+                if state.get("dataset_fingerprint")==fingerprint:
+                    existing.append(state)
+            if existing:
+                # Prefer a completed analysis over an unprocessed/cancelled filter snapshot.
+                state=max(existing,key=lambda s:(bool(s["frames"]),s["created"]))
+                state.update(dataset_path=str(dataset),name=dataset.name,warnings=warnings[:30])
+                write_json(store/state["id"]/"state.json",state)
+                return self.inspect(state["id"]),True
+            return self.new(dataset.name,docs,warnings,store=store,dataset_path=str(dataset),
+                            fingerprint=fingerprint),False
+
+    def new(self,name,docs,warnings,source=None,*,store=None,dataset_path=None,fingerprint=None):
+        source_state=self.state(source.name) if source is not None else None
+        if source_state:
+            store=source.parent
+            dataset_path=source_state.get("dataset_path")
+            fingerprint=source_state.get("dataset_fingerprint")
+        path=(store or self.root)/uuid4().hex
         path.mkdir(mode=0o700)
         if source is not None:
             try:
@@ -74,23 +163,30 @@ class Studio:
                 shutil.copyfile(source/"documents.json",path/"documents.json")
         else:
             write_json(path/"documents.json",docs)
-        state={"id":path.name,"name":str(name)[:120],"created":time.time(),"count":len(docs),
+        state={"id":path.name,"name":str(name)[:120],"created":time.time(),
+               "count":source_state["count"] if source_state else len(docs),
                "warnings":warnings[:30],"frames":[],"review":None,"audit":[],"view":None,
                "job":{"status":"idle","phase":""}}
         if source is not None:
             state["source"]=source.name
-        state["cache_id"]=(load_json(source/"state.json").get("cache_id",source.name)
-                           if source is not None else path.name)
+        if dataset_path:
+            state.update(dataset_path=dataset_path,dataset_fingerprint=fingerprint)
+        else:
+            state["cache_id"]=source_state.get("cache_id",source.name) if source_state else path.name
         write_json(path/"state.json",state)
         return state
 
     def listing(self):
-        out=[]
-        for p in self.root.iterdir():
-            if ID.fullmatch(p.name) and (p/"state.json").is_file():
-                s=self.state(p.name)
-                out.append({k:s[k] for k in ("id","name","created","count")})
-        return sorted(out,key=lambda d:-d["created"])
+        with self.lock:
+            out=[]
+            for store in self.stores():
+                for p in self._workspaces(store):
+                    try:
+                        s=self.state(p.name)
+                        out.append({k:s[k] for k in ("id","name","created","count")})
+                    except (OSError,TypeError,KeyError,ValueError):
+                        continue
+            return sorted(out,key=lambda d:-d["created"])
 
     def docs(self,key):
         docs=load_json(self.path(key)/"documents.json")
@@ -107,7 +203,13 @@ class Studio:
         return result
 
     def cache_path(self, state):
-        return self.root/f"cache-{_path_token(state.get('cache_id',state['id']))}.sqlite"
+        store=self.path(state["id"]).parent
+        if store==self.root:
+            return self.root/f"cache-{_path_token(state.get('cache_id',state['id']))}.sqlite"
+        path=store/"scores.sqlite"
+        if any(Path(str(path)+suffix).is_symlink() for suffix in ("","-wal","-shm","-journal")):
+            raise ValueError("Dataset score cache files cannot be links.")
+        return path
 
     def estimate(self,key,body):
         s=self.state(key)
@@ -188,8 +290,11 @@ class Studio:
                 raise ValueError("Cancel the running work before deleting this workspace.")
             state=self.state(key)
             cache=self.cache_path(state)
-            shutil.rmtree(self.path(key))
-            if not any(self.cache_path(self.state(row["id"]))==cache for row in self.listing()):
+            path=self.path(key)
+            shutil.rmtree(path)
+            if path.parent==self.root and not any(
+                self.cache_path(self.state(row["id"]))==cache for row in self.listing()
+            ):
                 for file in (cache,Path(str(cache)+"-wal"),Path(str(cache)+"-shm")):
                     file.unlink(missing_ok=True)
 
@@ -258,7 +363,6 @@ class Studio:
             if action=="baseline" and s["frames"]:
                 # Never overwrite prior results after changing the filters.
                 s=self.new(s["name"],[],s["warnings"],source=path)
-                s["count"]=self.state(key)["count"]
                 key=s["id"]
                 path=self.path(key)
             stop=threading.Event()
@@ -430,6 +534,7 @@ class Studio:
     def export(self,key):
         path=self.path(key)
         s=self.inspect(key)
+        s.pop("dataset_path",None)
         stream=io.BytesIO()
         with zipfile.ZipFile(stream,"w",compression=zipfile.ZIP_DEFLATED) as archive:
             archive.writestr("run.json",json.dumps(s,ensure_ascii=False,indent=2))
@@ -476,15 +581,11 @@ class Handler(BaseHTTPRequestHandler):
     def json(self,result,code=200):
         self.send(code,json.dumps(result,ensure_ascii=False,allow_nan=False).encode(),"application/json")
 
-    def body(self,limit=1024**2, *, raw=False):
+    def body(self,limit=1024**2):
         length=int(self.headers.get("Content-Length","0"))
         if not 0<length<=limit or self.headers.get("Transfer-Encoding"):
             raise ValueError("Invalid or oversized request body.")
         content=self.rfile.read(length)
-        if raw:
-            if self.headers.get_content_type() not in {"application/zip","application/octet-stream","application/x-zip-compressed"}:
-                raise ValueError("Expected a ZIP upload.")
-            return content
         if self.headers.get_content_type()!="application/json":
             raise ValueError("Expected a JSON request.")
         value=json.loads(content)
@@ -508,7 +609,7 @@ class Handler(BaseHTTPRequestHandler):
                     self.send(200,(STATIC/file).read_bytes(),mime+"; charset=utf-8")
                 return
             if method=="GET" and route=="/api/config":
-                self.json({"defaults":DEFAULTS,"profiles":PROFILES,"demos":[d.describe() for d in DEMOS.values()]});return
+                self.json({"defaults":DEFAULTS,"profiles":PROFILES});return
             if route=="/api/credentials":
                 if method=="GET":
                     self.json(self.studio.credentials.public());return
@@ -516,26 +617,9 @@ class Handler(BaseHTTPRequestHandler):
                     self.json(self.studio.credentials.configure(self.body()));return
             if method=="GET" and route=="/api/workspaces":
                 self.json(self.studio.listing());return
-            demo_route=re.fullmatch(r"/api/demos/([a-z0-9-]+)\.zip",route)
-            if method=="GET" and demo_route:
-                demo=DEMOS.get(demo_route[1])
-                if demo is None:
-                    raise FileNotFoundError("Demo not found.")
-                data=demo.archive(options.get("labeled",["1"])[0]!="0")
-                self.send(200,data,"application/zip",demo.id+".zip");return
-            if method=="POST" and route in {"/api/upload","/api/demo"}:
-                if route=="/api/demo":
-                    opts=self.body()
-                    demo=DEMOS.get(opts.get("dataset"))
-                    if demo is None:
-                        raise FileNotFoundError("Demo not found.")
-                    data=demo.archive(opts.get("labeled",True))
-                    name=demo.name
-                else:
-                    data=self.body(MAX_UPLOAD,raw=True)
-                    name=self.headers.get("X-Filename","Uploaded ZIP")
-                docs,warnings=read_zip(data)
-                self.json(self.studio.new(name,docs,warnings),201);return
+            if method=="POST" and route=="/api/dataset":
+                state,reused=self.studio.open_dataset(self.body().get("path"))
+                self.json({"workspace":state,"reused":reused},200 if reused else 201);return
             match=re.fullmatch(r"/api/workspaces/([a-f0-9]{32})(?:/([a-z-]+))?",route)
             if not match:
                 self.json({"error":"Not found."},404);return
@@ -586,10 +670,15 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port",type=int,default=8765)
     parser.add_argument("--data-dir",type=Path,default=ROOT/"runs/interactive-discovery")
+    parser.add_argument("--dataset",type=Path,help="Open a local dataset folder or ZIP at startup")
     args=parser.parse_args()
     with ThreadingHTTPServer(("127.0.0.1",args.port),Handler) as server:
         server.studio=Studio(args.data_dir)
-        print(f"Semantic Feature Discovery at http://127.0.0.1:{server.server_port}",flush=True)
+        url=f"http://127.0.0.1:{server.server_port}"
+        if args.dataset:
+            state,_=server.studio.open_dataset(os.path.abspath(args.dataset.expanduser()))
+            url+="?"+urlencode({"workspace":state["id"]})
+        print(f"Semantic Feature Discovery at {url}",flush=True)
         with contextlib.suppress(KeyboardInterrupt):
             server.serve_forever()
 

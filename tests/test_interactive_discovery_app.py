@@ -99,9 +99,14 @@ def test_saved_workflow_review_and_reclustering(tmp_path, monkeypatch, modules):
     monkeypatch.setattr(engine,"layout",layout)
     monkeypatch.setattr(server,"cluster",lambda x,_:np.arange(len(x))%2)
     monkeypatch.setattr(engine,"cluster",lambda x,_:np.arange(len(x))%2)
-    studio=server.Studio(tmp_path)
-    docs,warnings=corpus.read_zip(docs_zip())
-    key=studio.new("test",docs,warnings)["id"]
+    settings=tmp_path/"settings"
+    dataset=tmp_path/"corpus.zip"
+    dataset.write_bytes(docs_zip())
+    studio=server.Studio(settings)
+    state,reused=studio.open_dataset(str(dataset))
+    assert not reused
+    key=state["id"]
+    assert studio.path(key).parent==tmp_path/".corpus.zip.sfd"
 
     def run(cmd,body):
         state=studio.start(key,cmd,body)
@@ -133,7 +138,11 @@ def test_saved_workflow_review_and_reclustering(tmp_path, monkeypatch, modules):
     initial=len(calls)
     redraw=run("display",{"display":{"n_epochs":5}})
     assert len(calls)==initial and redraw["view"]["number"]==1
-    again=server.Studio(tmp_path)
+    again=server.Studio(settings)
+    reopened,reused=again.open_dataset(str(dataset))
+    assert reused and reopened["id"]==key
+    assert again.cache_path(reopened).is_file()
+    assert not list(settings.glob("*.sqlite"))
     assert again.state(key)["frames"][1]["bank"][0]["id"]==q.id
     assert len(again.view(key)["points"])==28
     assert again.document(key,0)["features"][0]["text"]==q.text
@@ -151,7 +160,7 @@ def test_cancel_preserves_last_completed_frame(tmp_path, monkeypatch, modules):
     studio=server.Studio(tmp_path)
     state=studio.new("demo",docs,w)
     key=state["id"]
-    frame={"number":3,"file":"already-finished.npz"}
+    frame={"number":3,"file":"frame-1234567890abcdef1234567890abcdef.npz"}
     state["frames"]=[frame]
     server.write_json(studio.path(key)/"state.json",state)
     entered=False
@@ -173,3 +182,51 @@ def test_cancel_preserves_last_completed_frame(tmp_path, monkeypatch, modules):
             return
         time.sleep(.01)
     pytest.fail("Cancellation did not reach a safe boundary.")
+
+
+def test_local_folder_reopens_after_move_and_revisions_preserve_old_results(tmp_path, modules):
+    _,_,server,_=modules
+    source=tmp_path/"docs"
+    source.mkdir()
+    (source/"a.txt").write_text("first")
+    (source/"metadata.csv").write_text("path,label\na.txt,example\n")
+    (source/"outside.txt").symlink_to(tmp_path/"not-a-corpus.txt")
+    studio=server.Studio(tmp_path/"settings")
+    original,reused=studio.open_dataset(str(source))
+    assert not reused and original["count"]==1
+    assert studio.docs(original["id"])[0]["label"]=="example"
+    cache=studio.cache_path(original)
+    cache.touch()
+    moved=source.rename(tmp_path/"moved")
+    portable=server.Studio(tmp_path/"fresh-settings")
+    restored,reused=portable.open_dataset(str(moved))
+    assert reused and restored["id"]==original["id"]
+    assert restored["dataset_path"]==str(moved)
+    assert portable.cache_path(restored)==moved/".sfd"/"scores.sqlite"
+    assert portable.cache_path(restored).exists()
+
+    (moved/"a.txt").write_text("changed")
+    revised,reused=portable.open_dataset(str(moved))
+    assert not reused and revised["id"]!=original["id"]
+    assert portable.docs(original["id"])[0]["text"]=="first"
+    assert portable.docs(revised["id"])[0]["text"]=="changed"
+    assert portable.cache_path(restored)==portable.cache_path(revised)
+    portable.delete(revised["id"])
+    assert portable.cache_path(restored).exists()
+    assert (moved/"a.txt").read_text()=="changed"
+    with pytest.raises(ValueError,match="absolute"):
+        portable.open_dataset("relative/path")
+
+
+def test_same_zip_name_in_distinct_folders_has_separate_storage(tmp_path, modules):
+    _,_,server,_=modules
+    left,right=tmp_path/"left",tmp_path/"right"
+    for p in (left,right):
+        p.mkdir()
+        (p/"docs.zip").write_bytes(docs_zip())
+    studio=server.Studio(tmp_path/"settings")
+    first,_=studio.open_dataset(str(left/"docs.zip"))
+    second,_=studio.open_dataset(str(right/"docs.zip"))
+    assert first["id"]!=second["id"]
+    assert studio.cache_path(first).parent==left/".docs.zip.sfd"
+    assert studio.cache_path(second).parent==right/".docs.zip.sfd"

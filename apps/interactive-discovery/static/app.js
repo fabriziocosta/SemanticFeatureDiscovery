@@ -9,10 +9,9 @@ const labels = {n_msts:'Spanning trees',gravity_strength:'Gravity strength',mean
 let config, credentials, key, state, viewNumber=null, compareNumber=null, pinned=null, hoverToken=0, timer=null, editId=null;
 const el = (tag, text) => { const n=document.createElement(tag); if(text!==undefined)n.textContent=text; return n; };
 const safe = s => String(s ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-async function get(path, data, raw=false) {
-  const opt = data===undefined ? {} : {method:'POST',headers:{'Content-Type':raw?'application/zip':'application/json'},
-      body:raw?data:JSON.stringify(data)};
-  if(raw)opt.headers['X-Filename']=encodeURIComponent(data.name??'Upload.zip').slice(0,180);
+async function get(path, data) {
+  const opt = data===undefined ? {} : {method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify(data)};
   const r=await fetch(path,opt), body=await r.json();
   if(!r.ok)throw Error(body.error ?? r.statusText);
   return body;
@@ -50,7 +49,7 @@ function syncModel(){
 }
 async function loadWorkspaces(){
   const items=await get('/api/workspaces');
-  $('workspace').replaceChildren(new Option('Choose a workspace',''));
+  $('workspace').replaceChildren(new Option('Choose a previous run',''));
   for(const s of items)$('workspace').add(new Option(`${s.name} · ${s.count}`,s.id));
   $('workspace').value=key??'';
 }
@@ -68,6 +67,7 @@ async function selectWorkspace(id, initial=null){
   state=initial??await get(api(''));
   pinned=null;viewNumber=null;compareNumber=null;
   $('studio').hidden=false;document.body.classList.add('has-workspace');$('workflow').hidden=false;$('top-summary').hidden=false;
+  $('source-path').value=state.dataset_path??'';
   $('dataset').textContent=`${state.name} · ${state.count} documents`;
   $('preview-result').replaceChildren();$('questions').replaceChildren();
   if(state.summary)renderPreview(state.summary);
@@ -191,10 +191,11 @@ function draw(id,frame){
      x:p.map(d=>d.x),y:p.map(d=>d.y),text:p.map(d=>safe(d.title)),customdata:p.map(d=>d.row),
      hovertemplate:'%{text}<extra></extra>',marker:{size:Math.max(4,Math.min(10,150/Math.sqrt(frame.points.length))),
      color:name==='Noise'?'#a8ada5':palette[i%palette.length],opacity:.84}}));
-  Plotly.react(ui,data,{paper_bgcolor:'#fffef8',plot_bgcolor:'#fffef8',margin:{t:30,b:85,l:25,r:14},
+  // Equal total margins keep the plotting area square as well as the outer figure.
+  Plotly.react(ui,data,{paper_bgcolor:'#fffef8',plot_bgcolor:'#fffef8',margin:{t:32,b:60,l:46,r:46,autoexpand:false},
     title:{text:frame.number===0?'TF-IDF baseline':`Semantic round ${frame.number}`,font:{size:14}},
-    xaxis:{zeroline:false,showgrid:false,showticklabels:false},yaxis:{zeroline:false,showgrid:false,showticklabels:false},
-    legend:{orientation:'h',x:.5,xanchor:'center',y:-.12,yanchor:'top',font:{size:10},itemclick:'toggleothers',itemdoubleclick:'toggleothers'},hovermode:'closest',uirevision:`${key}/${frame.number}`},
+    xaxis:{zeroline:false,showgrid:false,showticklabels:false},yaxis:{zeroline:false,showgrid:false,showticklabels:false,scaleanchor:'x',scaleratio:1},
+    legend:{orientation:'h',x:.5,xanchor:'center',y:-.02,yanchor:'top',font:{size:10},maxheight:50,itemclick:'toggleothers',itemdoubleclick:'toggleothers'},hovermode:'closest',uirevision:`${key}/${frame.number}`},
     {responsive:true,displaylogo:false}).then(()=>{
     if(ui.removeAllListeners){ui.removeAllListeners('plotly_hover');ui.removeAllListeners('plotly_click');}
     ui.on('plotly_hover',evt=>{
@@ -214,7 +215,7 @@ function renderMetrics(m={}){
     const table=el('table');const h=el('tr');for(const name of ['Representation','Balanced accuracy','Macro F1'])h.append(el('th',name));table.append(h);
     for(const [name,v] of Object.entries(m.evaluation.representations)){
       const r=el('tr');for(const n of [name,(100*v.balanced_accuracy).toFixed(1)+'%',v.macro_f1.toFixed(3)])r.append(el('td',n));table.append(r);}
-    dst.append(el('p',`Held-out supervised evaluation · ${m.evaluation.holdout} test posts · ${(m.evaluation.holdout_coverage*100).toFixed(1)}% coverage`),table);
+    dst.append(el('p',`Held-out supervised evaluation · ${m.evaluation.holdout} test documents · ${(m.evaluation.holdout_coverage*100).toFixed(1)}% coverage`),table);
   }
   if(m.question_coverage?.length){
     const list=el('details'),ul=el('ul');list.append(el('summary','Assessable evidence by question'),ul);
@@ -276,9 +277,17 @@ async function init(){
   }
   for(const section of ['display','analysis','cluster','discovery'])for(const [k,v] of Object.entries(config.defaults[section]))
     if(!['profile','allow_hosted'].includes(k))$(`${section}-fields`).append(field(section,k,v));
-  $('upload').onchange=async()=>{const file=$('upload').files[0];if(!file)return;
-    try{notify('Reading ZIP…');await selectWorkspace((await get('/api/upload',file,true)).id);}
-    catch(e){notify(e.message,true);}finally{$('upload').value='';}};
+  $('dataset-form').onsubmit=async event=>{
+    event.preventDefault();
+    const button=$('open-dataset');button.disabled=true;
+    try{
+      notify('Checking the dataset and its saved results…');
+      const {workspace,reused}=await get('/api/dataset',{path:$('source-path').value});
+      await selectWorkspace(workspace.id,workspace);
+      const message=reused?'Opened existing dataset workspace.':'Opened dataset. Build a baseline to begin.';
+      notify([message,...workspace.warnings].join(' · '));
+    }catch(e){notify(e.message,true);}finally{button.disabled=false;}
+  };
   $('workspace').onchange=()=>selectWorkspace($('workspace').value).catch(e=>notify(e.message,true));
   $('profile').onchange=()=>{$('discovery-workers').value=$('profile').value==='ollama'?4:6;syncModel();};
   $('frame').onchange=()=>{viewNumber=+$('frame').value;renderState();renderMaps().catch(e=>notify(e.message,true));};
@@ -286,16 +295,6 @@ async function init(){
   $('colors').onchange=()=>renderMaps().catch(e=>notify(e.message,true));
   $('key-provider').onchange=renderCredentials;$('key-source').onchange=credentialFields;
   renderCredentials();
-  for(const d of config.demos){
-    const b=el('button',`Load ${d.name}`);
-    b.onclick=async()=>{try {notify(`Preparing ${d.name}…`);
-      await selectWorkspace((await get('/api/demo',{dataset:d.id,labeled:true})).id);
-    }catch(e){notify(e.message,true);}};
-    $('demos').append(b);
-    const a=el('a',d.labeled?'Labeled ZIP':`${d.name} ZIP`);
-    a.href=`/api/demos/${d.id}.zip`;$('demos').append(a);
-    if(d.labeled){const u=el('a','Unlabeled ZIP');u.href=`/api/demos/${d.id}.zip?labeled=0`;$('demos').append(u);}
-  }
   action('key-save',async()=>{const entered=$('api-key').value;$('api-key').value='';
     credentials=await get('/api/credentials',{provider:$('key-provider').value,source:$('key-source').value,
       service:$('key-service').value,key:entered,remember:$('key-remember').checked});
@@ -309,7 +308,7 @@ async function init(){
   action('cancel',async()=>{await get(api('cancel'),{});await refresh(false);});
   action('detail-toggle',()=>setDocPanel($('document').hidden));action('close-document',()=>setDocPanel(false));
   action('unpin',()=>{pinned=null;$('doc-title').textContent='Hover over a point';$('doc-text').textContent='';$('doc-features').replaceChildren();});
-  action('delete',async()=>{if(!confirm('Delete this workspace and its local cached results?'))return;
+  action('delete',async()=>{if(!confirm('Delete this saved workspace? Source files will not be changed.'))return;
     await get(api('delete'),{});clearTimeout(timer);key=null;localStorage.removeItem('sfd-workspace');$('studio').hidden=true;$('workflow').hidden=true;$('top-summary').hidden=true;document.body.classList.remove('has-workspace');await loadWorkspaces();notify('Workspace deleted.');});
   action('edit-cancel',()=>$('editor').close());
   $('edit-form').onsubmit=e=>{e.preventDefault();reviewAction(editId,'edit',{text:$('edit-text').value,decision_rule:$('edit-rule').value}).then(()=>$('editor').close()).catch(err=>notify(err.message,true));};

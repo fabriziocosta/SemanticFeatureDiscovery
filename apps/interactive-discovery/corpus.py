@@ -1,6 +1,7 @@
-"""ZIP ingestion and deterministic corpus snapshots."""
+"""Local dataset ingestion and deterministic corpus snapshots."""
 import csv
 import io
+import os
 from pathlib import PurePosixPath
 import re
 import stat
@@ -30,61 +31,101 @@ def read_zip(raw):
             entries = archive.infolist()
             if len(entries) > MAX_MEMBERS or sum(i.file_size for i in entries) > MAX_EXPANDED:
                 raise ValueError("Archive exceeds the entry count or expanded size limit.")
-            seen, docs, metadata, warnings = set(), [], {}, []
-            for i in entries:
-                name = safe_path(i.filename.rstrip("/") if i.is_dir() else i.filename)
-                if name in seen or stat.S_ISLNK(i.external_attr >> 16) or i.flag_bits & 1:
+            seen = set()
+            files = []
+            for entry in entries:
+                name = safe_path(entry.filename.rstrip("/") if entry.is_dir() else entry.filename)
+                if name in seen or stat.S_ISLNK(entry.external_attr >> 16) or entry.flag_bits & 1:
                     raise ValueError("Archive contains duplicate paths, links, or encrypted items.")
                 seen.add(name)
-                if i.is_dir() or name.startswith("__MACOSX/"):
-                    continue
-                is_csv = name == "metadata.csv"
-                if not is_csv and PurePosixPath(name).suffix.lower() not in {".txt", ".md"}:
-                    warnings.append(f"Skipped unsupported file: {name}")
-                    continue
-                if i.file_size > MAX_MEMBER:
-                    warnings.append(f"Skipped oversized file: {name}")
-                    continue
-                try:
-                    with archive.open(i) as stream:
-                        data = stream.read(MAX_MEMBER + 1)
-                    if len(data) > MAX_MEMBER:
-                        raise ValueError("Archive member exceeds its size limit.")
-                    text = data.decode("utf-8-sig")
-                except UnicodeError:
-                    warnings.append(f"Skipped non-UTF-8 file: {name}")
-                    continue
-                if is_csv:
-                    reader = csv.DictReader(io.StringIO(text, newline=""))
-                    if not {"path", "label"} <= set(reader.fieldnames or []):
-                        raise ValueError("metadata.csv must have path and label columns.")
-                    for row in reader:
-                        path = safe_path((row.get("path") or "").strip())
-                        if path in metadata:
-                            warnings.append(f"Duplicate metadata path ignored: {path}")
-                            continue
-                        fold = (row.get("split") or "").strip().lower()
-                        if fold not in ("", "train", "test"):
-                            warnings.append(f"Ignored invalid split for {path}")
-                            fold = ""
-                        metadata[path] = ((row.get("label") or "").strip() or None,
-                                          (row.get("title") or "").strip() or None, fold or None)
-                elif text.strip():
-                    docs.append(dict(id=name, title=PurePosixPath(name).name, text=text,
-                                     words=len(text.split()), label=None, split=None))
-                else:
-                    warnings.append(f"Skipped empty file: {name}")
-            lookup = {d["id"]: d for d in docs}
-            for path, fields in metadata.items():
-                if path not in lookup:
-                    warnings.append(f"No supported document matches metadata path: {path}")
-                else:
-                    label, title, fold = fields
-                    lookup[path].update(label=label, title=title or lookup[path]["title"], split=fold)
+                if not entry.is_dir() and not name.startswith("__MACOSX/"):
+                    files.append((name, entry.file_size, entry))
+            return _read_documents(files, archive.open)
     except (zipfile.BadZipFile, NotImplementedError, RuntimeError) as exc:
         raise ValueError("Could not read this ZIP archive.") from exc
+
+
+def read_directory(root):
+    files = []
+    for directory, subdirs, names in os.walk(root, followlinks=False, onerror=_walk_error):
+        parent = root.joinpath(directory)
+        subdirs[:] = sorted(n for n in subdirs if not n.startswith(".") and not (parent/n).is_symlink())
+        for name in sorted(names):
+            item = parent/name
+            if name.startswith(".") or item.is_symlink() or not item.is_file():
+                continue
+            rel = item.relative_to(root).as_posix()
+            if rel != "metadata.csv" and item.suffix.lower() not in {".txt", ".md"}:
+                continue
+            files.append((safe_path(rel), item.stat().st_size, item))
+            if len(files) > MAX_MEMBERS:
+                raise ValueError("Folder exceeds the document count limit.")
+    if sum(size for _, size, _ in files) > MAX_EXPANDED:
+        raise ValueError("Folder exceeds the 120 MB dataset size limit.")
+    return _read_documents(files, lambda path: _open_regular(root, path))
+
+
+def _walk_error(error):
+    raise error
+
+
+def _open_regular(root, path):
+    if path.resolve() != path or not path.is_relative_to(root):
+        raise ValueError("Dataset links are not followed.")
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    if not stat.S_ISREG(os.fstat(fd).st_mode):
+        os.close(fd)
+        raise ValueError("Expected a regular document file.")
+    return os.fdopen(fd, "rb")
+
+
+def _read_documents(files, open_file):
+    docs, metadata, warnings = [], {}, []
+    for name, size, pointer in files:
+        is_csv = name == "metadata.csv"
+        if not is_csv and PurePosixPath(name).suffix.lower() not in {".txt", ".md"}:
+            warnings.append(f"Skipped unsupported file: {name}")
+            continue
+        if size > MAX_MEMBER:
+            warnings.append(f"Skipped oversized file: {name}")
+            continue
+        try:
+            with open_file(pointer) as stream:
+                data = stream.read(MAX_MEMBER + 1)
+            if len(data) > MAX_MEMBER:
+                raise ValueError("Document exceeds its size limit.")
+            text = data.decode("utf-8-sig")
+        except UnicodeError:
+            warnings.append(f"Skipped non-UTF-8 file: {name}")
+            continue
+        if is_csv:
+            reader = csv.DictReader(io.StringIO(text, newline=""))
+            if not {"path", "label"} <= set(reader.fieldnames or []):
+                raise ValueError("metadata.csv must have path and label columns.")
+            for row in reader:
+                path = safe_path((row.get("path") or "").strip())
+                if path in metadata:
+                    warnings.append(f"Duplicate metadata path ignored: {path}")
+                    continue
+                fold = (row.get("split") or "").strip().lower()
+                if fold not in ("", "train", "test"):
+                    warnings.append(f"Ignored invalid split for {path}")
+                    fold = ""
+                metadata[path] = ((row.get("label") or "").strip() or None,
+                                  (row.get("title") or "").strip() or None, fold or None)
+        elif text.strip():
+            docs.append(dict(id=name, title=PurePosixPath(name).name, text=text,
+                             words=len(text.split()), label=None, split=None))
+        else:
+            warnings.append(f"Skipped empty file: {name}")
     if not docs:
         raise ValueError("No nonempty UTF-8 text documents were found.")
+    lookup = {d["id"]: d for d in docs}
+    for path, (label, title, fold) in metadata.items():
+        if path not in lookup:
+            warnings.append(f"No supported document matches metadata path: {path}")
+        else:
+            lookup[path].update(label=label, title=title or lookup[path]["title"], split=fold)
     return sorted(docs, key=lambda d: d["id"]), warnings
 
 

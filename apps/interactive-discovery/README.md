@@ -1,6 +1,6 @@
 # Interactive Semantic Feature Discovery
 
-A local browser studio for ZIP corpora. Open any collection of text documents, build a TF-IDF baseline and inspect a 2D map, then optionally generate and review questions before each semantic round. The app binds to localhost only; it is not a multi-user deployment.
+A local browser studio for local text corpora. Open any collection of text documents, build a TF-IDF baseline and inspect a 2D map, then optionally generate and review questions before each semantic round. The app binds to localhost only; it is not a multi-user deployment.
 
 ## Run it
 
@@ -12,15 +12,15 @@ python -m pip install -r apps/interactive-discovery/requirements.txt
 python apps/interactive-discovery/server.py
 ```
 
-Open **http://127.0.0.1:8765**. The first two commands install the app's dependencies if needed; Ollama is only needed when you choose the local profile and run discovery. Set `--port` or `--data-dir` to override the defaults.
+Open **http://127.0.0.1:8765**. The first two commands install the app's dependencies if needed; Ollama is only needed when you choose the local profile and run discovery. Use `--port` to select a different port. To open a dataset at startup, append `--dataset /path/to/dataset` and open the URL printed by the server.
 
-The demo catalog is in [`datasets/`](../../datasets/), not in the app. **20 Newsgroups** provides labeled and unlabeled ZIPs; the labeled demo keeps the official split. **Aesop’s Fables** contains 313 individual unlabeled fables from [Project Gutenberg](https://www.gutenberg.org/ebooks/21).
+Optional example archives can be prepared separately with the [dataset tools](../../datasets/README.md). The app has no dataset-specific buttons or adapters.
 
 ## Workflow
 
-1. Upload a text ZIP or load a demo. Optionally provide a root `metadata.csv` with columns `path,label` and optional `title,split`. Select **Use category folders as labels** only if that matches your data.
+1. Under **Local dataset**, enter the path to a folder of UTF-8 `.txt` or `.md` files, or to an equivalent ZIP on the same computer. Optionally provide a root `metadata.csv` with columns `path,label` and optional `title,split`. Select **Use category folders as labels** only if that matches your data.
 2. Preview length, unusual-document and sample caps. All limits default to off. Caps are deterministic with the sampling seed; class caps apply to labeled rows, while the overall cap also includes unlabeled rows. Applying filters to an existing run creates a new workspace without deleting the original.
-3. Build the baseline. Run clustering separately. Plotly displays 2D; HDBSCAN sees independent analysis coordinates, 3D by default. **Redraw view only** and legend clicks do not trigger model requests. Clicking or double-clicking the centered legend isolates a group. Open the reader to see full text on hover, or click a point to pin it.
+3. Build the baseline. Run clustering separately. Plotly displays a square 2D map with equal axis scaling; HDBSCAN sees independent analysis coordinates, 3D by default. **Redraw view only** and legend clicks do not trigger model requests. Clicking or double-clicking the centered legend isolates a group. Open the reader to see full text on hover, or click a point to pin it.
 4. Select a model preset and propose questions. Expand a question to inspect its evidence rule and examples. Review, promote, demote, pin, remove, restore, edit, or accept a validated suggested merge. A manual edit creates a new version; an ineligible question needs an explicit pin to bypass screening. Pins still count towards the cap.
 5. **Apply bank and run next round** requests new scores only for cache misses, rebuilds both views and clusters, and saves the completed round. **Auto-run rounds** explicitly bypasses subsequent manual pauses. Cancel preserves the previous complete result and completed score-cache entries. Reopen a workspace to continue, or export its snapshots without raw document text.
 
@@ -30,4 +30,6 @@ With labeled supervision, train and test rows are kept separate for question dis
 
 **Ollama** is the default and does not send documents to a hosted model. OpenAI and OpenRouter require explicit consent before any hosted calls. In **API credentials**, choose environment, a session-only explicit key, or a listed macOS Keychain service. A key entered for the session is not written to disk. Saving a typed key is opt-in and uses macOS Keychain, not the experiment YAML, ZIP export, or browser storage.
 
-Files are saved under `runs/interactive-discovery` by default. Deleting a workspace deletes its stored artifacts; snapshots from the same source share the decision cache until the last snapshot is removed. Starting the local server does not expose it to the network. If the app needs to be shared later, plan authentication, multi-user storage isolation and upload retention before changing that.
+Each dataset owns its generated data. A text folder uses `<dataset>/.sfd/`; a ZIP called `collection.zip` uses the sibling folder `.collection.zip.sfd/`. This location contains the workspace snapshots, vectorized data, embedding and clustering results, question artifacts, and shared `scores.sqlite`. Open the same source again to resume the latest saved map matching its contents. When documents or metadata change, the app creates a new workspace instead of showing stale coordinates; unchanged document–question scores can still be reused. Move the sidecar along with the dataset to preserve the work.
+
+Removing a workspace does not remove the input files or the shared scores. To remove all generated data, stop the server and remove that dataset's sidecar. Older runs remain in their original location. The app-wide storage location (set with `--data-dir`) holds credential preferences and the list of recently opened dataset locations, not the caches for new datasets. Only use this local app with datasets and pre-existing sidecars you trust.

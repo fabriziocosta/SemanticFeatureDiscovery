@@ -4,13 +4,13 @@
 
 ## 1. Goal
 
-A web app for exploring a corpus and running SemanticFeatureDiscovery without opening notebooks. Start with a ZIP upload, show a useful baseline before any model calls, and let the user run and inspect semantic discovery one round at a time. Use 20 Newsgroups as the worked example and initial acceptance dataset.
+A web app for exploring a corpus and running SemanticFeatureDiscovery without opening notebooks. Start with a local dataset path, show a useful baseline before any model calls, and let the user run and inspect semantic discovery one round at a time. Use 20 Newsgroups as the worked example and initial acceptance dataset.
 
 ## 2. Upload and preview
 
-- Accept a ZIP of UTF-8 `.txt` or `.md` files, nested or flat. Use the normalized relative path as a stable document ID; preserve the original display name and text. Do not silently collapse documents with distinct IDs.
+- Accept a local folder or ZIP of UTF-8 `.txt` or `.md` files, nested or flat. Use the normalized relative path as a stable document ID; preserve the original display name and text. Do not silently collapse documents with distinct IDs.
 - Optional root `metadata.csv` with `path,label` and optional `title`. Match by relative path, preview the result, report unmatched or duplicated paths, and allow unlabeled rows. Also offer to use category folders as labels after preview and explicit selection; do not assume that nesting means class membership.
-- Add a **Load 20 Newsgroups** action and provide equivalent labeled and unlabeled ZIP examples. Offer **Aesop’s Fables** as a separate unlabeled dataset with one file per fable. Keep both loaders in the top-level dataset catalog, outside the app. Start the News20 demo small; users can import the full data.
+- Keep 20 Newsgroups and Aesop as standalone example-data tools, outside the app. The app opens either through the same path field as any other dataset.
 - Preview document count, lengths, label counts, and warnings before analysis. Reject unsafe archive entries, enforce compressed and expanded size limits, and report skipped unsupported, invalid, or empty files. Uploaded text is untrusted data, never code or instructions.
 
 ## 3. Filters before modelling
@@ -41,9 +41,9 @@ Applying filters creates a new analysis snapshot without deleting source files. 
 
 ## 6. Server and implementation order
 
-Start with a local Python server, a browser UI, and a background job for long runs. Default to local Ollama; no document text leaves the machine in that mode. If a hosted model preset is selected, explain what text will leave the machine before model calls. Use per-run storage, keep credentials server-side, and offer explicit deletion of uploads and generated caches. Hosted or multi-user deployment is a separate decision. Provide the three presets (Ollama, OpenAI, OpenRouter). For cloud providers select an environment key, an explicit session key, or a listed macOS Keychain entry. Save typed keys only to Keychain on explicit request. Keep them out of logs, exports and run state.
+Start with a local Python server, a browser UI, and a background job for long runs. Default to local Ollama; no document text leaves the machine in that mode. If a hosted model preset is selected, explain what text will leave the machine before model calls. Use dataset-local storage: `.sfd/` within a directory, or `.<archive-name>.sfd/` next to a ZIP. Find previous runs automatically; changed content starts a new snapshot and does not invalidate usable cached document–question pairs. Keep credentials server-side. Deleting a workspace leaves originals and shared scores alone. Hosted or multi-user deployment is a separate decision. Provide the three presets (Ollama, OpenAI, OpenRouter). For cloud providers select an environment key, an explicit session key, or a listed macOS Keychain entry. Save typed keys only to Keychain on explicit request. Keep them out of logs, exports and run state.
 
-1. **Import and map:** ZIP validation, preview, length filtering, TF-IDF, IMSTE and a browsable Plotly map.
+1. **Import and map:** Local path and ZIP validation, preview, length filtering, TF-IDF, IMSTE and a browsable Plotly map.
 2. **Refine:** add unusual-document filtering, the four layout controls, cluster coloring, and a single reviewable supervised or unsupervised round.
 3. **Compare and export:** iterate with caching, preserve round history, show question and model diagnostics, and export reproducible results.
 
