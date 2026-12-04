@@ -86,6 +86,8 @@ main{padding:clamp(.65rem,1.5vw,1.5rem)}
 .job-status{grid-column:2;width:min(100%,24rem);margin-inline:auto;text-align:center}
 #phase{margin:.38rem 0 0;font-size:.79rem;color:var(--shade);font-variant-numeric:tabular-nums}
 #cancel,#titles{grid-column:3;justify-self:end}
+#cancel{display:grid;place-items:center;width:2.5rem;height:2.5rem;padding:0;border:0;background:transparent;color:var(--shade);font-size:1.65rem;line-height:1}
+#cancel:hover:not(:disabled){color:var(--accent)}
 @media(max-width:650px){#job{grid-template-columns:minmax(0,1fr)}.job-status,#cancel,#titles{grid-column:1}}
 .question .question-row{display:grid;grid-template-columns:.7rem minmax(0,1fr) max-content;align-items:start;gap:.4rem}
 .question-row::before{content:"";width:.4rem;height:.4rem;border-right:1px solid currentColor;border-bottom:1px solid currentColor;transform:rotate(-45deg);margin:.45rem 0 0 .08rem}
