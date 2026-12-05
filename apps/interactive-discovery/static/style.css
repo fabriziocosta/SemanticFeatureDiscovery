@@ -143,7 +143,7 @@ main{padding:clamp(.65rem,1.5vw,1.5rem)}
 .settings-group>details:last-child{border-bottom:0}
 .section-heading{font-family:system-ui,sans-serif;font-size:.95rem;font-weight:730;line-height:1.35;margin:.2rem 0 .45rem}
 .settings-group>details{margin-inline:.65rem;padding-block:.45rem}
-.display-group{padding-bottom:0}
+.controls>.display-group{padding:0}
 .display-group-body{padding:.3rem .85rem .65rem}
 .settings-group #display{margin:.25rem 0}
 .controls{grid-area:settings}.results{grid-area:map}
