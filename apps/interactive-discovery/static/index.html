@@ -119,8 +119,9 @@
       </section>
     </aside>
     <aside class="controls" id="filter-panel">
-      <section class="settings-group" aria-labelledby="corpus-display-heading"><h2 class="section-heading" id="corpus-display-heading" data-icon="database">Data</h2>
-      <details id="corpus-settings" open><summary data-icon="funnel">Filter</summary>
+      <details class="settings-group disclosure-card" id="corpus-settings" open>
+        <summary class="section-heading" id="corpus-display-heading" data-icon="database">Data</summary>
+        <div class="settings-card-body">
         <div id="dataset" class="hint"></div><div id="histogram" aria-label="Document length histogram"></div>
         <div class="form-grid" id="filters">
           <label>Min words<input type="number" id="min_words" min="0"></label>
@@ -143,11 +144,11 @@
         <p class="hint" id="limit-hint">Limits cap available documents; they do not add any. Zero means no cap.</p>
         <div class="actions"><button id="preview" data-icon="funnel">Preview filters</button><button id="reset" data-icon="arrow-counterclockwise">Reset</button></div>
         <div id="preview-result" class="hint"></div>
+        </div>
       </details>
-      </section>
-      <details class="settings-group display-group" id="display-settings">
+      <details class="settings-group disclosure-card" id="display-settings">
         <summary class="section-heading" data-icon="display">Display</summary>
-        <div class="display-group-body">
+        <div class="settings-card-body">
           <div class="form-grid" id="display-fields"></div>
           <p class="hint">Self-tuning favors cluster separability (60%) and map occupancy (40%). Use 1 try for a manual layout.</p>
           <button id="display" data-icon="arrows-angle-expand">Redraw map</button>

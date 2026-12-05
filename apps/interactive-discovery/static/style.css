@@ -143,8 +143,8 @@ main{padding:clamp(.65rem,1.5vw,1.5rem)}
 .settings-group>details:last-child{border-bottom:0}
 .section-heading{font-family:system-ui,sans-serif;font-size:.95rem;font-weight:730;line-height:1.35;margin:.2rem 0 .45rem}
 .settings-group>details{margin-inline:.65rem;padding-block:.45rem}
-.controls>.display-group{padding:0}
-.display-group-body{padding:.3rem .85rem .65rem}
+.controls>.disclosure-card{padding:0}
+.settings-card-body{padding:.3rem .85rem .65rem}
 .settings-group #display{margin:.25rem 0}
 .controls{grid-area:settings}.results{grid-area:map}
 .studio{grid-template-areas:"map settings";grid-template-columns:minmax(0,1fr) minmax(245px,270px)}
@@ -218,12 +218,12 @@ html{scroll-padding-top:calc(var(--header-height,3.3rem) + .5rem)}
 .section-heading{padding:.35rem .5rem;background:#eff3f8;border-radius:.13rem}
 .reader-head,.settings-group>.section-heading,.bank-card>summary.section-heading{margin:0;padding:.55rem .85rem;border-radius:0;background:var(--card-heading)}
 /* Keep the section icon on the left and place the disclosure caret at the far edge. */
-:is(.settings-group details,.display-group)>summary{display:flex;align-items:center;gap:.4rem;list-style:none}
-:is(.settings-group details,.display-group)>summary::-webkit-details-marker{display:none}
-:is(.settings-group details,.display-group)>summary[data-icon]::before{margin-inline-end:0}
-:is(.settings-group details,.display-group)>summary::after{content:"";flex:none;width:.39rem;height:.39rem;margin-inline-start:auto;margin-inline-end:.12rem;border-right:1px solid var(--shade);border-bottom:1px solid var(--shade);transform:rotate(-45deg)}
-:is(.settings-group details,.display-group)[open]>summary::after{transform:rotate(45deg)}
-:is(.settings-group details,.display-group)[open]>summary{color:var(--accent)}
+:is(.settings-group details,.disclosure-card)>summary{display:flex;align-items:center;gap:.4rem;list-style:none}
+:is(.settings-group details,.disclosure-card)>summary::-webkit-details-marker{display:none}
+:is(.settings-group details,.disclosure-card)>summary[data-icon]::before{margin-inline-end:0}
+:is(.settings-group details,.disclosure-card)>summary::after{content:"";flex:none;width:.39rem;height:.39rem;margin-inline-start:auto;margin-inline-end:.12rem;border-right:1px solid var(--shade);border-bottom:1px solid var(--shade);transform:rotate(-45deg)}
+:is(.settings-group details,.disclosure-card)[open]>summary::after{transform:rotate(45deg)}
+:is(.settings-group details,.disclosure-card)[open]>summary{color:var(--accent)}
 .has-workspace .intro{margin-bottom:.65rem}
 @media(min-width:1181px){.studio{grid-template-columns:minmax(0,1fr) minmax(270px,298px)}}
 @media(max-width:650px){.plot{height:clamp(17rem,72vw,29rem)}}
