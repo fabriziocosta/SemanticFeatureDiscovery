@@ -204,7 +204,7 @@ function renderState(){
   $('titles').disabled=!retry;
   if(retry)$('job').hidden=false;
   $('title_representatives').disabled=busy;
-  $('advance').textContent=state.review?'Finish round':'Advance round';
+  $('advance').textContent=state.review?'Finish round':'Next';
   $('advance').dataset.icon=state.review?'check2-circle':'play';
   if(!busy)renderBank(false); else $('questions').querySelectorAll('button,input').forEach(b=>{b.disabled=true;});
 }
@@ -232,7 +232,7 @@ function renderBank(busy){
   $('review-note').textContent=review?
     `Round ${review.round} · ${bank.length} candidates. Review the questions, then use Finish round above the map.`:
     (bank.length?`Round ${frame.number} · ${used.size} used. ${editable?'Changes apply to the next round.':'This round is read-only.'}`:
-    'Use Advance round to build the map and generate questions.');
+    'Use Next to build the map and generate questions.');
   dst.replaceChildren(...bank.map(q=>{
     const card=el('div');card.className=editable?'question editable-question':'question';
     const article=el('details');article.dataset.question=q.id;article.open=open.has(q.id);

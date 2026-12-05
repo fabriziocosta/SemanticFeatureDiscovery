@@ -630,7 +630,7 @@ class Studio:
         matching_review=(review is not None and review.get("profile")==discovery["profile"]
                          and review.get("context",context)==context)
         if action=="round" and not matching_review:
-            raise ValueError("Choose Advance round to prepare questions with the current settings.")
+            raise ValueError("Choose Next to prepare questions with the current settings.")
         if not matching_review:
             args=(path,prev,docs,opts,mode,state["audit"],progress,self.credentials.key,self.cache_path(state))
             choices=state.get("next_questions",{})
