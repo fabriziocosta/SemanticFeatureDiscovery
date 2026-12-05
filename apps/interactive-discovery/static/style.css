@@ -200,7 +200,6 @@ html{scroll-padding-top:calc(var(--header-height,3.3rem) + .5rem)}
 @media(max-width:650px){.plot{height:clamp(17rem,72vw,29rem)}.map-actions{width:100%;align-items:stretch}.map-actions>button{flex:1}}
 
 #job-phases{margin-bottom:.55rem}
-#job-phase-count{margin:0 0 .24rem;font-size:.72rem;font-variant-numeric:tabular-nums}
 
 #title-representatives{max-width:7rem}
 .cluster-profile{container:cluster-profile / inline-size;margin:.4rem 0;padding:.45rem .65rem;border:1px solid var(--line);border-radius:.225rem}

@@ -186,18 +186,16 @@ function renderJob(job,starting=false){
   const busy=starting||['running','cancelling'].includes(job.status);
   const phase=job.status==='cancelling'?'Cancelling…':job.phase??'';
   const elapsed=!busy&&job.elapsed?` · ${elapsedLabel(job.elapsed)} elapsed`:'';
-  $('phase').textContent=phase+elapsed;
+  const overall=busy&&job.phase_count>1;
+  const count=overall?`${job.phase_index} of ${job.phase_count}`:'';
+  $('phase').textContent=overall?`${phase}${/[.…]$/.test(phase)?'':'…'} ${count}`:phase+elapsed;
   $('phase').hidden=!phase;
   $('phase').classList.toggle('error',job.status==='failed');
   $('job').hidden=!busy&&!phase;
   $('job-progress').hidden=!busy;
-  const overall=busy&&job.phase_count>1;
   $('job-phases').hidden=!overall;
-  $('job-phase-count').hidden=!overall;
   if(overall){
-    const label=`Phase ${job.phase_index} of ${job.phase_count}`;
-    $('job-phase-count').textContent=label;
-    $('job-overall-progress').setAttribute('aria-valuetext',label);
+    $('job-overall-progress').setAttribute('aria-valuetext',`Phase ${count}`);
     paintProgress($('job-overall-progress'),{done:job.phases_done,total:job.phase_count});
   }
   $('cancel').hidden=!busy;
