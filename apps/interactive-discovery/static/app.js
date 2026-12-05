@@ -416,6 +416,19 @@ function documentDotSize(words){
   // Log-scaled diameter in pixels, shared across rounds and color modes.
   return Number.isFinite(words)&&words>=0?Math.max(3,8*Math.log1p(words)/Math.log1p(200)):8;
 }
+function markerOutline(){
+  const color=$('marker-outline').value;
+  return {color:color==='white'?'#ffffff':'#000000',width:color==='none'?0:1};
+}
+function applyMarkerOutline(){
+  localStorage.setItem('sfd-marker-outline',$('marker-outline').value);
+  const line=markerOutline();
+  for(const id of ['plot','comparison']){
+    const plot=$(id);
+    if(plot.data?.length&&!plot.hidden)
+      Plotly.restyle(plot,{'marker.line':line}).catch(e=>notify(e.message,true));
+  }
+}
 function draw(id,frame,showTitle=false){
   const ui=$(id), groups=new Map();
   const kind=$('colors').value, byCluster=kind==='cluster'&&frame.clustered;
@@ -440,6 +453,7 @@ function draw(id,frame,showTitle=false){
   if(id==='plot')$('map-hint').textContent=byCluster
     ?'Click a number to isolate its cluster. Click it again to restore all points.'
     :'Click a legend group to isolate it. Click it again to restore the others.';
+  const line=markerOutline();
   const data=entries.map(({group,points:p,label,short,color})=>({
     type:'scattergl',mode:'markers',name:safe(byCluster?short:label),uid:`${kind}-${Array.from(String(group),c=>c.codePointAt(0).toString(16)).join("-")}`,
     ...(byCluster?{visible:isolated===null||isolated===group}:{}),
@@ -447,7 +461,7 @@ function draw(id,frame,showTitle=false){
       d.title,pointClusters.get(d.row),Number.isFinite(d.words)?`${d.words.toLocaleString()} ${d.words===1?'word':'words'}`:null
     ].filter(Boolean).map(safe).join('<br>')),customdata:p.map(d=>d.row),
     hovertemplate:'%{text}<extra></extra>',marker:{size:p.map(d=>documentDotSize(d.words)),sizemode:'diameter',
-    color,opacity:.84}
+    color,opacity:.84,line}
   }));
   // Use a wide canvas but keep equal data-unit scaling on both axes.
   Plotly.react(ui,data,{paper_bgcolor:'#ffffff',plot_bgcolor:'#ffffff',margin:{t:32,b:60,l:46,r:46,autoexpand:false},
@@ -717,6 +731,9 @@ async function init(){
   action('reset',async()=>{copyForm('filters',config.defaults.filters);renderPreview(await get(api('preview'),readForm('filters')));});
   for(const cmd of ['advance','display','titles'])action(cmd,()=>start(cmd));
   action('cancel',async()=>{await get(api('cancel'),{});await refresh(false);});
+  const outline=localStorage.getItem('sfd-marker-outline');
+  if(['none','white','black'].includes(outline))$('marker-outline').value=outline;
+  $('marker-outline').addEventListener('change',applyMarkerOutline);
   $('doc-sort').addEventListener('change',renderDocumentScores);
 
   action('edit-cancel',()=>$('editor').close());
