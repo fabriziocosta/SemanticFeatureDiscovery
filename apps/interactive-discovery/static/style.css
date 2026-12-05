@@ -199,7 +199,7 @@ html{scroll-padding-top:calc(var(--header-height,3.3rem) + .5rem)}
 .plot{border:1px solid #e0e7ef;border-radius:.21rem;background:white}
 #map-card .card-head .toolbar{--map-control-height:2.2rem;gap:.4rem .6rem;align-items:end}
 #map-card .toolbar label{flex:1 1 7rem;min-width:0;max-width:12rem}
-#map-card .toolbar :is(select,#dot-size,#advance){height:var(--map-control-height);min-height:var(--map-control-height)}
+#map-card .toolbar :is(select,#dot-size,#advance,#round-count){height:var(--map-control-height);min-height:var(--map-control-height)}
 #map-card .toolbar select{display:block;appearance:none;margin-top:.14rem;padding:.35rem 1.55rem .35rem .48rem;background:
   linear-gradient(45deg,transparent 50%,var(--shade) 50%) right .78rem center / .27rem .27rem no-repeat,
   linear-gradient(135deg,var(--shade) 50%,transparent 50%) right .51rem center / .27rem .27rem no-repeat,white}
@@ -209,7 +209,8 @@ html{scroll-padding-top:calc(var(--header-height,3.3rem) + .5rem)}
 .dot-size-control output{color:var(--shade);font-size:.7rem;font-variant-numeric:tabular-nums}
 #dot-size{display:block;margin:.14rem 0 0;padding:0;accent-color:var(--accent);cursor:pointer}
 #map-card .card-head{padding:.7rem .85rem;border-bottom:0}
-.map-actions{margin-inline-start:auto}
+.map-actions{margin-inline-start:auto;align-items:center}
+#round-count{width:3.5rem;padding-inline:.45rem;font-size:.875rem}
 #map-metrics{margin:.25rem .85rem .7rem;border-top:1px solid var(--line);padding-top:.35rem}
 #map-metrics>summary{color:var(--shade);margin:.25rem 0;font-size:.78rem}
 #map-metrics .metrics{padding:.12rem 0 .3rem}

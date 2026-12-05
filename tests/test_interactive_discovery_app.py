@@ -286,6 +286,49 @@ def test_saved_workflow_review_and_reclustering(tmp_path, monkeypatch, modules):
     assert recovered["frames"][-1]["title_failed"] is False
 
 
+    key=studio.new("batch",corpus.read_zip(docs_zip())[0],[])["id"]
+    for bad in (0,21,1.5,True,"2"):
+        with pytest.raises(ValueError,match="between 1 and 20"):
+            studio.start(key,"advance",{"round_count":bad})
+    multi=run("advance",{"round_count":3,"filters":{"mode":"supervised"},"discovery":{"question_cap":3,"review_questions":False}})
+    assert [f["number"] for f in multi["frames"]]==[0,1,2,3]
+    assert len({f["file"] for f in multi["frames"]})==4
+    assert [f["candidate_review"]["round"] for f in multi["frames"][1:]]==[1,2,3]
+    assert multi["job"]["round_index"]==multi["job"]["round_count"]==3
+    assert not multi.get("round_batch") and multi["review"] is None
+
+    key=studio.new("review batch",corpus.read_zip(docs_zip())[0],[])["id"]
+    review_cfg={"filters":{"mode":"supervised"},"discovery":{"question_cap":3,"review_questions":True}}
+    paused=run("advance",{"round_count":2,**review_cfg})
+    assert paused["review"]["round"]==1 and paused["round_batch"]=={"count":2,"completed":0}
+    # The stored batch survives the separate review request and default Next count.
+    paused_again=run("advance",review_cfg)
+    assert [f["number"] for f in paused_again["frames"]]==[0,1]
+    assert paused_again["review"]["round"]==2
+    assert paused_again["round_batch"]=={"count":2,"completed":1}
+    resumed=run("advance",review_cfg)
+    assert [f["number"] for f in resumed["frames"]]==[0,1,2]
+    assert not resumed.get("round_batch") and resumed["review"] is None
+
+    key=studio.new("cancel batch",corpus.read_zip(docs_zip())[0],[])["id"]
+    perform=studio._perform
+    def stop_after_first(workspace,action,*args,**kwargs):
+        result=perform(workspace,action,*args,**kwargs)
+        if action=="advance" and studio.frame(workspace)["number"]==1:
+            studio.cancel(workspace)
+        return result
+    with monkeypatch.context() as patch:
+        patch.setattr(studio,"_perform",stop_after_first)
+        studio.start(key,"advance",{"round_count":3,"filters":{"mode":"supervised"},"discovery":{"question_cap":3}})
+        for _ in range(400):
+            stopped=studio.inspect(key)
+            if stopped["job"]["status"] not in {"running","cancelling"}:
+                break
+            time.sleep(.02)
+        assert stopped["job"]["status"]=="cancelled"
+        assert [f["number"] for f in stopped["frames"]]==[0,1]
+
+
 
 
 

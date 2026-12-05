@@ -183,7 +183,8 @@ function renderProgressTimes(prefix,job,visible){
 }
 function renderJob(job,starting=false){
   const busy=starting||['running','cancelling'].includes(job.status);
-  const phase=job.status==='cancelling'?'Cancelling…':job.phase??'';
+  const step=job.status==='cancelling'?'Cancelling…':job.phase??'';
+  const phase=busy&&job.round_count>1&&step?`Round ${job.round_index} of ${job.round_count} · ${step}`:step;
   const elapsed=!busy&&job.elapsed?` · ${elapsedLabel(job.elapsed)} elapsed`:'';
   const overall=busy&&job.phase_count>1;
   const count=overall?`${job.phase_index} of ${job.phase_count}`:'';
@@ -223,6 +224,7 @@ function renderState(){
   $('titles').disabled=!retry;
   if(retry)$('job').hidden=false;
   $('title_representatives').disabled=busy;
+  $('round-count').disabled=busy||Boolean(state.review&&state.round_batch);
   $('advance').textContent=state.review?'Finish round':'Next';
   $('advance').dataset.icon=state.review?'check2-circle':'play';
   if(!busy)renderBank(false); else $('questions').querySelectorAll('button,input').forEach(b=>{b.disabled=true;});
@@ -276,7 +278,7 @@ function renderBank(busy){
   $('estimate').hidden=!review;
   if(!review)$('estimate-result').textContent='';
   $('review-note').textContent=review?
-    `Round ${review.round} · ${bank.length} candidates. Review the questions, then use Finish round above the map.`:
+    `Round ${review.round} · ${bank.length} candidates. Review the questions, then use Finish round above the map.${state.round_batch?` Round ${state.round_batch.completed+1} of ${state.round_batch.count} in this run.`:''}`:
     (bank.length?`Round ${frame.number} · ${used.size} used. ${editable?'Changes apply to the next round.':'This round is read-only.'}`:
     'Use Next to build the map and generate questions.');
   const renderQuestion=q=>{
@@ -722,6 +724,11 @@ async function refresh(redraw=false){
 async function start(name){
   if(!key||startingJob||['running','cancelling'].includes(state.job.status))return;
   const old=key, body=payload();
+  if(name==='advance'){
+    const input=$('round-count');
+    if(!input.checkValidity()||!input.value)throw Error('Choose between 1 and 20 rounds.');
+    body.round_count=input.valueAsNumber;
+  }
   if(name==='titles'){
     const input=$('title_representatives'), viewed=state.frames.find(f=>f.number===viewNumber);
     if(!viewed?.number||!viewed.clustered||!viewed.bank?.length)return;

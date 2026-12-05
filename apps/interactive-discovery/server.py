@@ -436,6 +436,9 @@ class Studio:
         path=self.path(key)
         if action not in {"baseline","display","cluster","features","round","advance","titles"}:
             raise ValueError("Unknown action.")
+        count=body.get("round_count",1) if action=="advance" else 1
+        if type(count) is not int or not 1<=count<=20:
+            raise ValueError("Choose between 1 and 20 rounds.")
         with self.lock:
             if key in self.jobs:
                 raise ValueError("This workspace is already running a job.")
@@ -456,11 +459,18 @@ class Studio:
                 s=self.new(s["name"],[],s["warnings"],source=path)
                 key=s["id"]
                 path=self.path(key)
+            completed=0
+            if action=="advance":
+                pending=s.pop("round_batch",None)
+                if pending and s["review"]:
+                    count,completed=pending["count"],pending["completed"]
             stop=threading.Event()
             self.jobs[key]=stop
             s["job"]={"status":"running","action":action,"phase":"Starting","started":time.time()}
+            if count>1:
+                s["job"].update(round_index=completed+1,round_count=count)
             write_json(path/"state.json",s)
-            thread=threading.Thread(target=self._worker,args=(key,action,body,stop),daemon=True)
+            thread=threading.Thread(target=self._worker,args=(key,action,body,stop,count,completed),daemon=True)
             thread.start()
         return s
 
@@ -474,7 +484,7 @@ class Studio:
             s["job"]["status"]="cancelling"
             write_json(path/"state.json",s)
 
-    def _worker(self,key,action,body,stop):
+    def _worker(self,key,action,body,stop,count=1,completed=0):
         path=self.path(key)
         last=0.
         step=None
@@ -509,7 +519,19 @@ class Studio:
                 s.update(patch)
                 write_json(path/"state.json",s)
         try:
-            message=self._perform(key,action,body,progress,publish)
+            message=None
+            for index in range(completed,count):
+                if count>1:
+                    with self.lock:
+                        s=self.state(key)
+                        s["job"].update(round_index=index+1,phase="Starting round",done=None,total=None,eta=None,
+                                        phase_index=0,phase_count=0,phases_done=0)
+                        write_json(path/"state.json",s)
+                message=self._perform(key,action,body,progress,publish)
+                if action=="advance" and self.state(key)["review"]:
+                    if count>1:
+                        publish(round_batch={"count":count,"completed":index})
+                    break
             status,msg="complete",message or "Ready"
         except Cancelled:
             status,msg="cancelled","Cancelled; the previous completed map is still available."
