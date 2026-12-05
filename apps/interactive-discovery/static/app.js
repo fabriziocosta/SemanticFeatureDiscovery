@@ -9,7 +9,7 @@ const labels = {n_msts:'Spanning trees',gravity_strength:'Gravity strength',mean
 let config, credentials, key, state, viewNumber=null, compareNumber=null, readerDocument=null, hoverToken=0, timer=null, editId=null;
 let readerScores=[], readerPoint=null, readerPinned=false, pointClickVersion=0;
 const clusterByRound=new Map();
-const el = (tag, text) => { const n=document.createElement(tag); if(text!==undefined)n.textContent=text; return n; };
+const el = (tag, text, icon) => { const n=document.createElement(tag); if(text!==undefined)n.textContent=text; if(icon)n.dataset.icon=icon; return n; };
 const safe = s => String(s ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 async function get(path, data) {
   const opt = data===undefined ? {} : {method:'POST',headers:{'Content-Type':'application/json'},
@@ -120,7 +120,7 @@ function renderPreview(p){
   if(p.notice)dst.append(el('p',p.notice));
   if(p.unusual_count)dst.append(el('p',`${p.unusual_count} flagged as unusual. ${$('outliers_on').checked?'Exclusion is enabled.':'Preview only.'}`));
   const list = (title,items) => {if(!items.length)return;
-    const d=el('details'),u=el('ul');d.append(el('summary',title),u);for(const item of items)u.append(el('li',item));dst.append(d);};
+    const d=el('details'),u=el('ul');d.append(el('summary',title,'exclamation-circle'),u);for(const item of items)u.append(el('li',item));dst.append(d);};
   if(p.classes.length){
     const counts=el('details');counts.className='class-counts';counts.open=showCounts;
     const rows=el('ul');rows.className='class-count-list';
@@ -133,7 +133,7 @@ function renderPreview(p){
       const fill=el('div');fill.style.width=`${c.original?100*c.included/c.original:0}%`;
       track.append(fill);row.append(head,track);rows.append(row);
     }
-    counts.append(el('summary','Class counts'),el('p','Included / total documents'),rows);
+    counts.append(el('summary','Class counts','bar-chart'),el('p','Included / total documents'),rows);
     dst.append(counts);
   }
   list('Unusual examples',p.unusual.map(c=>`${c.id} · distance ${c.distance.toFixed(2)}`));
@@ -275,7 +275,7 @@ function renderBank(busy){
     const card=el('div');card.className=editable?'question editable-question':'question';
     const article=el('details');article.dataset.question=q.id;article.open=open.has(q.id);
     card.append(article);
-    const head=el('summary'), name=el('span',q.text), badge=el('span',q.pinned?'Pinned':q.status);
+    const head=el('summary'), name=el('span',q.text,'question-circle'), badge=el('span',q.pinned?'Pinned':q.status);
     if(review&&!included.has(q.id)&&q.status==='ready')badge.textContent='Over limit';
     if(!review){
       badge.textContent=used.has(q.id)?(q.pinned?'Pinned':'Used'):'Excluded';
@@ -304,7 +304,7 @@ function renderBank(busy){
     article.append(head,el('small',`${q.origin??'retained'} · utility ${(+q.utility||0).toFixed(3)}`),el('p',q.decision_rule));
     if(q.yes_ids?.length || q.no_ids?.length){
       const evidence=el('details'), links=el('div');links.className='actions';
-      evidence.append(el('summary','Source examples'),links);
+      evidence.append(el('summary','Source examples','file-earmark-text'),links);
       for(const [name,ids] of [['Yes',q.yes_ids],['No',q.no_ids]])for(const id of ids??[]){
         const i=Number(String(id).replace(/^row-/,'')), row=frame?.selected?.[i];
         if(row===undefined)continue;
@@ -344,7 +344,7 @@ function renderBank(busy){
   const excluded=bank.filter(q=>!included.has(q.id));
   const rows=shown.map(renderQuestion);
   if(excluded.length){
-    const section=el('section'), heading=el('h3',`Excluded questions (${excluded.length})`);
+    const section=el('section'), heading=el('h3',`Excluded questions (${excluded.length})`,'slash-circle');
     section.className='excluded-questions';
     heading.id='excluded-questions-title';section.setAttribute('aria-labelledby',heading.id);
     section.append(heading,...excluded.map(renderQuestion));
@@ -601,7 +601,7 @@ function renderMetrics(m={}){
     dst.append(el('p',`Held-out supervised evaluation · ${m.evaluation.holdout} test documents · ${(m.evaluation.holdout_coverage*100).toFixed(1)}% coverage`),table);
   }
   if(m.question_coverage?.length){
-    const list=el('details'),ul=el('ul');list.append(el('summary','Assessable evidence by question'),ul);
+    const list=el('details'),ul=el('ul');list.append(el('summary','Assessable evidence by question','list-check'),ul);
     const bank=state.frames.find(f=>f.number===viewNumber)?.bank??[];
     for(const q of m.question_coverage)ul.append(el('li',`${bank.find(item=>item.id===q.id)?.text??q.id} · ${(100*q.assessable_fraction).toFixed(1)}%`));
     dst.append(list);
@@ -620,6 +620,7 @@ function renderClusterProfiles(frame){
     const card=el('details');card.className='cluster-profile';card.dataset.cluster=profile.cluster;
     card.open=open.has(card.dataset.cluster);
     const title=el('span',`Cluster ${profile.cluster+1}: ${profile.title}`), size=el('small',`${profile.size} documents`);
+    title.dataset.icon='collection';
     const head=el('summary');head.append(title,size);card.append(head);
     if(profile.representatives.length){
       const docs=el('ul');docs.className='cluster-representatives';
@@ -630,7 +631,7 @@ function renderClusterProfiles(frame){
         };
         row.append(button);docs.append(row);
       }
-      card.append(el('h4','Representative documents'),docs);
+      card.append(el('h4','Representative documents','files'),docs);
     }
     if(profile.questions.length){
       const questions=el('ul');questions.className='cluster-question-list';
@@ -647,7 +648,7 @@ function renderClusterProfiles(frame){
         const detail=el('small',[directions[q.direction],q.missing?`${q.missing} missing scores`:null].filter(Boolean).join(' · '));
         question.append(el('p',q.text),scores,detail);questions.append(question);
       }
-      card.append(el('h4','Question profiles'),questions);
+      card.append(el('h4','Question profiles','card-list'),questions);
     }
     return card;
   }));
