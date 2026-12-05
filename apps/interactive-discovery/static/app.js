@@ -359,12 +359,21 @@ function renderBank(busy){
   };
   const shown=bank.filter(q=>included.has(q.id));
   const excluded=bank.filter(q=>!included.has(q.id));
-  const rows=shown.map(renderQuestion);
-  if(excluded.length){
-    const section=el('section'), heading=el('h3',`Excluded questions (${excluded.length})`,'slash-circle');
-    section.className='excluded-questions';
-    heading.id='excluded-questions-title';section.setAttribute('aria-labelledby',heading.id);
-    section.append(heading,...excluded.map(renderQuestion));
+  const rows=[];
+  for(const [kind,title,icon,questions] of [
+    ['used',review?'Selected questions':'Used questions','check2-circle',shown],
+    ['excluded','Excluded questions','slash-circle',excluded],
+  ]){
+    if(!questions.length)continue;
+    const section=el('section'), header=el('div'), heading=el('h3',title,icon);
+    const count=el('span',questions.length.toLocaleString());
+    section.className=`question-group ${kind}-questions`;
+    header.className='question-group-heading';count.className='question-group-count';
+    heading.id=`${kind}-questions-title`;count.id=`${kind}-questions-count`;
+    section.setAttribute('aria-labelledby',heading.id);
+    section.setAttribute('aria-describedby',count.id);
+    header.append(heading,count);
+    section.append(header,...questions.map(renderQuestion));
     rows.push(section);
   }
   dst.replaceChildren(...rows);
