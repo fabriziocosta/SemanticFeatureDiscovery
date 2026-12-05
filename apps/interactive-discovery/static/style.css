@@ -242,6 +242,8 @@ html{scroll-padding-top:calc(var(--header-height,3.3rem) + .5rem)}
 .bank-card>summary.section-heading::before{content:"";width:.4rem;height:.4rem;border-right:1px solid currentColor;border-bottom:1px solid currentColor;transform:rotate(-45deg)}
 .bank-card[open]>summary.section-heading::before{transform:rotate(45deg)}
 .bank-card>summary.section-heading h2{font:inherit;margin:0}
+#bank-summary{text-align:right}
+@media(max-width:500px){#bank-summary{max-width:45vw}}
 .bank-card>summary.section-heading:hover h2{color:var(--accent)}
 
 #cluster-profiles{padding:.35rem .85rem .75rem}

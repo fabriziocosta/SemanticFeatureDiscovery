@@ -242,7 +242,20 @@ function renderBank(busy){
   const card=$('bank-card'), reviewScope=review?`${key}/${review.round}`:'';
   if(reviewScope&&card.dataset.reviewScope!==reviewScope)card.open=true;
   card.dataset.reviewScope=reviewScope;
-  $('bank-summary').textContent=review?'Ready for review':bank.length?`${bank.length} questions`:'';
+  if(review){
+    const capInput=$('discovery-question_cap');
+    const cap=Math.max(1,Math.min(100,Math.floor(capInput.valueAsNumber||config.defaults.discovery.question_cap)));
+    const pins=bank.filter(q=>q.pinned&&q.status!=='removed').length;
+    const ready=bank.filter(q=>!q.pinned&&q.status==='ready').length;
+    const selected=Math.min(cap,pins+ready);
+    $('bank-summary').textContent=pins>cap
+      ?`${bank.length} questions · too many pinned for the cap`
+      :`${bank.length} questions · ${selected} selected · ${bank.length-selected} excluded`;
+  }else{
+    const total=new Set([...original.map(q=>q.id),...used]).size;
+    $('bank-summary').textContent=total
+      ?`${total} questions · ${used.size} used · ${total-used.size} excluded`:'';
+  }
 
   const open=new Set([...dst.querySelectorAll('details[data-question][open]')].map(d=>d.dataset.question));
   $('estimate').hidden=!review;
@@ -753,6 +766,9 @@ async function init(){
   const outline=localStorage.getItem('sfd-marker-outline');
   if(['none','white','black'].includes(outline))$('marker-outline').value=outline;
   $('marker-outline').addEventListener('change',applyMarkerOutline);
+  $('discovery-question_cap').addEventListener('change',()=>{
+    if(state?.review&&!['running','cancelling'].includes(state.job.status))renderBank(false);
+  });
   $('doc-sort').addEventListener('change',renderDocumentScores);
 
   action('edit-cancel',()=>$('editor').close());
