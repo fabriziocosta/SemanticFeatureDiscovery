@@ -193,6 +193,7 @@ function renderJob(job,starting=false){
   $('job-progress').hidden=!busy;
   const overall=busy&&job.phase_count>1;
   $('job-phases').hidden=!overall;
+  $('job-phase-count').hidden=!overall;
   if(overall){
     const label=`Phase ${job.phase_index} of ${job.phase_count}`;
     $('job-phase-count').textContent=label;
