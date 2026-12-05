@@ -282,18 +282,20 @@ function renderBank(busy){
     const card=el('div');card.className=editable?'question editable-question':'question';
     const article=el('details');article.dataset.question=q.id;article.open=open.has(q.id);
     card.append(article);
-    const head=el('summary'), name=el('span',q.text,'question-circle'), badge=el('span',q.pinned?'Pinned':q.status);
-    if(review&&!included.has(q.id)&&q.status==='ready')badge.textContent='Over limit';
-    if(!review){
-      badge.textContent=used.has(q.id)?(q.pinned?'Pinned':'Used'):'Excluded';
-      if(Object.hasOwn(queued,q.id)){
-        const next=queued[q.id].status==='ready';
-        if(next!==used.has(q.id))badge.textContent=next?'On next round':'Off next round';
-      }
+    const head=el('summary'), name=el('span',q.text,'question-circle');
+    let status=q.pinned&&included.has(q.id)?'Pinned':'';
+    if(review&&!included.has(q.id)&&q.status==='ready')status='Over limit';
+    if(!review&&Object.hasOwn(queued,q.id)){
+      const next=queued[q.id].status==='ready';
+      if(next!==used.has(q.id))status=next?'On next round':'Off next round';
     }
     head.className='question-row';name.className='question-text';
-    badge.className=`badge ${included.has(q.id)?(q.pinned?'pinned':'ready'):(q.status==='removed'?'removed':'excluded')}`;
-    head.append(name,badge);
+    head.append(name);
+    if(status){
+      const badge=el('span',status);
+      badge.className=`badge ${status==='Pinned'?'pinned':status==='Over limit'?'excluded':''}`.trim();
+      head.append(badge);
+    }
     if(editable){
       const actions=el('div');actions.className='question-inline-actions';
       const use=el('input');use.type='checkbox';use.setAttribute('role','switch');
