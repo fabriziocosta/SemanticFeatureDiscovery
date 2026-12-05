@@ -448,7 +448,50 @@ def test_cluster_parameters_ignore_inactive_settings_and_read_old_runs(modules):
     params = engine.cluster_parameters
     assert params({"min_samples": 4}) == params({"algorithm": "hdbscan", "min_samples": 4, "n_clusters": 12})
     assert params({"algorithm": "mst", "n_clusters": 2, "min_cluster_size": 30}) == {
-        "algorithm": "mst", "n_clusters": 2,
+        "algorithm": "mst", "n_clusters": 2, "mst_min_size": 1,
     }
     with pytest.raises(ValueError, match="Invalid algorithm"):
         params({"algorithm": "other"})
+
+
+def test_balanced_mst_cut_preserves_count_and_minimum(modules):
+    _, engine, _, _ = modules
+    x = np.array([[0.], [.1], [.2], [3.], [3.1], [30.]])
+    settings = {"algorithm": "mst", "n_clusters": 2, "mst_min_size": 3}
+    assert engine.cluster_required_rows(settings) == 6
+    np.testing.assert_array_equal(engine.cluster(x, settings), [0, 0, 0, 1, 1, 1])
+    with pytest.raises(ValueError, match="require 6 documents"):
+        engine.cluster(x[:-1], settings)
+    with pytest.raises(ValueError, match="at most 1 clusters"):
+        engine.cut_tree([-1, 0, 0, 0, 0, 0], [0, 1, 2, 3, 4, 5], 2, 2)
+    for minimum in (0, 2.5, 25001):
+        with pytest.raises(ValueError, match="mst_min_size"):
+            engine.validated("cluster", {"mst_min_size": minimum})
+
+
+def test_constrained_tree_cut_matches_exhaustive_small_instances(modules):
+    from itertools import combinations
+    _, engine, _, _ = modules
+    rng = np.random.default_rng(42)
+    for n in range(4, 11):
+        for _ in range(15):
+            parent = [-1, *[int(rng.integers(v)) for v in range(1, n)]]
+            weights = [0, *rng.permutation(np.arange(1, n))]
+            for minimum in range(2, n//2+1):
+                for k in range(2, n//minimum+1):
+                    valid = []
+                    for removed in combinations(range(1, n), k-1):
+                        roots = [0]
+                        for v in range(1, n):
+                            roots.append(v if v in removed else roots[parent[v]])
+                        if min(np.bincount(roots)[np.unique(roots)]) >= minimum:
+                            valid.append(sorted((weights[v] for v in removed), reverse=True))
+                    if not valid:
+                        with pytest.raises(engine.InfeasibleTreeCut):
+                            engine.cut_tree(parent, weights, k, minimum)
+                    else:
+                        labels = engine.cut_tree(parent, weights, k, minimum)
+                        assert len(np.unique(labels)) == k and np.bincount(labels).min() >= minimum
+                        actual = sorted((weights[v] for v in range(1, n)
+                                         if labels[v]!=labels[parent[v]]), reverse=True)
+                        assert actual == max(valid)

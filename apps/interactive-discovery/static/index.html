@@ -143,7 +143,7 @@
         <h3>Analysis embedding · IMSTE</h3><div class="form-grid" id="analysis-fields"></div>
         <p class="hint" id="reference-components-help">TF-IDF components are the word-use patterns kept after SVD (50 by default). After the baseline, discovery still blends this text representation with question scores for clustering. IMSTE output dimensions sets the clustering space (3D by default). Redraw map uses separate 2D settings.</p>
         <h3>Clustering method</h3><div class="form-grid" id="cluster-fields"></div>
-        <p class="hint" id="mst-help" hidden>MST cut removes the longest edges to make exactly the requested number of clusters. Every document is assigned; isolated points can form their own cluster. Click Next to apply.</p>
+        <p class="hint" id="mst-help" hidden>MST cut prefers long edges while keeping the requested count and minimum documents per cluster. Every document is assigned. Set the minimum to 1 for no size constraint. Click Next to apply.</p>
       </details>
       <details id="model-settings"><summary>Features</summary>
         <label>Model preset<select id="profile"><option value="ollama">Ollama</option><option value="openrouter">OpenRouter</option><option value="openai">OpenAI</option></select></label>

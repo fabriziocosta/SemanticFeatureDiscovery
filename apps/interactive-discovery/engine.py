@@ -29,6 +29,7 @@ from semantic_feature_discovery.supervision import class_comparisons, rank_super
 
 
 from experiments.news20.benchmark_models import read_profiles
+from tree_clusters import InfeasibleTreeCut, cut_tree, euclidean_tree
 
 PROFILES = read_profiles(Path(__file__).resolve().parents[2] / "notebooks/00_configure_experiment.ipynb")
 VIEW = {"n_msts":3, "gravity_strength":0., "mean_shift_iterations":0, "n_epochs":60}
@@ -38,7 +39,7 @@ DEFAULTS = {
                "mode":"unsupervised","seed":42},
     "display":{**VIEW,"num_tries":10},
     "analysis":{**VIEW,"n_components":3,"mst_neighbors":15,"reference_components":50},
-    "cluster":{"algorithm":"hdbscan","n_clusters":5,"min_cluster_size":5,"min_samples":3,"cluster_selection_method":"eom"},
+    "cluster":{"algorithm":"hdbscan","n_clusters":5,"mst_min_size":1,"min_cluster_size":5,"min_samples":3,"cluster_selection_method":"eom"},
     "discovery":{"profile":"ollama","workers":4,"review_questions":False,"question_cap":100,"packets":3,
                  "questions_per_packet":3,"merge_threshold":.92,"allow_hosted":False,"title_representatives":5},
 }
@@ -57,7 +58,7 @@ def validated(section, custom=None):
         "max_documents":(0,25000),"per_class":(0,25000),"max_classes":(0,25000),"seed":(0,2**32-1),
         "n_msts":(1,30),"gravity_strength":(0,5),"mean_shift_iterations":(0,25),"n_epochs":(1,400),
         "num_tries":(1,100),"n_components":(2,24),"mst_neighbors":(2,300),"reference_components":(2,200),
-        "n_clusters":(1,25000),"min_cluster_size":(2,25000),"min_samples":(1,25000),"workers":(1,32),
+        "n_clusters":(1,25000),"mst_min_size":(1,25000),"min_cluster_size":(2,25000),"min_samples":(1,25000),"workers":(1,32),
         "question_cap":(1,100),"packets":(1,10),"questions_per_packet":(1,8),
         "merge_threshold":(.5,1),"title_representatives":(1,20),
     }
@@ -158,7 +159,7 @@ def layout(x, settings, dimensions, seed, progress):
 def cluster_parameters(opts):
     """Return active options so hidden controls do not invalidate a saved fit."""
     options = validated("cluster", opts)
-    keys = ("n_clusters",) if options["algorithm"] == "mst" else (
+    keys = ("n_clusters", "mst_min_size") if options["algorithm"] == "mst" else (
         "min_cluster_size", "min_samples", "cluster_selection_method",
     )
     return {"algorithm": options["algorithm"], **{k: options[k] for k in keys}}
@@ -166,7 +167,7 @@ def cluster_parameters(opts):
 
 def cluster_required_rows(opts):
     if opts.get("algorithm") == "mst":
-        return opts["n_clusters"]
+        return opts["n_clusters"] * opts.get("mst_min_size", 1)
     return max(opts["min_cluster_size"], opts["min_samples"])
 
 
@@ -174,13 +175,20 @@ def cluster(x, opts):
     params = cluster_parameters(opts)
     algorithm = params.pop("algorithm")
     if algorithm == "mst":
-        count = params["n_clusters"]
+        count, minimum = params["n_clusters"], params["mst_min_size"]
         if count > len(x):
             raise ValueError(f"Number of clusters ({count}) exceeds included documents ({len(x)}).")
+        if count*minimum > len(x):
+            raise InfeasibleTreeCut(
+                f"{count} clusters of at least {minimum} documents require {count*minimum} documents; "
+                f"only {len(x)} are included. Lower either clustering setting or include more documents."
+            )
         if count == 1:
             return np.zeros(len(x), dtype=int)
         if count == len(x):
             return np.arange(len(x), dtype=int)
+        if minimum > 1:
+            return cut_tree(*euclidean_tree(x), count, minimum)
         # Euclidean single linkage uses an exact MST in scikit-learn. Cutting
         # its hierarchy at k groups removes the k-1 longest edges without
         # materializing a dense distance matrix (including zero-length edges).
@@ -203,7 +211,11 @@ def display_layout(x, settings, seed, progress, *, labels=None, cluster_options=
     # Before the analysis embedding exists, get one partition in reference space.
     # Do not re-cluster candidates: the same groups must be compared in every try.
     if labels is None and cluster_options is not None and len(x) >= cluster_required_rows(cluster_options):
-        labels = cluster(x, cluster_options)
+        try:
+            labels = cluster(x, cluster_options)
+        except InfeasibleTreeCut:
+            # The provisional partition is only a guide for the baseline display.
+            pass
     rows = np.flatnonzero(np.asarray(labels) >= 0) if labels is not None else np.array([], dtype=int)
     if len(rows) > 2500:
         rows = np.sort(np.random.default_rng(seed).choice(rows, 2500, replace=False))
@@ -308,8 +320,16 @@ def determine_groups(x, semantic, labels, opts, mode, seed, progress):
         cluster_options = opts["cluster"]
         if cluster_options.get("algorithm") == "mst":
             # This auxiliary geometry only sees labeled training rows.
-            cluster_options = {**cluster_options, "n_clusters": min(len(ix), cluster_options["n_clusters"])}
-        labels_geometry[ix]=cluster(embedding,cluster_options)
+            capacity = len(ix)//cluster_options.get("mst_min_size",1)
+            if capacity == 0:
+                return ref,labels_geometry
+            cluster_options = {**cluster_options, "n_clusters": min(capacity, cluster_options["n_clusters"])}
+        try:
+            labels_geometry[ix]=cluster(embedding,cluster_options)
+        except InfeasibleTreeCut:
+            # The separate training-only tree can be infeasible even when the
+            # displayed partition is valid. Use no auxiliary geometric groups.
+            pass
         return ref,labels_geometry
     ref=lexical_reference(x,opts["analysis"]["reference_components"],seed)
     embedding=layout(blend(ref,semantic),opts["analysis"],opts["analysis"]["n_components"],seed,progress)

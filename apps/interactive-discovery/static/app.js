@@ -3,7 +3,7 @@ const $ = id => document.getElementById(id);
 const palette = ['#008270','#bf5d42','#505999','#ad8700','#406d94','#743e7d','#496131','#9b4c63','#3f817d','#6d6859','#946e22','#875153'];
 const labels = {n_msts:'Spanning trees',gravity_strength:'Gravity strength',mean_shift_iterations:'Mean-shift iterations',
  n_epochs:'Optimisation epochs',num_tries:'Num tries',n_components:'IMSTE output dimensions',mst_neighbors:'MST neighbors',reference_components:'TF-IDF components (SVD)',
- algorithm:'Method',n_clusters:'Number of clusters',min_cluster_size:'Min cluster size',min_samples:'Min samples',cluster_selection_method:'Selection method',workers:'Workers',
+ algorithm:'Method',n_clusters:'Number of clusters',mst_min_size:'Minimum cluster size',min_cluster_size:'Min cluster size',min_samples:'Min samples',cluster_selection_method:'Selection method',workers:'Workers',
  question_cap:'Question cap',packets:'Comparison packets',questions_per_packet:'Questions per packet',
  merge_threshold:'Merge cosine threshold'};
 let config, credentials, key, state, viewNumber=null, compareNumber=null, readerDocument=null, hoverToken=0, timer=null, editId=null;
@@ -29,7 +29,7 @@ function field(section,k,value){
   if(k==='reference_components')input.setAttribute('aria-describedby','reference-components-help');
   if(choices[k]) for(const [value,name] of choices[k])input.add(new Option(name,value));
   else{input.type='number';input.step=Number.isInteger(value)&&!['gravity_strength','merge_threshold'].includes(k)?'1':'.01';}
-  if(k==='n_clusters'){input.min=1;input.max=25000;input.required=true;}
+  if(['n_clusters','mst_min_size'].includes(k)){input.min=1;input.max=25000;input.required=true;}
   if(k==='num_tries'){input.min=1;input.max=100;input.required=true;}
   input.value=value;node.append(input);return node;
 }
@@ -42,7 +42,7 @@ function applyDocumentLimit(){
 }
 function syncClusterMethod(){
   const mst=$('cluster-algorithm').value==='mst';
-  for(const [k,show] of [['n_clusters',mst],['min_cluster_size',!mst],['min_samples',!mst],['cluster_selection_method',!mst]]){
+  for(const [k,show] of [['n_clusters',mst],['mst_min_size',mst],['min_cluster_size',!mst],['min_samples',!mst],['cluster_selection_method',!mst]]){
     const input=$(`cluster-${k}`);
     input.disabled=input.parentElement.hidden=!show;
   }
