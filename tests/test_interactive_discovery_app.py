@@ -356,3 +356,55 @@ def test_dataset_picker_lists_only_folders_and_zip_files(tmp_path, modules):
     assert server.Studio.browse_dataset(str(folder))["entries"]==[]
     with pytest.raises(ValueError,match="absolute"):
         server.Studio.browse_dataset("relative/path")
+
+
+@pytest.mark.parametrize("with_clusters, expected", [(True, 1), (False, 0)])
+def test_display_tuning_uses_weighted_objective(modules, monkeypatch, with_clusters, expected):
+    _, engine, _, _ = modules
+    settings = engine.validated("display", {"num_tries": 3})
+    x = np.arange(24).reshape(12, 2)
+    fits = []
+    scores = []
+    updates = []
+
+    def fake_layout(data, candidate, dimensions, seed, progress):
+        assert data is x and dimensions == 2 and seed == 42
+        progress("epochs", 1, 2)
+        fits.append(candidate)
+        return x + 100 * (len(fits) - 1)
+
+    def fake_cv(estimator, points, target, *, cv, scoring):
+        assert len(points) == len(target) == 10  # noise never used for separation
+        assert len(cv) == 5 and scoring == "balanced_accuracy"
+        i = len(scores)
+        scores.append(i)
+        return np.full(5, [.5, .9, 1.][i])
+
+    monkeypatch.setattr(engine, "layout", fake_layout)
+    monkeypatch.setattr(engine, "cross_val_score", fake_cv)
+    monkeypatch.setattr(engine, "spatial_coverage_score", lambda _: [1., .8, 0.][len(fits)-1])
+    labels = np.repeat([1, 2, -1], [5, 5, 2]) if with_clusters else np.zeros(12)
+    points = engine.display_layout(x, settings, 42, lambda *args: updates.append(args), labels=labels)
+    np.testing.assert_array_equal(points, x + expected * 100)
+    assert len(fits) == 3 and fits[0] == settings
+    assert all(3 <= fit["n_msts"] <= 30 for fit in fits[1:])
+    assert len(scores) == (3 if with_clusters else 0)
+    assert updates[-1] == ("Tuning 2D IMSTE", 3, 3)
+    assert sorted(update[1] for update in updates) == [update[1] for update in updates]
+
+
+def test_one_display_try_uses_manual_settings(modules, monkeypatch):
+    _, engine, _, _ = modules
+    settings = engine.validated("display", {"num_tries": 1, "n_msts": 7})
+    calls = []
+    def fake_layout(*args):
+        calls.append(args)
+        return "manual layout"
+    monkeypatch.setattr(engine, "layout", fake_layout)
+    assert engine.display_layout(None, settings, 42, None) == "manual layout"
+    assert calls == [(None, settings, 2, 42, None)]
+    assert engine.validated("display", {"n_epochs": 5})["num_tries"] == 10
+    assert "num_tries" not in engine.DEFAULTS["analysis"]
+    for invalid in (0, 101, 2.5, True):
+        with pytest.raises(ValueError, match="num_tries"):
+            engine.validated("display", {"num_tries": invalid})

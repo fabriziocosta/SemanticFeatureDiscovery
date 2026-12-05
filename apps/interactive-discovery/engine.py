@@ -6,14 +6,17 @@ import tempfile
 
 import numpy as np
 from scipy import sparse
+from scipy.stats import qmc
 from sklearn.cluster import HDBSCAN
 from sklearn.decomposition import TruncatedSVD
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics import adjusted_rand_score, balanced_accuracy_score, f1_score
+from sklearn.model_selection import StratifiedKFold, cross_val_score
+from sklearn.neighbors import KNeighborsClassifier
 from sklearn.preprocessing import normalize
 
-from imste import IteratedMinimumSpanningTreeEmbedder
+from imste import IteratedMinimumSpanningTreeEmbedder, spatial_coverage_score
 from semantic_feature_discovery import ModelChoice, ModelSuite
 from semantic_feature_discovery.discovery import attach_text, plan_comparisons
 from semantic_feature_discovery.models import Question, score_with_backend
@@ -33,7 +36,7 @@ DEFAULTS = {
     "filters":{"min_words":0,"max_words":0,"outliers_on":False,"outlier_percent":0.,
                "max_documents":0,"per_class":0,"max_classes":0,"folder_labels":False,
                "mode":"unsupervised","seed":42},
-    "display":VIEW,
+    "display":{**VIEW,"num_tries":10},
     "analysis":{**VIEW,"n_components":3,"mst_neighbors":15,"reference_components":50},
     "cluster":{"min_cluster_size":5,"min_samples":3,"cluster_selection_method":"eom"},
     "discovery":{"profile":"ollama","workers":4,"review_questions":False,"question_cap":100,"packets":3,
@@ -53,7 +56,7 @@ def validated(section, custom=None):
         "min_words":(0,1000000), "max_words":(0,1000000), "outlier_percent":(0,50),
         "max_documents":(0,25000),"per_class":(0,25000),"max_classes":(0,25000),"seed":(0,2**32-1),
         "n_msts":(1,30),"gravity_strength":(0,5),"mean_shift_iterations":(0,25),"n_epochs":(1,400),
-        "n_components":(2,24),"mst_neighbors":(2,300),"reference_components":(2,200),
+        "num_tries":(1,100),"n_components":(2,24),"mst_neighbors":(2,300),"reference_components":(2,200),
         "min_cluster_size":(2,25000),"min_samples":(1,25000),"workers":(1,32),
         "question_cap":(1,100),"packets":(1,10),"questions_per_packet":(1,8),
         "merge_threshold":(.5,1),"title_representatives":(1,20),
@@ -135,7 +138,7 @@ def blend(ref, features):
 def layout(x, settings, dimensions, seed, progress):
     progress(f"Running {dimensions}D IMSTE")
     # Never set graph size at or above the number of rows.
-    opts = {k:v for k,v in settings.items() if k not in {"reference_components","n_components"}}
+    opts = {k:v for k,v in settings.items() if k not in {"reference_components","n_components","num_tries"}}
     opts["n_msts"] = min(opts["n_msts"], len(x)-1)
     opts["mst_neighbors"] = min(opts.get("mst_neighbors",15),len(x)-1)
     opts["gravity_neighbors"] = min(15,len(x)-1)
@@ -156,6 +159,66 @@ def cluster(x, opts):
     if len(x)<opts["min_cluster_size"] or len(x)<opts["min_samples"]:
         raise ValueError("Cluster size and samples must not exceed included documents.")
     return np.maximum(HDBSCAN(**opts, n_jobs=1,copy=True).fit_predict(x), -1)
+
+
+def display_layout(x, settings, seed, progress, *, labels=None, cluster_options=None):
+    """Tune only the view, using frozen cluster labels and IMSTE's occupancy score."""
+    tries = settings.get("num_tries", DEFAULTS["display"]["num_tries"])
+    if tries == 1:
+        return layout(x, settings, 2, seed, progress)
+
+    phase = "Tuning 2D IMSTE"
+    progress(phase, 0, tries)
+    # Before the analysis embedding exists, get one partition in reference space.
+    # Do not re-cluster candidates: the same groups must be compared in every try.
+    if labels is None and cluster_options is not None and len(x) >= max(
+        cluster_options["min_cluster_size"], cluster_options["min_samples"]
+    ):
+        labels = cluster(x, cluster_options)
+    rows = np.flatnonzero(np.asarray(labels) >= 0) if labels is not None else np.array([], dtype=int)
+    if len(rows) > 2500:
+        rows = np.sort(np.random.default_rng(seed).choice(rows, 2500, replace=False))
+    folds = None
+    if len(rows):
+        classes, counts = np.unique(np.asarray(labels)[rows], return_counts=True)
+        rows = rows[np.isin(np.asarray(labels)[rows], classes[counts >= 2])]
+        counts = counts[counts >= 2]
+        if len(counts) >= 2:
+            cv = StratifiedKFold(n_splits=min(5, int(counts.min())), shuffle=True, random_state=seed)
+            target = np.asarray(labels)[rows]
+            folds = list(cv.split(rows, target))
+            neighbors = min(5, min(len(train) for train, _ in folds))
+
+    # Start with the settings in the sidebar, then cover IMSTE's standard
+    # search ranges. Use one seed so changes in settings drive the comparison.
+    candidates = [settings]
+    for trees, rate, negatives, gravity, shift in qmc.LatinHypercube(d=5, seed=seed).random(tries-1):
+        candidates.append({
+            **settings, "n_msts":int(3+trees*28), "learning_rate":.01+.09*rate,
+            "negative_ratio":int(1+negatives*10), "gravity_strength":float(gravity),
+            "mean_shift_iterations":int(shift*6),
+        })
+
+    best, best_score = None, -np.inf
+    for i, candidate in enumerate(candidates):
+        progress(phase, i, tries)
+        def trial_progress(_phase, done=None, total=None):
+            if total:
+                progress(phase, i+min(.99, max(.01, done/total)), tries)
+        points = layout(x, candidate, 2, seed, trial_progress)
+        occupancy = spatial_coverage_score(points)
+        if folds is not None:
+            separation = cross_val_score(
+                KNeighborsClassifier(n_neighbors=neighbors),
+                points[rows], target, cv=folds, scoring="balanced_accuracy",
+            ).mean()
+            objective = .6*separation+.4*occupancy
+        else:
+            objective = occupancy
+        if objective > best_score:
+            best, best_score = points, objective
+    progress(phase, tries, tries)
+    return best
 
 
 def question_json(q, **extra):

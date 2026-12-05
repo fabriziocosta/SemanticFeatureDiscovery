@@ -27,7 +27,7 @@ from credentials import CredentialStore
 from corpus import MAX_UPLOAD, preview, read_directory, read_zip
 from engine import (
     DEFAULTS, PROFILES, atomic_npz, bank_selection, blend, cluster, cluster_metrics,
-    evaluate, init_reference, layout, lexical_reference, load_json, model_suite, propose,
+    display_layout, evaluate, init_reference, layout, lexical_reference, load_json, model_suite, propose,
     question_json, read_question, score, scoring_texts, validated, write_json,
 )
 from semantic_feature_discovery import ClusterSummarizer
@@ -560,7 +560,7 @@ class Studio:
             supervised=filters["mode"]=="supervised"
             x=init_reference(path,docs,selection,summary["train"],supervised,filters["seed"])
             z=lexical_reference(x,DEFAULTS["analysis"]["reference_components"],filters["seed"])
-            display=layout(z,opts["display"],2,filters["seed"],progress)
+            display=display_layout(z,opts["display"],filters["seed"],progress,cluster_options=opts["cluster"])
             file=f"frame-{uuid4().hex}.npz"
             empty=np.empty((len(selection),0))
             atomic_npz(path/file,display=display,analysis=empty,features=empty,
@@ -583,7 +583,8 @@ class Studio:
         z=lexical_reference(x,opts["analysis"]["reference_components"],seed)
         if action=="display":
             display_ref=lexical_reference(x,DEFAULTS["analysis"]["reference_components"],seed)
-            visual=layout(blend(display_ref,features),opts["display"],2,seed,progress)
+            visual=display_layout(blend(display_ref,features),opts["display"],seed,progress,
+                                  labels=old if prev["clustered"] else None,cluster_options=opts["cluster"])
             progress("Saving the 2D view")
             file=f"view-{uuid4().hex}.npy"
             np.save(path/file,visual)
@@ -650,9 +651,10 @@ class Studio:
         layout_matrix=blend(z,features)
         analysis=layout(layout_matrix,opts["analysis"],opts["analysis"]["n_components"],seed,progress)
         display_ref=lexical_reference(x,DEFAULTS["analysis"]["reference_components"],seed)
-        visual=layout(blend(display_ref,features),opts["display"],2,seed,progress)
-        progress("Updating clusters and evaluation")
+        progress("Updating clusters")
         labels=cluster(analysis,opts["cluster"])
+        visual=display_layout(blend(display_ref,features),opts["display"],seed,progress,labels=labels)
+        progress("Updating evaluation")
         metrics=cluster_metrics(labels,old)
         if mode=="supervised":
             metrics["evaluation"]=evaluate(x,features,docs,prev)
