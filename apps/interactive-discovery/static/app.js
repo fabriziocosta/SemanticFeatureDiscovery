@@ -492,6 +492,17 @@ async function loadDocument(row,num){
   $('reader-document-scroll').scrollTop=0;
   $('reader-features-scroll').scrollTop=0;
 }
+function setLegendVisibility(plot,visible){
+  const layout={};
+  for(const axis of ['xaxis','yaxis']){
+    const range=plot._fullLayout?.[axis]?.range;
+    if(range?.length!==2)return Promise.resolve();
+    layout[`${axis}.range`]=range.slice();
+    layout[`${axis}.autorange`]=false;
+  }
+  // Apply both updates together so Plotly cannot autoscale to the remaining points.
+  return Plotly.update(plot,{visible},layout);
+}
 function clusterLegend(id, entries, byCluster, scope){
   const ui=$(id), selectors=$(`${id}-selectors`);
   selectors.hidden=!byCluster;
@@ -518,7 +529,7 @@ function clusterLegend(id, entries, byCluster, scope){
       selection.isolated=selection.isolated===entry.group?null:entry.group;
       const shown=entries.map(e=>selection.isolated===null||e.group===selection.isolated);
       updateButtons();
-      Plotly.restyle(ui,{visible:shown}).catch(e=>notify(e.message,true));
+      setLegendVisibility(ui,shown).catch(e=>notify(e.message,true));
     };
     return button;
   });
@@ -621,7 +632,16 @@ function draw(id,frame,showTitle=false){
     xaxis:{zeroline:false,showgrid:false,showticklabels:false,constrain:'range'},yaxis:{zeroline:false,showgrid:false,showticklabels:false,scaleanchor:'x',scaleratio:1},
     showlegend:!byCluster,legend:{orientation:'h',x:.5,xanchor:'center',y:-.02,yanchor:'top',font:{size:10},maxheight:50,itemclick:'toggleothers',itemdoubleclick:'toggleothers'},hovermode:'closest',uirevision:`${key}/${frame.number}`},
     {responsive:true,displaylogo:false}).then(()=>{
-    if(ui.removeAllListeners){ui.removeAllListeners('plotly_hover');ui.removeAllListeners('plotly_click');}
+    if(ui.removeAllListeners)for(const name of ['plotly_hover','plotly_click','plotly_legendclick','plotly_legenddoubleclick'])
+      ui.removeAllListeners(name);
+    ui.on('plotly_legendclick',({curveNumber,event})=>{
+      if(ui.data.length<2||event?.detail>1)return false;
+      const isOnlyVisible=ui.data.every((trace,i)=>(trace.visible!==false&&trace.visible!=='legendonly')===(i===curveNumber));
+      const visible=ui.data.map((_,i)=>isOnlyVisible||i===curveNumber?true:'legendonly');
+      setLegendVisibility(ui,visible).catch(e=>notify(e.message,true));
+      return false;
+    });
+    ui.on('plotly_legenddoubleclick',()=>false);
     ui.on('plotly_hover',evt=>{
       if(readerPinned)return;
       loadDocument(evt.points[0].customdata,frame.number).catch(()=>{});
