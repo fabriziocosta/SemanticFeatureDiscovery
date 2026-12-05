@@ -408,3 +408,31 @@ def test_one_display_try_uses_manual_settings(modules, monkeypatch):
     for invalid in (0, 101, 2.5, True):
         with pytest.raises(ValueError, match="num_tries"):
             engine.validated("display", {"num_tries": invalid})
+
+
+def test_mst_cut_splits_longest_edges_and_keeps_duplicate_points(modules):
+    _, engine, _, _ = modules
+    x = np.array([[0., 0.], [0., 0.], [.1, 0.], [4., 0.], [4.2, 0.], [20., 0.]])
+    for k, expected in (
+        (1, [0, 0, 0, 0, 0, 0]),
+        (2, [0, 0, 0, 0, 0, 1]),
+        (3, [0, 0, 0, 1, 1, 2]),
+        (4, [0, 0, 0, 1, 2, 3]),
+        (6, [0, 1, 2, 3, 4, 5]),
+    ):
+        np.testing.assert_array_equal(engine.cluster(x, {"algorithm": "mst", "n_clusters": k}), expected)
+    tied = np.zeros((8, 2))
+    assert len(np.unique(engine.cluster(tied, {"algorithm": "mst", "n_clusters": 5}))) == 5
+    with pytest.raises(ValueError, match="exceeds included documents"):
+        engine.cluster(x, {"algorithm": "mst", "n_clusters": 7})
+
+
+def test_cluster_parameters_ignore_inactive_settings_and_read_old_runs(modules):
+    _, engine, _, _ = modules
+    params = engine.cluster_parameters
+    assert params({"min_samples": 4}) == params({"algorithm": "hdbscan", "min_samples": 4, "n_clusters": 12})
+    assert params({"algorithm": "mst", "n_clusters": 2, "min_cluster_size": 30}) == {
+        "algorithm": "mst", "n_clusters": 2,
+    }
+    with pytest.raises(ValueError, match="Invalid algorithm"):
+        params({"algorithm": "other"})

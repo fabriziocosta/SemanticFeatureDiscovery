@@ -7,7 +7,7 @@ import tempfile
 import numpy as np
 from scipy import sparse
 from scipy.stats import qmc
-from sklearn.cluster import HDBSCAN
+from sklearn.cluster import AgglomerativeClustering, HDBSCAN
 from sklearn.decomposition import TruncatedSVD
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.feature_extraction.text import TfidfVectorizer
@@ -38,7 +38,7 @@ DEFAULTS = {
                "mode":"unsupervised","seed":42},
     "display":{**VIEW,"num_tries":10},
     "analysis":{**VIEW,"n_components":3,"mst_neighbors":15,"reference_components":50},
-    "cluster":{"min_cluster_size":5,"min_samples":3,"cluster_selection_method":"eom"},
+    "cluster":{"algorithm":"hdbscan","n_clusters":5,"min_cluster_size":5,"min_samples":3,"cluster_selection_method":"eom"},
     "discovery":{"profile":"ollama","workers":4,"review_questions":False,"question_cap":100,"packets":3,
                  "questions_per_packet":3,"merge_threshold":.92,"allow_hosted":False,"title_representatives":5},
 }
@@ -57,7 +57,7 @@ def validated(section, custom=None):
         "max_documents":(0,25000),"per_class":(0,25000),"max_classes":(0,25000),"seed":(0,2**32-1),
         "n_msts":(1,30),"gravity_strength":(0,5),"mean_shift_iterations":(0,25),"n_epochs":(1,400),
         "num_tries":(1,100),"n_components":(2,24),"mst_neighbors":(2,300),"reference_components":(2,200),
-        "min_cluster_size":(2,25000),"min_samples":(1,25000),"workers":(1,32),
+        "n_clusters":(1,25000),"min_cluster_size":(2,25000),"min_samples":(1,25000),"workers":(1,32),
         "question_cap":(1,100),"packets":(1,10),"questions_per_packet":(1,8),
         "merge_threshold":(.5,1),"title_representatives":(1,20),
     }
@@ -71,7 +71,7 @@ def validated(section, custom=None):
             if type(v) not in allowed or not a <= v <= b:
                 raise ValueError(f"{k} must be between {a} and {b}.")
     for k, allowed in {"mode":{"supervised","unsupervised"},"cluster_selection_method":{"eom","leaf"},
-                       "profile":set(PROFILES)}.items():
+                       "algorithm":{"hdbscan","mst"},"profile":set(PROFILES)}.items():
         if k in out and (not isinstance(out[k], str) or out[k] not in allowed):
             raise ValueError(f"Invalid {k}.")
     if section=="filters" and out["max_words"] and out["max_words"]<out["min_words"]:
@@ -155,10 +155,41 @@ def layout(x, settings, dimensions, seed, progress):
     return points
 
 
+def cluster_parameters(opts):
+    """Return active options so hidden controls do not invalidate a saved fit."""
+    options = validated("cluster", opts)
+    keys = ("n_clusters",) if options["algorithm"] == "mst" else (
+        "min_cluster_size", "min_samples", "cluster_selection_method",
+    )
+    return {"algorithm": options["algorithm"], **{k: options[k] for k in keys}}
+
+
+def cluster_required_rows(opts):
+    if opts.get("algorithm") == "mst":
+        return opts["n_clusters"]
+    return max(opts["min_cluster_size"], opts["min_samples"])
+
+
 def cluster(x, opts):
-    if len(x)<opts["min_cluster_size"] or len(x)<opts["min_samples"]:
+    params = cluster_parameters(opts)
+    algorithm = params.pop("algorithm")
+    if algorithm == "mst":
+        count = params["n_clusters"]
+        if count > len(x):
+            raise ValueError(f"Number of clusters ({count}) exceeds included documents ({len(x)}).")
+        if count == 1:
+            return np.zeros(len(x), dtype=int)
+        if count == len(x):
+            return np.arange(len(x), dtype=int)
+        # Euclidean single linkage uses an exact MST in scikit-learn. Cutting
+        # its hierarchy at k groups removes the k-1 longest edges without
+        # materializing a dense distance matrix (including zero-length edges).
+        labels = AgglomerativeClustering(n_clusters=count, linkage="single", metric="euclidean").fit_predict(x)
+        _, first = np.unique(labels, return_index=True)
+        return np.argsort(np.argsort(first))[labels]  # Number groups by their first document.
+    if len(x) < cluster_required_rows(params):
         raise ValueError("Cluster size and samples must not exceed included documents.")
-    return np.maximum(HDBSCAN(**opts, n_jobs=1,copy=True).fit_predict(x), -1)
+    return np.maximum(HDBSCAN(**params, n_jobs=1, copy=True).fit_predict(x), -1)
 
 
 def display_layout(x, settings, seed, progress, *, labels=None, cluster_options=None):
@@ -171,9 +202,7 @@ def display_layout(x, settings, seed, progress, *, labels=None, cluster_options=
     progress(phase, 0, tries)
     # Before the analysis embedding exists, get one partition in reference space.
     # Do not re-cluster candidates: the same groups must be compared in every try.
-    if labels is None and cluster_options is not None and len(x) >= max(
-        cluster_options["min_cluster_size"], cluster_options["min_samples"]
-    ):
+    if labels is None and cluster_options is not None and len(x) >= cluster_required_rows(cluster_options):
         labels = cluster(x, cluster_options)
     rows = np.flatnonzero(np.asarray(labels) >= 0) if labels is not None else np.array([], dtype=int)
     if len(rows) > 2500:
@@ -276,7 +305,11 @@ def determine_groups(x, semantic, labels, opts, mode, seed, progress):
         embedding=layout(blend(ref[ix],semantic[ix]),opts["analysis"],
                          opts["analysis"]["n_components"],seed,progress)
         labels_geometry=np.full(len(ref),-1,dtype=int)
-        labels_geometry[ix]=cluster(embedding,opts["cluster"])
+        cluster_options = opts["cluster"]
+        if cluster_options.get("algorithm") == "mst":
+            # This auxiliary geometry only sees labeled training rows.
+            cluster_options = {**cluster_options, "n_clusters": min(len(ix), cluster_options["n_clusters"])}
+        labels_geometry[ix]=cluster(embedding,cluster_options)
         return ref,labels_geometry
     ref=lexical_reference(x,opts["analysis"]["reference_components"],seed)
     embedding=layout(blend(ref,semantic),opts["analysis"],opts["analysis"]["n_components"],seed,progress)

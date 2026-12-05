@@ -26,7 +26,7 @@ from scipy import sparse
 from credentials import CredentialStore
 from corpus import MAX_UPLOAD, preview, read_directory, read_zip
 from engine import (
-    DEFAULTS, PROFILES, atomic_npz, bank_selection, blend, cluster, cluster_metrics,
+    DEFAULTS, PROFILES, atomic_npz, bank_selection, blend, cluster, cluster_metrics, cluster_parameters,
     display_layout, evaluate, init_reference, layout, lexical_reference, load_json, model_suite, propose,
     question_json, read_question, score, scoring_texts, validated, write_json,
 )
@@ -590,12 +590,14 @@ class Studio:
             np.save(path/file,visual)
             publish(view={"number":prev["number"],"file":file}, options={**defaults,"display":opts["display"]})
             return
-        changes=any(opts[k]!=prev["options"][k] for k in ("analysis","cluster"))
+        changes=(opts["analysis"]!=prev["options"]["analysis"] or
+                 cluster_parameters(opts["cluster"])!=cluster_parameters(prev["options"]["cluster"]))
         needs_cluster=not prev["clustered"] or changes
         if action=="cluster" or (action=="advance" and needs_cluster):
             planned=state.get("planning")
             reusable=(action=="advance" and planned and planned.get("source_file")==prev["file"]
-                      and all(planned["options"][k]==opts[k] for k in ("analysis","cluster")))
+                      and planned["options"]["analysis"]==opts["analysis"]
+                      and cluster_parameters(planned["options"]["cluster"])==cluster_parameters(opts["cluster"]))
             if reusable:
                 prev=planned
                 with np.load(path/prev["file"]) as data:
@@ -603,7 +605,7 @@ class Studio:
             else:
                 if not analysis.shape[1] or opts["analysis"]!=prev["options"]["analysis"]:
                     analysis=layout(blend(z,features),opts["analysis"],opts["analysis"]["n_components"],seed,progress)
-                progress("Running HDBSCAN")
+                progress("Cutting the minimum spanning tree" if opts["cluster"]["algorithm"]=="mst" else "Running HDBSCAN")
                 labels=cluster(analysis,opts["cluster"])
                 file=f"frame-{uuid4().hex}.npz"
                 atomic_npz(path/file,display=visual,analysis=analysis,features=features,clusters=labels)

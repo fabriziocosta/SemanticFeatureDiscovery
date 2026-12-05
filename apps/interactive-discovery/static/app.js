@@ -3,7 +3,7 @@ const $ = id => document.getElementById(id);
 const palette = ['#008270','#bf5d42','#505999','#ad8700','#406d94','#743e7d','#496131','#9b4c63','#3f817d','#6d6859','#946e22','#875153'];
 const labels = {n_msts:'Spanning trees',gravity_strength:'Gravity strength',mean_shift_iterations:'Mean-shift iterations',
  n_epochs:'Optimisation epochs',num_tries:'Num tries',n_components:'IMSTE output dimensions',mst_neighbors:'MST neighbors',reference_components:'TF-IDF components (SVD)',
- min_cluster_size:'Min cluster size',min_samples:'Min samples',cluster_selection_method:'Selection method',workers:'Workers',
+ algorithm:'Method',n_clusters:'Number of clusters',min_cluster_size:'Min cluster size',min_samples:'Min samples',cluster_selection_method:'Selection method',workers:'Workers',
  question_cap:'Question cap',packets:'Comparison packets',questions_per_packet:'Questions per packet',
  merge_threshold:'Merge cosine threshold'};
 let config, credentials, key, state, viewNumber=null, compareNumber=null, readerDocument=null, hoverToken=0, timer=null, editId=null;
@@ -23,11 +23,13 @@ const notify = (text,error=false) => { $('notice').textContent=text; $('notice')
 function action(id,fn){$(id).addEventListener('click',()=>Promise.resolve().then(fn).catch(e=>notify(e.message,true)));}
 function field(section,k,value){
   const node=el('label',labels[k]??k);
-  const input=k==='cluster_selection_method'?el('select'):el('input');
+  const choices={cluster_selection_method:[['eom','eom'],['leaf','leaf']],algorithm:[['hdbscan','HDBSCAN'],['mst','MST cut']]};
+  const input=choices[k]?el('select'):el('input');
   input.id=`${section}-${k}`;
   if(k==='reference_components')input.setAttribute('aria-describedby','reference-components-help');
-  if(input.tagName==='SELECT') for(const m of ['eom','leaf'])input.add(new Option(m,m));
+  if(choices[k]) for(const [value,name] of choices[k])input.add(new Option(name,value));
   else{input.type='number';input.step=Number.isInteger(value)&&!['gravity_strength','merge_threshold'].includes(k)?'1':'.01';}
+  if(k==='n_clusters'){input.min=1;input.max=25000;input.required=true;}
   if(k==='num_tries'){input.min=1;input.max=100;input.required=true;}
   input.value=value;node.append(input);return node;
 }
@@ -38,12 +40,21 @@ function applyDocumentLimit(){
     const input=$(name);input.disabled=input.hidden=name!==mode;
   }
 }
+function syncClusterMethod(){
+  const mst=$('cluster-algorithm').value==='mst';
+  for(const [k,show] of [['n_clusters',mst],['min_cluster_size',!mst],['min_samples',!mst],['cluster_selection_method',!mst]]){
+    const input=$(`cluster-${k}`);
+    input.disabled=input.parentElement.hidden=!show;
+  }
+  $('mst-help').hidden=!mst;
+}
 function copyForm(section, values){
   for(const [k,v] of Object.entries(values)){
     const input=section==='filters'||['profile','allow_hosted','review_questions','title_representatives'].includes(k)?$(k):$(`${section}-${k}`);
     if(!input)continue;
     if(typeof v==='boolean')input.checked=v; else input.value=v;
   }
+  if(section==='cluster')syncClusterMethod();
   if(section==='filters'){
     // Older snapshots can contain both; keep their saved result, but prefer the total cap for future edits.
     $('document-limit-mode').value=values.max_documents?'max_documents':values.per_class?'per_class':'none';
@@ -53,6 +64,7 @@ function copyForm(section, values){
 function readForm(section) {
   return Object.fromEntries(Object.entries(config.defaults[section]).map(([k,v])=>{
     const input=section==='filters'||['profile','allow_hosted','review_questions','title_representatives'].includes(k)?$(k):$(`${section}-${k}`);
+    if(section==='cluster'&&input.disabled)return [k,v];
     if(section==='filters'&&['max_documents','per_class'].includes(k)&&input.disabled)return [k,0];
     return [k,typeof v==='boolean'?input.checked:typeof v==='number'?Number(input.value||0):input.value];
   }));
@@ -691,6 +703,8 @@ async function init(){
   }
   for(const section of ['display','analysis','cluster','discovery'])for(const [k,v] of Object.entries(config.defaults[section]))
     if(!['profile','allow_hosted','review_questions','title_representatives'].includes(k))$(`${section}-fields`).append(field(section,k,v));
+  $('cluster-algorithm').addEventListener('change',syncClusterMethod);
+  syncClusterMethod();
   action('browse-dataset',()=>{
     pickerFolder=null;
     const path=key?state?.dataset_path:null;
