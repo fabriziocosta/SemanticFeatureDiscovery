@@ -106,8 +106,6 @@ async function selectWorkspace(id, initial=null){
   state=initial??await get(api(''));
   clearDocument();clusterByRound.clear();viewNumber=null;compareNumber=null;
   $('studio').hidden=false;document.body.classList.add('has-workspace');$('top-summary').hidden=false;
-  $('dataset-name').textContent=state.name;
-  $('dataset-name').title=state.dataset_path??state.name;
   $('dataset').textContent=`${state.name} · ${state.count} documents`;
   $('preview-result').replaceChildren();$('questions').replaceChildren();
   if(state.summary)renderPreview(state.summary);
