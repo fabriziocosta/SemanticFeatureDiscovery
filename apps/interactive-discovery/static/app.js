@@ -856,6 +856,8 @@ async function init(){
   if(typeof ResizeObserver!=='undefined'){
     new ResizeObserver(([entry])=>document.documentElement.style.setProperty('--header-height',
       `${Math.ceil(entry.target.getBoundingClientRect().height)}px`)).observe($('app-header'));
+    new ResizeObserver(([entry])=>$('app-header').style.setProperty('--studio-title-width',
+      `${entry.contentRect.width}px`)).observe(document.querySelector('.brand'));
     const observer=new ResizeObserver(entries=>{for(const {target} of entries)
       if(target.data&&!target.hidden)Plotly.Plots.resize(target).catch(()=>{});
     });

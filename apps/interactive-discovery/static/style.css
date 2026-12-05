@@ -83,7 +83,7 @@ main{padding:clamp(.65rem,1.5vw,1.5rem)}
 
 
 
-.job-status{width:min(calc(100% - 5.7rem),24rem);margin-inline:auto;text-align:center}
+.job-status{width:min(max(0px,calc(100% - 5.7rem)),var(--studio-title-width,34rem));margin-inline:auto;text-align:center}
 .job-bars{position:relative}
 #phase{margin:0;font-size:.79rem;color:var(--shade);font-variant-numeric:tabular-nums}
 #titles{display:block;margin:.35rem auto 0}
