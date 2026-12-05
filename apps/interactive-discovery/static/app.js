@@ -187,11 +187,23 @@ function renderJob(job,starting=false){
   const phase=busy&&job.round_count>1&&step?`Round ${job.round_index} of ${job.round_count} · ${step}`:step;
   const elapsed=!busy&&job.elapsed?` · ${elapsedLabel(job.elapsed)} elapsed`:'';
   const overall=busy&&job.phase_count>1;
+  const pausedBatch=!busy&&state?.review?state.round_batch:null;
+  const roundTotal=busy?job.round_count:pausedBatch?.count;
+  const showRounds=roundTotal>1;
+  const roundsDone=busy?(job.round_index??1)-1:pausedBatch?.completed??0;
   const count=overall?`${job.phase_index} of ${job.phase_count}`:'';
   $('phase').textContent=overall?`${phase}${/[.…]$/.test(phase)?'':'…'} ${count}`:phase+elapsed;
   $('phase').hidden=!phase;
   $('phase').classList.toggle('error',job.status==='failed');
-  $('job').hidden=!busy&&!phase;
+  $('job').hidden=!busy&&!phase&&!showRounds;
+  $('job-rounds').hidden=!showRounds;
+  if(showRounds){
+    const bar=$('job-round-progress');
+    const progress=`${roundsDone} of ${roundTotal} rounds complete`;
+    bar.setAttribute('aria-valuetext',progress);
+    bar.title=progress;
+    paintProgress(bar,{done:roundsDone,total:roundTotal});
+  }
   $('job-progress').hidden=!busy;
   $('job-phases').hidden=!overall;
   if(overall){
@@ -737,7 +749,9 @@ async function start(name){
   }
   notify('');
   startingJob=true;renderState();
-  renderJob({action:name,phase:'Starting…'},true);
+  const batch=name==='advance'&&state.review?state.round_batch:null;
+  renderJob({action:name,phase:'Starting…',round_count:batch?.count??body.round_count,
+             round_index:(batch?.completed??0)+1},true);
   let result;
   try{result=await get(api(name),body);}
   catch(e){startingJob=false;if(key===old)renderState();throw e;}

@@ -18,6 +18,9 @@
         <p id="phase" role="status"></p>
         <div class="progress-times" id="job-times" hidden><span id="job-elapsed"></span><span id="job-eta"></span></div>
         <div class="job-bars">
+          <div id="job-rounds" hidden>
+            <div id="job-round-progress" class="progress-track" role="progressbar" aria-label="Completed rounds" aria-valuemin="0" aria-valuemax="100"><span></span></div>
+          </div>
           <div id="job-phases" hidden>
             <div id="job-overall-progress" class="progress-track" role="progressbar" aria-label="Overall phase progress" aria-valuemin="0" aria-valuemax="100"><span></span></div>
           </div>

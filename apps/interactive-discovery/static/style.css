@@ -229,7 +229,8 @@ html{scroll-padding-top:calc(var(--header-height,3.3rem) + .5rem)}
 @media(min-width:1181px){.studio{grid-template-columns:minmax(0,1fr) minmax(270px,298px)}}
 @media(max-width:650px){.plot{height:clamp(17rem,72vw,29rem)}}
 
-#job-phases{margin-bottom:.55rem}
+#job-rounds,#job-phases{margin-bottom:.55rem}
+.job-bars:has(#job-progress[hidden]) #job-rounds{margin-bottom:0}
 
 #title-representatives{max-width:7rem}
 .cluster-profile{container:cluster-profile / inline-size;margin:.4rem 0;padding:.45rem .65rem;border:0;border-radius:.225rem}
