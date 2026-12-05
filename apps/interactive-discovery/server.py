@@ -107,6 +107,13 @@ class Studio:
                 name=frame["titles"]["file"]
                 if not re.fullmatch(r"titles-[a-f0-9]{32}\.json",name) or (p/name).is_symlink():
                     raise ValueError("Invalid cluster title artifact.")
+        # Snapshots created before the method selector implicitly used HDBSCAN.
+        for frame in [*s["frames"], *([s["planning"]] if s.get("planning") else [])]:
+            if "options" in frame:
+                frame["options"].setdefault("cluster", {}).setdefault("algorithm", "hdbscan")
+        if s["frames"] and "options" in s["frames"][-1]:
+            s.setdefault("options", {}).setdefault("cluster", {}).setdefault(
+                "algorithm", s["frames"][-1]["options"]["cluster"]["algorithm"])
         if any((p/name).is_symlink() for name in ("documents.json","lexical.npz")):
             raise ValueError("Workspace artifacts cannot be links.")
         return s

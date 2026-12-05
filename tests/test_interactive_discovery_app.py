@@ -465,6 +465,25 @@ def test_cluster_parameters_ignore_inactive_settings_and_read_old_runs(modules):
         params({"algorithm": "other"})
 
 
+def test_density_tree_default_preserves_legacy_and_explicit_methods(tmp_path, modules):
+    _, engine, server, _ = modules
+    assert engine.DEFAULTS["cluster"]["algorithm"] == "density_tree"
+    assert engine.validated("cluster")["algorithm"] == "density_tree"
+    studio = server.Studio(tmp_path/"settings")
+    dataset = tmp_path/"corpus.zip"
+    dataset.write_bytes(docs_zip())
+    state, _ = studio.open_dataset(str(dataset))
+    key = state["id"]
+    assert "options" not in studio.state(key)
+    for legacy, expected in [({"min_samples":4}, "hdbscan"), ({"algorithm":"mst"}, "mst")]:
+        state["frames"] = [{"file":"frame-"+("a"*32)+".npz", "options":{"cluster":legacy}}]
+        server.write_json(studio.path(key)/"state.json",state)
+        saved = studio.state(key)
+        assert saved["options"]["cluster"]["algorithm"] == expected
+        assert saved["frames"][0]["options"]["cluster"]["algorithm"] == expected
+        assert saved["frames"][0]["options"]["cluster"] == {**legacy,"algorithm":expected}
+
+
 def test_balanced_mst_cut_preserves_count_and_minimum(modules):
     _, engine, _, _ = modules
     x = np.array([[0.], [.1], [.2], [3.], [3.1], [30.]])

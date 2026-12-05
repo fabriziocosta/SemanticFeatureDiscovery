@@ -41,7 +41,7 @@ DEFAULTS = {
                "mode":"unsupervised","seed":42},
     "display":{**VIEW,"num_tries":10},
     "analysis":{**VIEW,"n_components":3,"mst_neighbors":15,"reference_components":50,"reference_kind":"hybrid"},
-    "cluster":{"algorithm":"hdbscan","n_clusters":5,"mst_min_size":1,"min_cluster_size":5,"min_samples":3,"cluster_selection_method":"eom"},
+    "cluster":{"algorithm":"density_tree","n_clusters":5,"mst_min_size":1,"min_cluster_size":5,"min_samples":3,"cluster_selection_method":"eom"},
     "discovery":{"profile":"ollama","workers":4,"review_questions":False,"question_cap":100,"packets":3,
                  "questions_per_packet":3,"merge_threshold":.92,"allow_hosted":False,"title_representatives":5},
 }
@@ -183,6 +183,8 @@ def layout(x, settings, dimensions, seed, progress):
 
 def cluster_parameters(opts):
     """Return active options so hidden controls do not invalidate a saved fit."""
+    if opts and "algorithm" not in opts:
+        opts = {"algorithm": "hdbscan", **opts}  # Legacy options from before the method selector.
     options = validated("cluster", opts)
     keys = ("n_clusters", "mst_min_size") if options["algorithm"] in TREE_METHODS else (
         "min_cluster_size", "min_samples", "cluster_selection_method",

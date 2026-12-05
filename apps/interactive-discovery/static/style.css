@@ -49,7 +49,7 @@ main{padding:clamp(.65rem,1.5vw,1.5rem)}
 #filters,#advanced-filter-fields{grid-template-columns:repeat(2,minmax(0,1fr))}
 #filters>label:not(.check),#advanced-filter-fields>label:not(.check){display:flex;flex-direction:column;justify-content:flex-end;min-width:0}
 #filters input[type=number],#filters select,#advanced-filter-fields input[type=number]{display:block;height:2.2rem;min-height:2.2rem;font-size:.875rem}
-#filters select,#cluster-fields select{appearance:none;padding-right:1.15rem;background:
+#filters select,.settings-group select{appearance:none;padding-right:1.15rem;background:
   linear-gradient(45deg,transparent 50%,var(--shade) 50%) right .65rem center / .27rem .27rem no-repeat,
   linear-gradient(135deg,var(--shade) 50%,transparent 50%) right .38rem center / .27rem .27rem no-repeat,white}
 
@@ -136,10 +136,10 @@ main{padding:clamp(.65rem,1.5vw,1.5rem)}
   .intake-options:has(>details[open])>*+details{border-inline-start:0;border-top:1px solid var(--line)}
 }
 
-#cluster-fields{grid-template-columns:repeat(2,minmax(0,1fr));align-items:end}
-#cluster-fields>label{display:flex;flex-direction:column;justify-content:flex-end;min-width:0}
+#filter-panel .form-grid{grid-template-columns:repeat(2,minmax(0,1fr));align-items:end}
+#filter-panel .form-grid>label:not(.check){display:flex;flex-direction:column;justify-content:flex-end;min-width:0}
 #cluster-fields>label:has(#cluster-algorithm){grid-column:1/-1}
-#cluster-fields :is(select,input){display:block;height:2.2rem;min-height:2.2rem;font-size:.875rem}
+#filter-panel :is(select,input[type=number]){display:block;height:2.2rem;min-height:2.2rem;font-size:.875rem}
 .settings-group>details:last-child{border-bottom:0}
 .section-heading{font-family:system-ui,sans-serif;font-size:.95rem;font-weight:730;line-height:1.35;margin:.2rem 0 .45rem}
 .settings-group>details{margin-inline:.65rem;padding-block:.45rem}
