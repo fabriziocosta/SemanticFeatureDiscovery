@@ -248,7 +248,7 @@ function renderBank(busy){
   const byId=new Map(original.map(q=>[q.id,q]));
   if(!review)for(const q of frame?.bank??[])if(!byId.has(q.id))byId.set(q.id,q);
   for(const [id,q] of Object.entries(queued))byId.set(id,q);
-  const bank=[...byId.values()];
+  const bank=[...byId.values()].sort((a,b)=>(Number(b.utility)||0)-(Number(a.utility)||0));
   let included=used;
   const card=$('bank-card'), reviewScope=review?`${key}/${review.round}`:'';
   if(reviewScope&&card.dataset.reviewScope!==reviewScope)card.open=true;
