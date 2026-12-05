@@ -479,9 +479,6 @@ function draw(id,frame,showTitle=false){
       title:byCluster?titles.get(group):null,
       color:byCluster&&group<0?'#a8ada5':palette[(byCluster?group:i)%palette.length]}));
   const isolated=clusterLegend(id,entries,byCluster,`${key}/${frame.number}`);
-  if(id==='plot')$('map-hint').textContent=byCluster
-    ?'Click a cluster in the legend to isolate it. Click it again to restore all points.'
-    :'Click a legend group to isolate it. Click it again to restore the others.';
   const line=markerOutline();
   const data=entries.map(({group,points:p,label,short,color})=>({
     type:'scattergl',mode:'markers',name:safe(byCluster?short:label),uid:`${kind}-${Array.from(String(group),c=>c.codePointAt(0).toString(16)).join("-")}`,
