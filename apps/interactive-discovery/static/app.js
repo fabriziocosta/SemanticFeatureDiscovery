@@ -227,6 +227,13 @@ function renderState(){
   if(!busy)renderBank(false); else $('questions').querySelectorAll('button,input').forEach(b=>{b.disabled=true;});
 }
 let savingQuestion=false;
+let evidenceDocuments=null;
+function labelEvidenceLink(link){
+  const id=evidenceDocuments?.workspace===key
+    ?evidenceDocuments.ids.get(Number(link.dataset.evidenceRow)):null;
+  link.textContent=id??'Document';
+  link.title=id??'Open source document';
+}
 function renderBank(busy){
 
   const frame=state.frames.find(f=>f.number===viewNumber)??state.frames.at(-1);
@@ -303,15 +310,24 @@ function renderBank(busy){
     }
     article.append(head,el('small',`${q.origin??'retained'} · utility ${(+q.utility||0).toFixed(3)}`),el('p',q.decision_rule));
     if(q.yes_ids?.length || q.no_ids?.length){
-      const evidence=el('details'), links=el('div');links.className='actions';
-      evidence.append(el('summary','Source examples','file-earmark-text'),links);
-      for(const [name,ids] of [['Yes',q.yes_ids],['No',q.no_ids]])for(const id of ids??[]){
-        const i=Number(String(id).replace(/^row-/,'')), row=frame?.selected?.[i];
-        if(row===undefined)continue;
-        const link=el('button',`${name}: ${id}`);link.dataset.icon='file-earmark-text';link.onclick=()=>{
-          revealDocument(row,frame.number);
-        };
-        links.append(link);
+      const evidence=el('details');
+      evidence.className='question-evidence';
+      evidence.append(el('summary','Source examples','file-earmark-text'));
+      for(const [name,ids,icon] of [['Yes',q.yes_ids,'check-lg'],['No',q.no_ids,'x-lg']]){
+        const group=el('section'), links=el('div');links.className='actions';
+        for(const id of ids??[]){
+          const match=/^(?:row-)?(\d+)$/.exec(String(id));
+          const row=match?frame?.selected?.[Number(match[1])]:undefined;
+          if(row===undefined)continue;
+          const link=el('button',undefined,'file-earmark-text');
+          link.type='button';link.dataset.evidenceRow=row;
+          labelEvidenceLink(link);
+          link.onclick=()=>revealDocument(row,frame.number);
+          links.append(link);
+        }
+        if(links.childElementCount){
+          group.append(el('h4',name,icon),links);evidence.append(group);
+        }
       }
       article.append(evidence);
     }
@@ -658,8 +674,11 @@ async function renderMaps(){
   const request=++mapRequestId;
   const latest=state.frames.at(-1);
   if(!latest){if($('plot').data)Plotly.purge($('plot'));$('plot').replaceChildren();clusterLegend('plot',[],false,'');$('comparison').hidden=$('comparison-pane').hidden=true;renderMetrics();renderClusterProfiles();return;}
+  const workspace=key;
   const frame=await get(api(`view?round=${viewNumber}`));
-  if(request!==mapRequestId)return;
+  if(request!==mapRequestId||workspace!==key)return;
+  evidenceDocuments={workspace,ids:new Map(frame.points.map(p=>[p.row,p.id]))};
+  $('questions').querySelectorAll('[data-evidence-row]').forEach(labelEvidenceLink);
   $('comparison').hidden=$('comparison-pane').hidden=compareNumber===null||compareNumber===viewNumber;
   draw('plot',frame,!$('comparison').hidden);renderMetrics(frame.metrics);renderClusterProfiles(frame);
   if(!$('comparison').hidden){

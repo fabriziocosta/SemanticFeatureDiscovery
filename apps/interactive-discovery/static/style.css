@@ -403,3 +403,7 @@ body.resizing-map,body.resizing-map *{cursor:nwse-resize!important;user-select:n
 [data-icon="slash-circle"]{--action-glyph:"\f567"}
 [data-icon="sliders"]{--action-glyph:"\f56b"}
 :is(h1,h2,h3,h4,summary,.question-text,.cluster-profile>summary>span,.brand)[data-icon]::before{color:var(--accent)}
+
+.question-evidence>section{margin:.45rem 0 .7rem}
+.question-evidence h4{margin:0 0 .3rem;font-size:.8rem}
+.question-evidence button{max-width:100%;text-align:start;overflow-wrap:anywhere}
