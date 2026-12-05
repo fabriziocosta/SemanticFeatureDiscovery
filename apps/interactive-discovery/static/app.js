@@ -374,6 +374,8 @@ function clearDocument(){
   $('doc-text').textContent='';
   $('doc-features').replaceChildren();
   $('doc-scores').hidden=true;
+  $('reader-features-empty').hidden=false;
+  $('reader-features-empty').textContent='Select a document to see its feature scores.';
   $('doc-word-count').hidden=true;
   $('reader-empty').hidden=false;
 }
@@ -387,6 +389,8 @@ function renderDocumentScores(){
     ? [...readerScores].sort((a,b)=>rank(a)===rank(b)?0:rank(a)>rank(b)?-1:1)
     : readerScores;
   $('doc-scores').hidden=!features.length;
+  $('reader-features-empty').hidden=Boolean(features.length);
+  $('reader-features-empty').textContent=readerPoint?'No feature scores for this round.':'Select a document to see its feature scores.';
   $('doc-features').replaceChildren(...features.map(q=>{
     const item=el('li');
     item.append(el('p',q.text));
@@ -431,8 +435,9 @@ async function loadDocument(row,num){
   $('doc-text').textContent=item.text;
   $('doc-word-count').textContent=`${item.words.toLocaleString()} ${item.words===1?'word':'words'}`;
   $('doc-word-count').hidden=false;
-  $('doc-text').parentElement.scrollTop=0;
   readerScores=item.features??[];renderDocumentScores();
+  $('reader-document-scroll').scrollTop=0;
+  $('reader-features-scroll').scrollTop=0;
 }
 function clusterLegend(id, entries, byCluster, scope){
   const ui=$(id), selectors=$(`${id}-selectors`);

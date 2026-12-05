@@ -93,20 +93,27 @@
         <div id="questions"></div>
       </details>
     </div>
-    <aside id="document" aria-label="Document reader"><div class="reader-head"><h2 class="section-heading">Document reader</h2></div>
-      <div class="reader-body">
-        <p class="hint" id="reader-empty">Hover over or select a point on the map.</p>
-        <h3 id="doc-cluster" hidden></h3>
-        <p id="doc-title" class="reader-document-id"></p><pre id="doc-text"></pre>
-        <p class="reader-word-count" id="doc-word-count" hidden></p>
-        <section class="reader-scores" id="doc-scores" aria-label="Question scores" hidden>
-          <div class="reader-scores-head">
-            <label class="reader-sort"><input type="checkbox" id="doc-sort" role="switch" checked> Sort by Yes probability</label>
-            <p class="reader-scores-key">A: Applicability · P: Product</p>
-          </div>
+    <aside id="document" aria-label="Document reader">
+      <section class="reader-pane" aria-labelledby="reader-document-heading">
+        <div class="reader-head"><h2 class="section-heading" id="reader-document-heading">Document</h2></div>
+        <div class="reader-body reader-scroll" id="reader-document-scroll" role="region" aria-labelledby="reader-document-heading" tabindex="0">
+          <p class="hint" id="reader-empty">Hover over or select a point on the map.</p>
+          <h3 id="doc-cluster" hidden></h3>
+          <p id="doc-title" class="reader-document-id"></p><pre id="doc-text"></pre>
+          <p class="reader-word-count" id="doc-word-count" hidden></p>
+        </div>
+      </section>
+      <section class="reader-pane reader-scores" aria-labelledby="reader-features-heading">
+        <div class="reader-head"><h2 class="section-heading" id="reader-features-heading">Features</h2></div>
+        <div class="reader-scores-head" id="doc-scores" hidden>
+          <label class="reader-sort"><input type="checkbox" id="doc-sort" role="switch" checked> Sort by Yes probability</label>
+          <p class="reader-scores-key">A: Applicability · P: Product</p>
+        </div>
+        <div class="reader-scroll reader-features" id="reader-features-scroll" role="region" aria-labelledby="reader-features-heading" tabindex="0">
+          <p class="hint" id="reader-features-empty">Select a document to see its feature scores.</p>
           <ul id="doc-features"></ul>
-        </section>
-      </div>
+        </div>
+      </section>
     </aside>
     <aside class="controls" id="filter-panel">
       <section class="settings-group" aria-labelledby="corpus-display-heading"><h2 class="section-heading" id="corpus-display-heading">Corpus and display</h2>
