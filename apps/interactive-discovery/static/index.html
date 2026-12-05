@@ -64,7 +64,8 @@
       <section class="map-card" id="map-card" aria-label="Corpus map">
         <div class="card-head"><div class="toolbar">
           <label>Round<select id="frame"></select></label><label>Compare with<select id="compare"></select></label><label>Marker outline<select id="marker-outline"><option value="none">None</option><option value="white">White</option><option value="black">Black</option></select></label>
-          <label>Color by<select id="colors"><option value="cluster">Cluster</option><option value="label">Supplied label</option><option value="none">None</option></select></label>
+          <label class="dot-size-control"><span>Dot size <output id="dot-size-value" for="dot-size" aria-hidden="true">100%</output></span><input id="dot-size" type="range" min="50" max="300" step="5" value="100" aria-label="Dot size" aria-valuetext="100%"></label>
+          <label>Color by<select id="colors"><option value="cluster">Cluster</option><option value="label">Label</option><option value="none">None</option></select></label>
           <div class="actions map-actions"><button id="advance" data-icon="play" class="primary">Next</button></div>
         </div></div>
         <div class="map-stage" id="map-stage">

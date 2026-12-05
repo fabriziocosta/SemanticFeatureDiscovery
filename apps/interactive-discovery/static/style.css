@@ -192,6 +192,10 @@ html{scroll-padding-top:calc(var(--header-height,3.3rem) + .5rem)}
 #map-card .card-head .toolbar{gap:.4rem .6rem;align-items:end}
 #map-card .toolbar label{flex:1 1 7rem;min-width:0;max-width:12rem}
 #map-card .toolbar select{margin-top:.14rem}
+#map-card .toolbar .dot-size-control{max-width:8.5rem}
+.dot-size-control>span{display:flex;justify-content:space-between;gap:.25rem}
+.dot-size-control output{color:var(--shade);font-size:.7rem;font-variant-numeric:tabular-nums}
+#dot-size{display:block;min-height:2rem;margin:.14rem 0 0;padding:0;accent-color:var(--accent);cursor:pointer}
 #map-card .card-head{padding:.7rem .85rem;border-bottom:0}
 .map-actions{margin-inline-start:auto}
 #map-metrics{margin:.25rem .85rem .7rem;border-top:1px solid var(--line);padding-top:.35rem}

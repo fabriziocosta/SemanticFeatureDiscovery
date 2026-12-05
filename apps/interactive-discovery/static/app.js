@@ -488,6 +488,29 @@ function documentDotSize(words){
   // Log-scaled diameter in pixels, shared across rounds and color modes.
   return Number.isFinite(words)&&words>=0?Math.max(3,8*Math.log1p(words)/Math.log1p(200)):8;
 }
+function dotScale(){return $('dot-size').valueAsNumber/100;}
+function showDotSize(){
+  const slider=$('dot-size'), value=`${slider.value}%`;
+  $('dot-size-value').textContent=value;
+  slider.setAttribute('aria-valuetext',value);
+}
+let markerSizeFrame=0;
+function applyDotSize(){
+  showDotSize();
+  if(markerSizeFrame)return;
+  markerSizeFrame=requestAnimationFrame(()=>{
+    markerSizeFrame=0;
+    const scale=dotScale();
+    for(const id of ['plot','comparison']){
+      const plot=$(id);
+      if(!plot.data?.length||plot.hidden)continue;
+      const base=plot.data.map(trace=>plot.dotDiameters?.get(trace.uid));
+      if(base.every(Boolean))
+        Plotly.restyle(plot,{'marker.size':base.map(sizes=>sizes.map(size=>size*scale))})
+          .catch(e=>notify(e.message,true));
+    }
+  });
+}
 function markerOutline(){
   const color=$('marker-outline').value;
   return {color:color==='white'?'#ffffff':'#000000',width:color==='none'?0:1};
@@ -532,6 +555,9 @@ function draw(id,frame,showTitle=false){
     hovertemplate:'%{text}<extra></extra>',marker:{size:p.map(d=>documentDotSize(d.words)),sizemode:'diameter',
     color,opacity:.84,line}
   }));
+  ui.dotDiameters=new Map(data.map(trace=>[trace.uid,trace.marker.size]));
+  const scale=dotScale();
+  for(const trace of data)trace.marker.size=trace.marker.size.map(size=>size*scale);
   // Use a wide canvas but keep equal data-unit scaling on both axes.
   Plotly.react(ui,data,{paper_bgcolor:'#ffffff',plot_bgcolor:'#ffffff',margin:{t:32,b:60,l:46,r:46,autoexpand:false},
     ...(showTitle?{title:{text:frame.number===0?'Baseline':`Round ${frame.number}`,font:{size:13}}}:{}),
@@ -881,6 +907,11 @@ async function init(){
   const outline=localStorage.getItem('sfd-marker-outline');
   if(['none','white','black'].includes(outline))$('marker-outline').value=outline;
   $('marker-outline').addEventListener('change',applyMarkerOutline);
+  const savedDotSize=localStorage.getItem('sfd-dot-size');
+  if(savedDotSize!==null)$('dot-size').value=savedDotSize;
+  showDotSize();
+  $('dot-size').addEventListener('input',applyDotSize);
+  $('dot-size').addEventListener('change',()=>localStorage.setItem('sfd-dot-size',$('dot-size').value));
   $('discovery-question_cap').addEventListener('change',()=>{
     if(state?.review&&!['running','cancelling'].includes(state.job.status))renderBank(false);
   });
