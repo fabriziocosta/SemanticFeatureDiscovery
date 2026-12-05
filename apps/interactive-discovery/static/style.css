@@ -181,7 +181,7 @@ html{scroll-padding-top:calc(var(--header-height,3.3rem) + .5rem)}
 #map-card .toolbar label{flex:1 1 7rem;min-width:0;max-width:12rem}
 #map-card .toolbar select{margin-top:.14rem}
 #map-card .card-head{gap:.55rem;padding:.7rem .85rem}
-#map-title{display:inline-block;background:#e6edf6;color:#334f6b;padding:.17rem .47rem;border-radius:.14rem}
+.map-actions{margin-inline-start:auto}
 #map-metrics{margin:.25rem .85rem .7rem;border-top:1px solid var(--line);padding-top:.35rem}
 #map-metrics>summary{color:var(--shade);margin:.25rem 0;font-size:.78rem}
 #map-metrics .metrics{padding:.12rem 0 .3rem}

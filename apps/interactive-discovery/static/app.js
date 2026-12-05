@@ -580,7 +580,6 @@ async function renderMaps(){
   if(!latest){if($('plot').data)Plotly.purge($('plot'));$('plot').replaceChildren();clusterLegend('plot',[],false,'');$('comparison').hidden=$('comparison-pane').hidden=true;renderMetrics();renderClusterProfiles();return;}
   const frame=await get(api(`view?round=${viewNumber}`));
   if(request!==mapRequestId)return;
-  $('map-title').textContent=frame.number===0?'Baseline':`Round ${frame.number}`;
   $('comparison').hidden=$('comparison-pane').hidden=compareNumber===null||compareNumber===viewNumber;
   draw('plot',frame,!$('comparison').hidden);renderMetrics(frame.metrics);renderClusterProfiles(frame);
   if(!$('comparison').hidden){
