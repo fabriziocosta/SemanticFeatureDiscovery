@@ -208,7 +208,7 @@ html{scroll-padding-top:calc(var(--header-height,3.3rem) + .5rem)}
 #advanced-filters{border-bottom:0;border-top:1px solid #e0e7ef;padding:.28rem 0 .08rem;margin-top:.55rem}
 #advanced-filters>summary{margin:.22rem 0 .36rem;color:var(--shade);font-size:.78rem}
 .section-heading{padding:.35rem .5rem;background:#eff3f8;border-radius:.13rem}
-.reader-head,.settings-group>.section-heading{margin:0;padding:.55rem .85rem;border-radius:0;background:var(--card-heading)}
+.reader-head,.settings-group>.section-heading,.bank-card>summary.section-heading{margin:0;padding:.55rem .85rem;border-radius:0;background:var(--card-heading)}
 .settings-group details[open]>summary{color:var(--accent)}
 .has-workspace .intro{margin-bottom:.65rem}
 @media(min-width:1181px){.studio{grid-template-columns:minmax(0,1fr) minmax(270px,298px)}}
@@ -256,7 +256,7 @@ html{scroll-padding-top:calc(var(--header-height,3.3rem) + .5rem)}
 .doc-score-value{text-align:right;font-variant-numeric:tabular-nums}
 
 
-.bank-card>summary.section-heading{display:grid;grid-template-columns:.65rem minmax(0,1fr) auto;align-items:center;gap:.55rem;margin:.85rem .65rem .65rem;list-style:none}
+.bank-card>summary.section-heading{display:grid;grid-template-columns:.65rem minmax(0,1fr) auto;align-items:center;gap:.55rem;list-style:none}
 .bank-card>summary.section-heading::-webkit-details-marker{display:none}
 .bank-card>summary.section-heading::before{content:"";width:.4rem;height:.4rem;border-right:1px solid currentColor;border-bottom:1px solid currentColor;transform:rotate(-45deg)}
 .bank-card[open]>summary.section-heading::before{transform:rotate(45deg)}
@@ -366,7 +366,7 @@ main{--settings-width:270px;--studio-gap:.6rem}
 
 /* Only the map card takes the drag dimensions; the rest of the layout keeps its own widths. */
 #map-card{position:relative;width:var(--map-width,min(100%,1100px));max-width:100%;justify-self:center;min-width:0;padding-bottom:.65rem}
-.results>.bank-card{width:min(90%,1100px);justify-self:center;min-width:0}
+.results>.bank-card{width:min(90%,1100px);justify-self:center;min-width:0;overflow:clip}
 .map-stage .plot{height:var(--map-height,clamp(20rem,calc(100dvh - 29rem),40rem))}
 @media(max-width:650px){.map-stage .plot{height:var(--map-height,clamp(17rem,72vw,29rem))}}
 #map-resize{position:absolute;right:.15rem;bottom:0;width:1.5rem;height:1.35rem;padding:0;border:0;background:transparent;color:#7890a9;cursor:nwse-resize;touch-action:none}
