@@ -402,27 +402,26 @@ async function loadDocument(row,num){
   readerScores=item.features??[];renderDocumentScores();
 }
 function clusterLegend(id, entries, byCluster, scope){
-  const ui=$(id), pane=$(`${id}-pane`), names=$(`${id}-names`), selectors=$(`${id}-selectors`);
-  pane.classList.toggle('with-cluster-legend',byCluster);
-  names.hidden=selectors.hidden=!byCluster;
-  if(!byCluster){names.replaceChildren();selectors.replaceChildren();ui.clusterLegend=null;return null;}
+  const ui=$(id), selectors=$(`${id}-selectors`);
+  selectors.hidden=!byCluster;
+  if(!byCluster){selectors.replaceChildren();ui.clusterLegend=null;return null;}
   const previous=ui.clusterLegend;
   const selection={scope,isolated:previous?.scope===scope&&entries.some(e=>e.group===previous.isolated)
     ?previous.isolated:null};
   ui.clusterLegend=selection;
   const dot=color=>{const d=el('span');d.className='cluster-legend-dot';d.style.backgroundColor=color;
     d.setAttribute('aria-hidden','true');return d;};
-  names.replaceChildren(...entries.map(entry=>{
-    const row=el('li'), caption=el('span',entry.title||(entry.group<0?'Unassigned points':'No title yet'));
-    caption.className='cluster-legend-caption';caption.title=caption.textContent;
-    const badge=el('strong',entry.short);badge.className='cluster-legend-number';
-    row.append(dot(entry.color),badge,caption);return row;
-  }));
   const buttons=entries.map(entry=>{
     const button=el('button');button.type='button';
-    button.append(dot(entry.color),el('span',entry.short));
-    button.title=entry.title?`${entry.label}: ${entry.title}`:entry.label;
-    button.setAttribute('aria-label',entry.label);
+    const title=entry.title||(entry.group<0?'Unassigned points':'');
+    const number=el('strong',entry.short);number.className='cluster-legend-number';
+    button.append(dot(entry.color),number);
+    if(title){
+      const caption=el('span',title);caption.className='cluster-legend-caption';
+      button.append(caption);
+    }
+    button.title=title?`${entry.label}: ${title}`:entry.label;
+    button.setAttribute('aria-label',button.title);
     button.onclick=event=>{
       if(event.detail>1||ui.clusterLegend!==selection||!ui.data)return;
       selection.isolated=selection.isolated===entry.group?null:entry.group;
@@ -481,7 +480,7 @@ function draw(id,frame,showTitle=false){
       color:byCluster&&group<0?'#a8ada5':palette[(byCluster?group:i)%palette.length]}));
   const isolated=clusterLegend(id,entries,byCluster,`${key}/${frame.number}`);
   if(id==='plot')$('map-hint').textContent=byCluster
-    ?'Click a number to isolate its cluster. Click it again to restore all points.'
+    ?'Click a cluster in the legend to isolate it. Click it again to restore all points.'
     :'Click a legend group to isolate it. Click it again to restore the others.';
   const line=markerOutline();
   const data=entries.map(({group,points:p,label,short,color})=>({
