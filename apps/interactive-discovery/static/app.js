@@ -287,7 +287,6 @@ function renderBank(busy){
     }
     return card;
   }));
-  $('audit').replaceChildren(...state.audit.slice().reverse().slice(0,100).map(q=>el('li',`${q.action}: ${q.text}`)));
 }
 function openQuestionEditor(q){
   editId=q.id;$('edit-text').value=q.text;$('edit-rule').value=q.decision_rule;$('editor').showModal();
