@@ -144,10 +144,15 @@
         <div class="actions"><button id="preview" data-icon="funnel">Preview filters</button><button id="reset" data-icon="arrow-counterclockwise">Reset</button></div>
         <div id="preview-result" class="hint"></div>
       </details>
-      <details id="display-settings"><summary data-icon="display">Display</summary><div class="form-grid" id="display-fields"></div>
-      <p class="hint">Self-tuning favors cluster separability (60%) and map occupancy (40%). Use 1 try for a manual layout.</p>
-      <button id="display" data-icon="arrows-angle-expand">Redraw map</button></details>
       </section>
+      <details class="settings-group display-group" id="display-settings">
+        <summary class="section-heading" data-icon="display">Display</summary>
+        <div class="display-group-body">
+          <div class="form-grid" id="display-fields"></div>
+          <p class="hint">Self-tuning favors cluster separability (60%) and map occupancy (40%). Use 1 try for a manual layout.</p>
+          <button id="display" data-icon="arrows-angle-expand">Redraw map</button>
+        </div>
+      </details>
       <section class="settings-group" aria-labelledby="discovery-settings-heading"><h2 class="section-heading" id="discovery-settings-heading" data-icon="sliders">Settings</h2>
       <details id="analysis-panel"><summary data-icon="layers">Embedding</summary>
         <div class="form-grid" id="analysis-fields"></div>
