@@ -177,10 +177,10 @@ html{scroll-padding-top:calc(var(--header-height,3.3rem) + .5rem)}
 
 /* Keep the map, legend, and next review surface together on normal laptop screens. */
 .plot{border:1px solid #e0e7ef;border-radius:.21rem;background:white}
-#map-card .card-head .toolbar{gap:.4rem .6rem;align-items:end;background:#f4f7fb;border:1px solid #e0e7ef;border-radius:.225rem;padding:.4rem .55rem}
+#map-card .card-head .toolbar{gap:.4rem .6rem;align-items:end}
 #map-card .toolbar label{flex:1 1 7rem;min-width:0;max-width:12rem}
 #map-card .toolbar select{margin-top:.14rem}
-#map-card .card-head{gap:.55rem;padding:.7rem .85rem}
+#map-card .card-head{padding:.7rem .85rem;border-bottom:0}
 .map-actions{margin-inline-start:auto}
 #map-metrics{margin:.25rem .85rem .7rem;border-top:1px solid var(--line);padding-top:.35rem}
 #map-metrics>summary{color:var(--shade);margin:.25rem 0;font-size:.78rem}
@@ -191,7 +191,7 @@ html{scroll-padding-top:calc(var(--header-height,3.3rem) + .5rem)}
 .settings-group details[open]>summary{color:var(--accent)}
 .has-workspace .intro{margin-bottom:.65rem}
 @media(min-width:1181px){.studio{grid-template-columns:minmax(0,1fr) minmax(270px,298px)}}
-@media(max-width:650px){.plot{height:clamp(17rem,72vw,29rem)}.map-actions{width:100%;align-items:stretch}.map-actions>button{flex:1}}
+@media(max-width:650px){.plot{height:clamp(17rem,72vw,29rem)}}
 
 #job-phases{margin-bottom:.55rem}
 
