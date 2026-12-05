@@ -289,21 +289,15 @@ html{scroll-padding-top:calc(var(--header-height,3.3rem) + .5rem)}
 .map-pane{display:grid;grid-template-columns:minmax(0,1fr);width:100%;min-width:0;align-items:start;justify-items:center;gap:.3rem;container-type:inline-size}
 .map-pane .plot{grid-area:1/1}
 .cluster-legend-number{color:var(--ink);font-variant-numeric:tabular-nums}
-.cluster-legend-dot{height:.52rem;width:.52rem;border-radius:50%;display:inline-block;margin-top:.22rem}
-.cluster-selectors{grid-area:2/1;justify-self:stretch;display:grid;grid-template-columns:minmax(0,1fr);gap:.26rem .5rem;padding:.12rem .25rem .1rem}
-.cluster-selectors button{border:0;background:transparent;display:grid;grid-template-columns:.52rem max-content minmax(0,1fr);align-items:start;gap:.34rem;padding:.26rem .36rem;text-align:left;font-size:.74rem;line-height:1.3}
+.cluster-legend-dot{height:.52rem;width:.52rem;border-radius:50%;display:inline-block}
+.cluster-selectors{grid-area:2/1;justify-self:stretch;min-width:0;display:grid;column-gap:.5rem;row-gap:.26rem;padding:.12rem .25rem .1rem;
+  grid-template-columns:repeat(auto-fit,minmax(min(100%,max(var(--legend-item-width,9rem),9rem,calc((100% - 1.5rem)/4))),1fr))}
+.cluster-selectors.measure-legend{grid-template-columns:max-content}
+.cluster-selectors.measure-legend button{grid-template-columns:.52rem max-content max-content;white-space:nowrap}
+.cluster-selectors button{border:0;background:transparent;display:grid;grid-template-columns:.52rem max-content minmax(0,1fr);align-items:center;gap:.34rem;padding:.26rem .36rem;text-align:left;font-size:.74rem;line-height:1.3}
 .cluster-selectors button:hover:not(:disabled),.cluster-selectors button[aria-pressed=true]{background:#e4edf7}
 .cluster-selectors button.muted{opacity:.48}
-.cluster-legend-caption{min-width:0;white-space:normal;overflow-wrap:anywhere;color:var(--shade)}
-@container (min-width:25rem){
-  .cluster-selectors{grid-template-columns:repeat(2,minmax(0,1fr))}
-}
-@container (min-width:40rem){
-  .cluster-selectors{grid-template-columns:repeat(3,minmax(0,1fr))}
-}
-@container (min-width:58rem){
-  .cluster-selectors{grid-template-columns:repeat(4,minmax(0,1fr))}
-}
+.cluster-legend-caption{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--shade)}
 
 /* Use a separate grid track, never a drawer over the map. On ordinary
    displays the reader takes the settings track and settings move below. */

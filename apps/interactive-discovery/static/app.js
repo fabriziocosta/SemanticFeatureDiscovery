@@ -529,6 +529,14 @@ function clusterLegend(id, entries, byCluster, scope){
     }
   }
   selectors.replaceChildren(...buttons);
+  if(buttons.length){
+    // The measuring grid has one column sized to its widest item.
+    // CSS uses that width to fit as many complete captions as the pane allows.
+    selectors.classList.add('measure-legend');
+    const width=Math.ceil(buttons[0].getBoundingClientRect().width)+2;
+    selectors.classList.remove('measure-legend');
+    selectors.style.setProperty('--legend-item-width',`${width}px`);
+  }
   updateButtons();
   return selection.isolated;
 }
