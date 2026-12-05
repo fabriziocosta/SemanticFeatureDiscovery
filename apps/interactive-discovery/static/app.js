@@ -1,6 +1,13 @@
 'use strict';
 const $ = id => document.getElementById(id);
-const palette = ['#008270','#bf5d42','#505999','#ad8700','#406d94','#743e7d','#496131','#9b4c63','#3f817d','#6d6859','#946e22','#875153'];
+const palettes = {
+ studio:['#008270','#bf5d42','#505999','#ad8700','#406d94','#743e7d','#496131','#9b4c63','#3f817d','#6d6859','#946e22','#875153'],
+ contrast:['#1f77b4','#e6550d','#2ca02c','#d62728','#9467bd','#8c564b','#d65a9b','#5f6368','#a4a518','#17a3b8','#514db1','#b35900','#6b912c','#bd3f74','#307974','#8a7e28','#604a92','#547bad','#933a12','#496225'],
+ okabe:['#0072b2','#e69f00','#009e73','#cc79a7','#d55e00','#56b4e9','#f0e442','#222222'],
+ viridis:['#440154','#31688e','#35b779','#b8de29','#482878','#21918c','#6ece58','#3e4989','#26828e','#1f9e89','#fde725','#355f8d'],
+ plasma:['#0d0887','#9c179e','#ed7953','#fbd524','#5302a3','#cc4778','#fdb32f','#7e03a8','#db5c68','#f89540','#f0f921','#b12a90'],
+ turbo:['#30123b','#3f9bfd','#77fe69','#fac626','#c92903','#4962dc','#18d5cc','#b6f536','#f36b19','#7a0403','#4657c9','#c8ef34']
+};
 const labels = {n_msts:'Spanning trees',gravity_strength:'Gravity strength',mean_shift_iterations:'Mean-shift iterations',
  n_epochs:'Optimisation epochs',num_tries:'Num tries',n_components:'IMSTE output dimensions',mst_neighbors:'MST neighbors',reference_components:'SVD components per block',reference_kind:'Baseline representation',
  algorithm:'Method',n_clusters:'Number of clusters',mst_min_size:'Minimum cluster size',min_cluster_size:'Min cluster size',min_samples:'Min samples',cluster_selection_method:'Selection method',workers:'Workers',
@@ -568,6 +575,7 @@ function applyMarkerOutline(){
 function draw(id,frame,showTitle=false){
   const ui=$(id), groups=new Map();
   const kind=$('colors').value, byCluster=kind==='cluster'&&frame.clustered;
+  const palette=palettes[$('color-palette').value]??palettes.studio;
   const titles=new Map((frame.cluster_profiles??[]).map(profile=>[profile.cluster,profile.title]));
   const pointClusters=new Map();
   if(frame.clustered)for(const p of frame.points)
@@ -939,6 +947,12 @@ async function init(){
   $('frame').onchange=()=>{viewNumber=+$('frame').value;renderState();renderMaps().catch(e=>notify(e.message,true));};
   $('compare').onchange=()=>{compareNumber=$('compare').value===''?null:+$('compare').value;renderMaps().catch(e=>notify(e.message,true));};
   $('colors').onchange=()=>renderMaps().catch(e=>notify(e.message,true));
+  const paletteSelect=$('color-palette'), savedPalette=localStorage.getItem('sfd-color-palette');
+  if(Object.hasOwn(palettes,savedPalette))paletteSelect.value=savedPalette;
+  paletteSelect.onchange=()=>{
+    localStorage.setItem('sfd-color-palette',paletteSelect.value);
+    renderMaps().catch(e=>notify(e.message,true));
+  };
   $('key-provider').onchange=renderCredentials;$('key-source').onchange=credentialFields;
   syncModel();
   action('key-save',async()=>{
