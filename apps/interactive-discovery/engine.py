@@ -29,9 +29,11 @@ from semantic_feature_discovery.supervision import class_comparisons, rank_super
 
 
 from experiments.news20.benchmark_models import read_profiles
-from tree_clusters import InfeasibleTreeCut, cut_tree, euclidean_tree
+from tree_clusters import InfeasibleTreeCut, cut_tree, density_tree, euclidean_tree
 
 PROFILES = read_profiles(Path(__file__).resolve().parents[2] / "notebooks/00_configure_experiment.ipynb")
+TREE_METHODS = {"mst", "density_tree"}
+
 VIEW = {"n_msts":3, "gravity_strength":0., "mean_shift_iterations":0, "n_epochs":60}
 DEFAULTS = {
     "filters":{"min_words":0,"max_words":0,"outliers_on":False,"outlier_percent":0.,
@@ -72,7 +74,7 @@ def validated(section, custom=None):
             if type(v) not in allowed or not a <= v <= b:
                 raise ValueError(f"{k} must be between {a} and {b}.")
     for k, allowed in {"mode":{"supervised","unsupervised"},"cluster_selection_method":{"eom","leaf"},
-                       "reference_kind":{"hybrid","lexical"},"algorithm":{"hdbscan","mst"},"profile":set(PROFILES)}.items():
+                       "reference_kind":{"hybrid","lexical"},"algorithm":{"hdbscan",*TREE_METHODS},"profile":set(PROFILES)}.items():
         if k in out and (not isinstance(out[k], str) or out[k] not in allowed):
             raise ValueError(f"Invalid {k}.")
     if section=="filters" and out["max_words"] and out["max_words"]<out["min_words"]:
@@ -182,22 +184,22 @@ def layout(x, settings, dimensions, seed, progress):
 def cluster_parameters(opts):
     """Return active options so hidden controls do not invalidate a saved fit."""
     options = validated("cluster", opts)
-    keys = ("n_clusters", "mst_min_size") if options["algorithm"] == "mst" else (
+    keys = ("n_clusters", "mst_min_size") if options["algorithm"] in TREE_METHODS else (
         "min_cluster_size", "min_samples", "cluster_selection_method",
     )
     return {"algorithm": options["algorithm"], **{k: options[k] for k in keys}}
 
 
 def cluster_required_rows(opts):
-    if opts.get("algorithm") == "mst":
+    if opts.get("algorithm") in TREE_METHODS:
         return opts["n_clusters"] * opts.get("mst_min_size", 1)
     return max(opts["min_cluster_size"], opts["min_samples"])
 
 
-def cluster(x, opts):
+def cluster(x, opts, *, progress=None):
     params = cluster_parameters(opts)
     algorithm = params.pop("algorithm")
-    if algorithm == "mst":
+    if algorithm in TREE_METHODS:
         count, minimum = params["n_clusters"], params["mst_min_size"]
         if count > len(x):
             raise ValueError(f"Number of clusters ({count}) exceeds included documents ({len(x)}).")
@@ -210,6 +212,11 @@ def cluster(x, opts):
             return np.zeros(len(x), dtype=int)
         if count == len(x):
             return np.arange(len(x), dtype=int)
+        if algorithm == "density_tree":
+            tree = density_tree(x, progress=progress)
+            if progress:
+                progress("Cutting the clustering tree", 0, count-1)
+            return cut_tree(*tree, count, minimum, progress=progress)
         if minimum > 1:
             return cut_tree(*euclidean_tree(x), count, minimum)
         # Euclidean single linkage uses an exact MST in scikit-learn. Cutting
@@ -235,7 +242,7 @@ def display_layout(x, settings, seed, progress, *, labels=None, cluster_options=
     # Do not re-cluster candidates: the same groups must be compared in every try.
     if labels is None and cluster_options is not None and len(x) >= cluster_required_rows(cluster_options):
         try:
-            labels = cluster(x, cluster_options)
+            labels = cluster(x, cluster_options, progress=progress)
         except InfeasibleTreeCut:
             # The provisional partition is only a guide for the baseline display.
             pass
@@ -341,14 +348,14 @@ def determine_groups(x, semantic, labels, opts, mode, seed, progress, *, referen
                          opts["analysis"]["n_components"],seed,progress)
         labels_geometry=np.full(len(ref),-1,dtype=int)
         cluster_options = opts["cluster"]
-        if cluster_options.get("algorithm") == "mst":
+        if cluster_options.get("algorithm") in TREE_METHODS:
             # This auxiliary geometry only sees labeled training rows.
             capacity = len(ix)//cluster_options.get("mst_min_size",1)
             if capacity == 0:
                 return ref,labels_geometry
             cluster_options = {**cluster_options, "n_clusters": min(capacity, cluster_options["n_clusters"])}
         try:
-            labels_geometry[ix]=cluster(embedding,cluster_options)
+            labels_geometry[ix]=cluster(embedding,cluster_options,progress=progress)
         except InfeasibleTreeCut:
             # The separate training-only tree can be infeasible even when the
             # displayed partition is valid. Use no auxiliary geometric groups.
@@ -356,7 +363,7 @@ def determine_groups(x, semantic, labels, opts, mode, seed, progress, *, referen
         return ref,labels_geometry
     ref=reference if reference is not None else lexical_reference(x,opts["analysis"]["reference_components"],seed)
     embedding=layout(blend(ref,semantic),opts["analysis"],opts["analysis"]["n_components"],seed,progress)
-    return ref,cluster(embedding,opts["cluster"])
+    return ref,cluster(embedding,opts["cluster"],progress=progress)
 
 
 def propose(path, current, docs, opts, mode, audit, progress, credentials, cache_path, *, choices=None):

@@ -23,7 +23,7 @@ const notify = (text,error=false) => { $('notice').textContent=text; $('notice')
 function action(id,fn){$(id).addEventListener('click',()=>Promise.resolve().then(fn).catch(e=>notify(e.message,true)));}
 function field(section,k,value){
   const node=el('label',labels[k]??k);
-  const choices={cluster_selection_method:[['eom','eom'],['leaf','leaf']],algorithm:[['hdbscan','HDBSCAN'],['mst','MST cut']],reference_kind:[['hybrid','TF-IDF + text embeddings'],['lexical','TF-IDF only']]};
+  const choices={cluster_selection_method:[['eom','eom'],['leaf','leaf']],algorithm:[['hdbscan','HDBSCAN'],['mst','MST cut'],['density_tree','Density tree']],reference_kind:[['hybrid','TF-IDF + text embeddings'],['lexical','TF-IDF only']]};
   const input=choices[k]?el('select'):el('input');
   input.id=`${section}-${k}`;
   if(['reference_kind','reference_components'].includes(k))input.setAttribute('aria-describedby','reference-components-help');
@@ -41,12 +41,13 @@ function applyDocumentLimit(){
   }
 }
 function syncClusterMethod(){
-  const mst=$('cluster-algorithm').value==='mst';
-  for(const [k,show] of [['n_clusters',mst],['mst_min_size',mst],['min_cluster_size',!mst],['min_samples',!mst],['cluster_selection_method',!mst]]){
+  const method=$('cluster-algorithm').value, tree=method!=='hdbscan';
+  for(const [k,show] of [['n_clusters',tree],['mst_min_size',tree],['min_cluster_size',!tree],['min_samples',!tree],['cluster_selection_method',!tree]]){
     const input=$(`cluster-${k}`);
     input.disabled=input.parentElement.hidden=!show;
   }
-  $('mst-help').hidden=!mst;
+  $('mst-help').hidden=method!=='mst';
+  $('density-tree-help').hidden=method!=='density_tree';
 }
 function copyForm(section, values){
   for(const [k,v] of Object.entries(values)){

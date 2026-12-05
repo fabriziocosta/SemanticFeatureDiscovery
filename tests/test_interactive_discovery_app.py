@@ -114,8 +114,8 @@ def test_saved_workflow_review_and_reclustering(tmp_path, monkeypatch, modules):
         return np.column_stack([np.arange(len(x)),*[np.zeros(len(x)) for _ in range(n-1)]])
     monkeypatch.setattr(server,"layout",layout)
     monkeypatch.setattr(engine,"layout",layout)
-    monkeypatch.setattr(server,"cluster",lambda x,_:np.arange(len(x))%2)
-    monkeypatch.setattr(engine,"cluster",lambda x,_:np.arange(len(x))%2)
+    monkeypatch.setattr(server,"cluster",lambda x,_,**kw:np.arange(len(x))%2)
+    monkeypatch.setattr(engine,"cluster",lambda x,_,**kw:np.arange(len(x))%2)
     settings=tmp_path/"settings"
     dataset=tmp_path/"corpus.zip"
     dataset.write_bytes(docs_zip())
@@ -478,6 +478,45 @@ def test_balanced_mst_cut_preserves_count_and_minimum(modules):
     for minimum in (0, 2.5, 25001):
         with pytest.raises(ValueError, match="mst_min_size"):
             engine.validated("cluster", {"mst_min_size": minimum})
+
+
+def test_density_tree_uses_exact_inverse_distance_and_nearest_denser_parent(modules):
+    from scipy.spatial.distance import cdist
+    _, engine, _, _ = modules
+    x = np.random.default_rng(19).normal(size=(250,3))
+    d = cdist(x,x)
+    np.fill_diagonal(d,np.inf)
+    density = (1/d).sum(axis=1)
+    order = np.argsort(-density)
+    parent, weight = engine.density_tree(x)
+    assert parent[order[0]] == -1
+    assert np.count_nonzero(parent < 0) == 1
+    for i, row in enumerate(order[1:], 1):
+        candidates = order[:i]
+        expected = candidates[d[row,candidates].argmin()]
+        assert parent[row] == expected
+        assert weight[row] == pytest.approx(d[row,expected])
+
+
+def test_density_tree_ties_and_minimum_size(modules):
+    _, engine, _, _ = modules
+    duplicates = np.zeros((8,2))
+    parent, weight = engine.density_tree(duplicates)
+    np.testing.assert_array_equal(parent, [-1,0,0,0,0,0,0,0])
+    np.testing.assert_array_equal(weight, np.zeros(8))
+    settings = {"algorithm":"density_tree","n_clusters":2,"mst_min_size":2}
+    assert engine.cluster_required_rows(settings) == 4
+    with pytest.raises(engine.InfeasibleTreeCut,match="at most 1 clusters"):
+        engine.cluster(duplicates,settings)
+    x = np.array([[.0],[.11],[.25],[5.0],[5.13],[5.34]])
+    parent, _ = engine.density_tree(x)
+    assert np.flatnonzero(parent < 0)[0] != 0
+    settings["mst_min_size"] = 3
+    labels = engine.cluster(x,settings)
+    np.testing.assert_array_equal(labels,[0,0,0,1,1,1])
+    with pytest.raises(engine.InfeasibleTreeCut,match="require 6 documents"):
+        engine.cluster(x[:-1],settings)
+    assert np.bincount(engine.cluster(x,{**settings,"mst_min_size":1})).size == 2
 
 
 def test_constrained_tree_cut_matches_exhaustive_small_instances(modules):

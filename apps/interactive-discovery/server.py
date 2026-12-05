@@ -659,8 +659,9 @@ class Studio:
             else:
                 if not analysis.shape[1] or opts["analysis"]!=prev["options"]["analysis"]:
                     analysis=layout(blend(z,features),opts["analysis"],opts["analysis"]["n_components"],seed,progress)
-                progress("Cutting the minimum spanning tree" if opts["cluster"]["algorithm"]=="mst" else "Running HDBSCAN")
-                labels=cluster(analysis,opts["cluster"])
+                progress({"mst":"Cutting the minimum spanning tree","density_tree":"Building the density tree",
+                          "hdbscan":"Running HDBSCAN"}[opts["cluster"]["algorithm"]])
+                labels=cluster(analysis,opts["cluster"],progress=progress)
                 file=f"frame-{uuid4().hex}.npz"
                 atomic_npz(path/file,display=visual,analysis=analysis,features=features,clusters=labels)
                 frame={**prev,"file":file,"clustered":True,"options":opts,
@@ -713,7 +714,7 @@ class Studio:
         layout_matrix=blend(z,features)
         analysis=layout(layout_matrix,opts["analysis"],opts["analysis"]["n_components"],seed,progress)
         progress("Updating clusters")
-        labels=cluster(analysis,opts["cluster"])
+        labels=cluster(analysis,opts["cluster"],progress=progress)
         begin("map","Building the updated 2D view")
         visual=display_layout(blend(display_ref,features),opts["display"],seed,progress,labels=labels)
         begin("save","Updating evaluation and saving the round")

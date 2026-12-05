@@ -156,6 +156,7 @@
       <details id="clustering-panel"><summary data-icon="diagram-3">Clustering</summary>
         <div class="form-grid" id="cluster-fields"></div>
         <p class="hint" id="mst-help" hidden>MST cut prefers long edges while keeping the requested count and minimum documents per cluster. Every document is assigned. Set the minimum to 1 for no size constraint. Click Next to apply.</p>
+        <p class="hint" id="density-tree-help" hidden>Each document links to its nearest denser neighbor. Density sums the inverse distances to all other documents. Studio prefers cutting long links, subject to the requested count and minimum size. Exact pairwise distances can take longer on large datasets.</p>
       </details>
       <details id="model-settings"><summary data-icon="card-list">Features</summary>
         <label>Model preset<select id="profile"><option value="ollama">Ollama</option><option value="openrouter">OpenRouter</option><option value="openai">OpenAI</option></select></label>
