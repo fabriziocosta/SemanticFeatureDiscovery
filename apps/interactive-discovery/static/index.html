@@ -105,10 +105,11 @@
         </div>
       </section>
       <section class="reader-pane reader-scores" aria-labelledby="reader-features-heading">
-        <div class="reader-head"><h2 class="section-heading" id="reader-features-heading">Features</h2></div>
-        <div class="reader-scores-head" id="doc-scores" hidden>
-          <label class="reader-sort"><input type="checkbox" id="doc-sort" role="switch" checked> Sort by Yes probability</label>
-          <p class="reader-scores-key">A: Applicability · P: Product</p>
+        <div class="reader-head">
+          <h2 class="section-heading" id="reader-features-heading">Features</h2>
+          <label class="question-toggle reader-sort" id="doc-scores" title="Sort by Yes probability" hidden>
+            <span>Sort by Yes</span><input type="checkbox" id="doc-sort" role="switch" aria-label="Sort by Yes probability" checked>
+          </label>
         </div>
         <div class="reader-scroll reader-features" id="reader-features-scroll" role="region" aria-labelledby="reader-features-heading" tabindex="0">
           <p class="hint" id="reader-features-empty">Select a document to see its feature scores.</p>

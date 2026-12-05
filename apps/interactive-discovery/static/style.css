@@ -76,7 +76,7 @@ main{padding:clamp(.65rem,1.5vw,1.5rem)}
 .reader-pane{display:flex;flex-direction:column;min-height:0;overflow:hidden;border:1px solid var(--line);background:var(--card)}
 .reader-scroll{flex:1;min-height:0;overflow:auto;overscroll-behavior-y:contain;scrollbar-gutter:stable}
 .reader-scroll:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
-.reader-features{padding:0 .85rem .65rem}
+.reader-features{padding:.25rem .85rem .65rem}
 .reader-head{flex:none;display:flex;align-items:baseline;justify-content:space-between;gap:.45rem}
 .reader-head>.section-heading{margin:0;padding:0;background:transparent}
 #reader-pinned{color:var(--accent);font-size:.72rem}
@@ -236,7 +236,6 @@ html{scroll-padding-top:calc(var(--header-height,3.3rem) + .5rem)}
 .cluster-score.insufficient .cluster-score-track span{background:#63778d}
 
 .reader-word-count{margin:0 0 .4rem;text-align:right;color:var(--shade);font-size:.75rem;font-variant-numeric:tabular-nums}
-.reader-scores-key{margin:.5rem 0 .25rem;color:var(--shade);font-size:.71rem;font-weight:650}
 #doc-features{margin:0;padding:0;list-style:none}
 #doc-features li{padding:.38rem 0;border-bottom:1px solid var(--line)}
 #doc-features li>p{margin:0 0 .2rem;overflow-wrap:anywhere;font-size:.79rem;line-height:1.35}
@@ -313,9 +312,8 @@ main{--settings-width:270px;--studio-gap:.6rem}
 .reader-body #doc-cluster{margin:.7rem 0 .15rem;line-height:1.25}
 .reader-document-id{margin:.55rem 0 .25rem;font: .69rem/1.35 ui-monospace, "Courier New", monospace;color:var(--shade);overflow-wrap:anywhere}
 #doc-cluster:not([hidden]) + .reader-document-id{margin-top:.15rem}
-.reader-scores-head{flex:none;padding:.45rem .85rem 0}
-.reader-sort{display:flex;align-items:center;gap:.35rem}
-.reader-sort input{margin:0;accent-color:var(--accent)}
+.reader-sort{flex:none;align-self:center;gap:.35rem;font-size:.72rem;white-space:nowrap}
+.reader-sort input{flex:none}
 
 /* Bootstrap Icons 1.11.3 (MIT), subset served locally for offline use.
    License: ../THIRD_PARTY_NOTICES.md */
