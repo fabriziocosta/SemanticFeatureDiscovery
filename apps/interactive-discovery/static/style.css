@@ -216,6 +216,9 @@ html{scroll-padding-top:calc(var(--header-height,3.3rem) + .5rem)}
 @container cluster-profile (min-width:36rem){
   .cluster-question-list{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
+@container cluster-profile (min-width:51rem){
+  .cluster-question-list{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
 .cluster-question-list li{min-width:0;overflow-wrap:anywhere;padding:.27rem 0;border-top:1px solid var(--line)}
 .cluster-question-list p{margin:.2rem 0;font-weight:650}
 .cluster-question-list small{color:var(--shade)}
