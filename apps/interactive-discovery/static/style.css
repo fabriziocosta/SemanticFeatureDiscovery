@@ -234,7 +234,7 @@ html{scroll-padding-top:calc(var(--header-height,3.3rem) + .5rem)}
 .cluster-score.no .cluster-score-track span{background:#ad5646}
 .cluster-score.insufficient .cluster-score-track span{background:#63778d}
 
-.reader-word-count{margin:.35rem 0 .65rem;text-align:right;color:var(--shade);font-size:.75rem;font-variant-numeric:tabular-nums}
+.reader-word-count{margin:0 0 .4rem;text-align:right;color:var(--shade);font-size:.75rem;font-variant-numeric:tabular-nums}
 .reader-scores-key{margin:.5rem 0 .25rem;color:var(--shade);font-size:.71rem;font-weight:650}
 #doc-features{margin:0;padding:0;list-style:none}
 #doc-features li{padding:.38rem 0;border-bottom:1px solid var(--line)}
