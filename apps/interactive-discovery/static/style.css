@@ -81,7 +81,7 @@ main{padding:clamp(.65rem,1.5vw,1.5rem)}
 
 #job{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,3fr) minmax(0,1fr);align-items:start;gap:.45rem}
 .job-status{grid-column:2;width:min(100%,24rem);margin-inline:auto;text-align:center}
-#phase{margin:.38rem 0 0;font-size:.79rem;color:var(--shade);font-variant-numeric:tabular-nums}
+#phase{margin:0;font-size:.79rem;color:var(--shade);font-variant-numeric:tabular-nums}
 #cancel,#titles{grid-column:3;justify-self:end}
 #cancel{display:grid;place-items:center;width:2.5rem;height:2.5rem;padding:0;border:0;background:transparent;color:var(--shade);font-size:1.65rem;line-height:1}
 #cancel:hover:not(:disabled){color:var(--accent)}
@@ -92,7 +92,7 @@ main{padding:clamp(.65rem,1.5vw,1.5rem)}
 .question-row .question-text{min-width:0;overflow-wrap:anywhere}
 .question-row .badge{margin:0;white-space:nowrap}
 
-.progress-times{display:flex;justify-content:space-between;gap:.5rem;margin-top:.25rem;color:var(--shade);font-size:.72rem;font-variant-numeric:tabular-nums;text-align:left;line-height:1.3}
+.progress-times{display:flex;justify-content:space-between;gap:.5rem;margin:.2rem 0 .25rem;color:var(--shade);font-size:.72rem;font-variant-numeric:tabular-nums;text-align:left;line-height:1.3}
 .progress-times>:last-child{text-align:right}
 
 
@@ -199,8 +199,8 @@ html{scroll-padding-top:calc(var(--header-height,3.3rem) + .5rem)}
 @media(min-width:1181px){.studio{grid-template-columns:minmax(0,1fr) minmax(270px,298px)}}
 @media(max-width:650px){.plot{height:clamp(17rem,72vw,29rem)}.map-actions{width:100%;align-items:stretch}.map-actions>button{flex:1}}
 
-#job-phase-count{margin:.24rem 0 .45rem;font-size:.72rem;font-variant-numeric:tabular-nums}
-#job-progress[hidden]~#phase{margin-top:0}
+#job-phases{margin-bottom:.55rem}
+#job-phase-count{margin:0 0 .24rem;font-size:.72rem;font-variant-numeric:tabular-nums}
 
 #title-representatives{max-width:7rem}
 .cluster-profile{container:cluster-profile / inline-size;margin:.4rem 0;padding:.45rem .65rem;border:1px solid var(--line);border-radius:.225rem}
