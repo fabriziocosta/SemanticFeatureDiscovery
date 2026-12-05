@@ -503,29 +503,31 @@ function setLegendVisibility(plot,visible){
   // Apply both updates together so Plotly cannot autoscale to the remaining points.
   return Plotly.update(plot,{visible},layout);
 }
-function clusterLegend(id, entries, byCluster, scope){
+function mapLegend(id, entries, mode, scope){
   const ui=$(id), selectors=$(`${id}-selectors`);
-  selectors.hidden=!byCluster;
-  if(!byCluster){selectors.replaceChildren();ui.clusterLegend=null;return null;}
-  const previous=ui.clusterLegend;
+  selectors.hidden=!mode;
+  if(!mode){selectors.replaceChildren();ui.mapLegend=null;return null;}
+  selectors.dataset.mode=mode;
+  selectors.setAttribute('aria-label',`Filter ${id==='comparison'?'comparison ':''}${mode==='cluster'?'clusters':'labels'}`);
+  const previous=ui.mapLegend;
   const selection={scope,isolated:previous?.scope===scope&&entries.some(e=>e.group===previous.isolated)
     ?previous.isolated:null};
-  ui.clusterLegend=selection;
+  ui.mapLegend=selection;
   const dot=color=>{const d=el('span');d.className='cluster-legend-dot';d.style.backgroundColor=color;
     d.setAttribute('aria-hidden','true');return d;};
   const buttons=entries.map(entry=>{
     const button=el('button');button.type='button';
-    const title=entry.title||(entry.group<0?'Unassigned points':'');
-    const number=el('strong',entry.short);number.className='cluster-legend-number';
-    button.append(dot(entry.color),number);
-    if(title){
-      const caption=el('span',title);caption.className='cluster-legend-caption';
-      button.append(caption);
+    button.append(dot(entry.color));
+    const title=mode==='cluster'?(entry.title||(entry.group<0?'Unassigned points':'')):entry.label;
+    if(mode==='cluster'){
+      const number=el('strong',entry.short);number.className='cluster-legend-number';
+      button.append(number);
     }
-    button.title=title?`${entry.label}: ${title}`:entry.label;
+    if(title){const caption=el('span',title);caption.className='cluster-legend-caption';button.append(caption);}
+    button.title=mode==='cluster'&&title?`${entry.label}: ${title}`:entry.label;
     button.setAttribute('aria-label',button.title);
     button.onclick=event=>{
-      if(event.detail>1||ui.clusterLegend!==selection||!ui.data)return;
+      if(event.detail>1||ui.mapLegend!==selection||!ui.data)return;
       selection.isolated=selection.isolated===entry.group?null:entry.group;
       const shown=entries.map(e=>selection.isolated===null||e.group===selection.isolated);
       updateButtons();
@@ -612,11 +614,12 @@ function draw(id,frame,showTitle=false){
       short:byCluster?(group<0?'Noise':String(group+1)):group,
       title:byCluster?titles.get(group):null,
       color:byCluster&&group<0?'#a8ada5':palette[(byCluster?group:i)%palette.length]}));
-  const isolated=clusterLegend(id,entries,byCluster,`${key}/${frame.number}`);
+  const legendMode=byCluster?'cluster':kind==='label'?'label':null;
+  const isolated=mapLegend(id,entries,legendMode,`${key}/${frame.number}/${legendMode}`);
   const line=markerOutline();
   const data=entries.map(({group,points:p,label,short,color})=>({
     type:'scattergl',mode:'markers',name:safe(byCluster?short:label),uid:`${kind}-${Array.from(String(group),c=>c.codePointAt(0).toString(16)).join("-")}`,
-    ...(byCluster?{visible:isolated===null||isolated===group}:{}),
+    visible:isolated===null||isolated===group,
     x:p.map(d=>d.x),y:p.map(d=>d.y),text:p.map(d=>[
       d.title,pointClusters.get(d.row),Number.isFinite(d.words)?`${d.words.toLocaleString()} ${d.words===1?'word':'words'}`:null
     ].filter(Boolean).map(safe).join('<br>')),customdata:p.map(d=>d.row),
@@ -630,18 +633,10 @@ function draw(id,frame,showTitle=false){
   Plotly.react(ui,data,{paper_bgcolor:'#ffffff',plot_bgcolor:'#ffffff',margin:{t:32,b:60,l:46,r:46,autoexpand:false},
     ...(showTitle?{title:{text:frame.number===0?'Baseline':`Round ${frame.number}`,font:{size:13}}}:{}),
     xaxis:{zeroline:false,showgrid:false,showticklabels:false,constrain:'range'},yaxis:{zeroline:false,showgrid:false,showticklabels:false,scaleanchor:'x',scaleratio:1},
-    showlegend:!byCluster,legend:{orientation:'h',x:.5,xanchor:'center',y:-.02,yanchor:'top',font:{size:10},maxheight:50,itemclick:'toggleothers',itemdoubleclick:'toggleothers'},hovermode:'closest',uirevision:`${key}/${frame.number}`},
+    showlegend:false,hovermode:'closest',uirevision:`${key}/${frame.number}`},
     {responsive:true,displaylogo:false}).then(()=>{
-    if(ui.removeAllListeners)for(const name of ['plotly_hover','plotly_click','plotly_legendclick','plotly_legenddoubleclick'])
+    if(ui.removeAllListeners)for(const name of ['plotly_hover','plotly_click'])
       ui.removeAllListeners(name);
-    ui.on('plotly_legendclick',({curveNumber,event})=>{
-      if(ui.data.length<2||event?.detail>1)return false;
-      const isOnlyVisible=ui.data.every((trace,i)=>(trace.visible!==false&&trace.visible!=='legendonly')===(i===curveNumber));
-      const visible=ui.data.map((_,i)=>isOnlyVisible||i===curveNumber?true:'legendonly');
-      setLegendVisibility(ui,visible).catch(e=>notify(e.message,true));
-      return false;
-    });
-    ui.on('plotly_legenddoubleclick',()=>false);
     ui.on('plotly_hover',evt=>{
       if(readerPinned)return;
       loadDocument(evt.points[0].customdata,frame.number).catch(()=>{});
@@ -734,7 +729,7 @@ let mapRequestId=0;
 async function renderMaps(){
   const request=++mapRequestId;
   const latest=state.frames.at(-1);
-  if(!latest){if($('plot').data)Plotly.purge($('plot'));$('plot').replaceChildren();clusterLegend('plot',[],false,'');$('comparison').hidden=$('comparison-pane').hidden=true;renderMetrics();renderClusterProfiles();return;}
+  if(!latest){if($('plot').data)Plotly.purge($('plot'));$('plot').replaceChildren();mapLegend('plot',[],null,'');$('comparison').hidden=$('comparison-pane').hidden=true;renderMetrics();renderClusterProfiles();return;}
   const workspace=key;
   const frame=await get(api(`view?round=${viewNumber}`));
   if(request!==mapRequestId||workspace!==key)return;
