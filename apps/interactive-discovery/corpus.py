@@ -1,10 +1,12 @@
 """Local dataset ingestion and deterministic corpus snapshots."""
 import csv
+import gzip
 import io
 import os
 from pathlib import PurePosixPath
 import re
 import stat
+import tarfile
 import zipfile
 
 import numpy as np
@@ -43,6 +45,40 @@ def read_zip(raw):
             return _read_documents(files, archive.open)
     except (zipfile.BadZipFile, NotImplementedError, RuntimeError) as exc:
         raise ValueError("Could not read this ZIP archive.") from exc
+
+
+def read_tgz(raw):
+    """Read a bounded gzip tar dataset in memory; never extract its paths."""
+    if len(raw) > MAX_UPLOAD:
+        raise ValueError("TGZ exceeds the 25 MB upload limit.")
+    # Allow room for TAR headers, alignment padding and the end marker.
+    limit = MAX_EXPANDED + MAX_MEMBERS * 1024 + 10240
+    try:
+        with gzip.GzipFile(fileobj=io.BytesIO(raw)) as stream:
+            expanded = stream.read(limit + 1)
+        if len(expanded) > limit:
+            raise ValueError("Archive exceeds the expanded size limit.")
+        with tarfile.open(fileobj=io.BytesIO(expanded), mode="r:") as archive:
+            files, seen, total = [], set(), 0
+            for index, entry in enumerate(archive):
+                total += entry.size
+                if index >= MAX_MEMBERS or total > MAX_EXPANDED or entry.size < 0:
+                    raise ValueError("Archive exceeds the entry count or expanded size limit.")
+                name = entry.name
+                while name.startswith("./"):
+                    name = name[2:]
+                if entry.isdir() and name in {"", "."}:
+                    continue
+                name = safe_path(name.rstrip("/") if entry.isdir() else name)
+                if (name in seen or getattr(entry, "sparse", None) is not None or
+                        not (entry.isdir() or entry.type in (tarfile.REGTYPE, tarfile.AREGTYPE))):
+                    raise ValueError("Archive contains duplicate paths, links, or special items.")
+                seen.add(name)
+                if not entry.isdir() and not name.startswith("__MACOSX/"):
+                    files.append((name, entry.size, entry))
+            return _read_documents(files, archive.extractfile)
+    except (tarfile.TarError, EOFError, OSError) as exc:
+        raise ValueError("Could not read this TGZ archive.") from exc
 
 
 def read_directory(root):

@@ -24,7 +24,7 @@ import numpy as np
 from scipy import sparse
 
 from credentials import CredentialStore
-from corpus import MAX_UPLOAD, preview, read_directory, read_zip
+from corpus import MAX_UPLOAD, preview, read_directory, read_tgz, read_zip
 from engine import (
     DEFAULTS, PROFILES, atomic_npz, bank_selection, blend, cluster, cluster_metrics, cluster_parameters,
     display_layout, evaluate, init_reference, layout, lexical_reference, load_json, make_reference, model_suite, propose,
@@ -47,6 +47,15 @@ def _path_token(value):
         raise ValueError("Invalid workspace ID.")
     return value
 
+
+
+def dataset_archive_kind(name):
+    name = name.lower()
+    if name.endswith(".zip"):
+        return "zip"
+    if name.endswith((".tgz", ".tar.gz")):
+        return "tgz"
+    return None
 
 class Studio:
     def __init__(self, root):
@@ -120,14 +129,14 @@ class Studio:
 
     @staticmethod
     def browse_dataset(raw=None):
-        """List only visible folders and ZIPs for the local dataset picker."""
+        """List only visible folders and supported archives for the local dataset picker."""
         if raw is None or raw=="":
             folder=Path.home().resolve()
         else:
             if not isinstance(raw,str) or not (raw.startswith("~") or Path(raw).is_absolute()):
                 raise ValueError("Enter an absolute folder path.")
             folder=Path(raw).expanduser().resolve(strict=True)
-            if folder.is_file() and folder.suffix.lower()==".zip":
+            if folder.is_file() and dataset_archive_kind(folder.name):
                 folder=folder.parent
         if not folder.is_dir():
             raise ValueError("Choose a folder to browse.")
@@ -138,8 +147,8 @@ class Studio:
                     continue
                 if child.is_dir(follow_symlinks=False):
                     kind="folder"
-                elif child.name.lower().endswith(".zip") and child.is_file(follow_symlinks=False):
-                    kind="zip"
+                elif child.is_file(follow_symlinks=False) and (archive_kind:=dataset_archive_kind(child.name)):
+                    kind=archive_kind
                 else:
                     continue
                 entries.append({"name":child.name,"path":child.path,"kind":kind})
@@ -149,18 +158,18 @@ class Studio:
 
     def open_dataset(self, raw):
         if not isinstance(raw,str) or not raw.strip():
-            raise ValueError("Enter the path to a local folder or ZIP file.")
+            raise ValueError("Enter the path to a local folder, ZIP or TGZ.")
         raw=raw.strip()
         if not (raw.startswith("~") or Path(raw).is_absolute()):
-            raise ValueError("Enter an absolute path to a local folder or ZIP file.")
+            raise ValueError("Enter an absolute path to a local folder, ZIP or TGZ.")
         dataset=Path(raw).expanduser().resolve(strict=True)
         if dataset.is_dir():
             docs,warnings=read_directory(dataset)
-        elif dataset.is_file() and dataset.suffix.lower()==".zip":
+        elif dataset.is_file() and (kind:=dataset_archive_kind(dataset.name)):
             with dataset.open("rb") as f:
-                docs,warnings=read_zip(f.read(MAX_UPLOAD+1))
+                docs,warnings=(read_zip if kind=="zip" else read_tgz)(f.read(MAX_UPLOAD+1))
         else:
-            raise ValueError("Choose a folder of text files or a ZIP archive.")
+            raise ValueError("Choose a folder of text files, a ZIP, or a TGZ archive.")
         digest=hashlib.sha256(b"sfd-dataset-v1\0")
         for doc in docs:
             digest.update(json.dumps(doc,ensure_ascii=False,sort_keys=True).encode("utf-8")+b"\x00")
@@ -901,7 +910,7 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port",type=int,default=8765)
     parser.add_argument("--data-dir",type=Path,default=ROOT/"runs/interactive-discovery")
-    parser.add_argument("--dataset",type=Path,help="Open a local dataset folder or ZIP at startup")
+    parser.add_argument("--dataset",type=Path,help="Open a local dataset folder, ZIP or TGZ at startup")
     args=parser.parse_args()
     with ThreadingHTTPServer(("127.0.0.1",args.port),Handler) as server:
         server.studio=Studio(args.data_dir)

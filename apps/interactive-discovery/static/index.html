@@ -174,12 +174,12 @@
 <dialog id="dataset-picker" aria-labelledby="dataset-picker-title">
   <h2 id="dataset-picker-title" data-icon="folder2-open">Choose a dataset</h2>
   <form id="picker-path-form">
-    <label for="picker-path">Folder or ZIP path</label>
+    <label for="picker-path">Folder, ZIP or TGZ path</label>
     <div class="source-input"><input id="picker-path" spellcheck="false" autocomplete="off"><button type="submit" data-icon="arrow-right">Go</button></div>
   </form>
-  <div class="actions picker-navigation"><button type="button" id="picker-home" data-icon="house">Home</button><button type="button" id="picker-up" data-icon="arrow-up" disabled>Up one folder</button></div>
+  <div class="actions picker-navigation"><button type="button" id="picker-home" data-icon="house">Home</button><button type="button" id="picker-downloads" data-icon="download">Downloads</button><button type="button" id="picker-up" data-icon="arrow-up" disabled>Up one folder</button></div>
   <p class="hint" role="status" id="picker-status"></p>
-  <ul id="picker-files" aria-label="Folders and ZIP files"></ul>
+  <ul id="picker-files" aria-label="Folders and dataset archives"></ul>
   <div class="actions picker-footer"><button id="picker-cancel" data-icon="x-lg" type="button">Cancel</button><button type="button" class="primary" id="picker-open-folder" data-icon="folder-check" disabled>Open dataset</button></div>
 </dialog>
 <dialog id="editor"><form id="edit-form"><h2 data-icon="pencil">Edit question</h2><label>Question<textarea id="edit-text" required></textarea></label><label>Evidence rule<textarea id="edit-rule" required></textarea></label><div class="actions"><button type="button" id="edit-cancel" data-icon="x-lg">Cancel</button><button class="primary" type="submit" data-icon="floppy">Save new revision</button></div></form></dialog>

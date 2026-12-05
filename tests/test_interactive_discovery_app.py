@@ -364,6 +364,40 @@ def test_same_zip_name_in_distinct_folders_has_separate_storage(tmp_path, module
     assert studio.cache_path(second).parent==right/".docs.zip.sfd"
 
 
+def test_tgz_datasets_preserve_zip_metadata_and_do_not_extract(tmp_path, modules):
+    import tarfile
+    corpus, _, server, _ = modules
+    out = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(docs_zip())) as src, tarfile.open(fileobj=out,mode="w:gz") as tar:
+        for name in src.namelist():
+            data = src.read(name)
+            info = tarfile.TarInfo("./"+name)
+            info.size = len(data)
+            tar.addfile(info,io.BytesIO(data))
+    raw = out.getvalue()
+    assert corpus.read_tgz(raw) == corpus.read_zip(docs_zip())
+    data_path = tmp_path/"Example.TGZ"
+    data_path.write_bytes(raw)
+    (tmp_path/"Example.tar.gz").write_bytes(raw)
+    listing = server.Studio.browse_dataset(str(data_path))
+    assert [item["kind"] for item in listing["entries"]] == ["tgz","tgz"]
+    studio = server.Studio(tmp_path/"settings")
+    state, reused = studio.open_dataset(str(data_path))
+    assert not reused and state["count"] == 28
+    assert set(d["split"] for d in studio.docs(state["id"])) == {"train","test"}
+    assert not (tmp_path/"tracks").exists()
+    with pytest.raises(ValueError,match="Could not read"):
+        corpus.read_tgz(b"not an archive")
+    out = io.BytesIO()
+    with tarfile.open(fileobj=out,mode="w:gz") as tar:
+        entry = tarfile.TarInfo("link.txt")
+        entry.type = tarfile.SYMTYPE
+        entry.linkname = "example.txt"
+        tar.addfile(entry)
+    with pytest.raises(ValueError,match="links"):
+        corpus.read_tgz(out.getvalue())
+
+
 def test_dataset_picker_lists_only_folders_and_zip_files(tmp_path, modules):
     _,_,server,_=modules
     folder=tmp_path/"Corpus folder"

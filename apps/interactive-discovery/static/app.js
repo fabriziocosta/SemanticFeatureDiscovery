@@ -801,12 +801,12 @@ async function browseDataset(path){
     $('picker-path').value=folder.path;
     $('picker-up').disabled=!folder.parent;$('picker-open-folder').disabled=false;
     status.textContent=folder.truncated?'Showing the first 1,000 entries. Enter a path to jump to another folder.':
-      folder.entries.length?'Open a folder to browse inside it, or choose a ZIP.':'No folders or ZIPs here. You can still open this folder to load its text files.';
+      folder.entries.length?'Open a folder to browse inside it, or choose an archive.':'No folders or dataset archives here. You can still open this folder to load its text files.';
     const rows=folder.entries.map(entry=>{
       const row=el('li'),button=el('button');
       button.type='button';
       button.dataset.icon=entry.kind==='folder'?'folder2-open':'file-earmark-zip';
-      button.append(el('span',entry.name),el('small',entry.kind==='folder'?'Folder ›':'ZIP'));
+      button.append(el('span',entry.name),el('small',entry.kind==='folder'?'Folder ›':entry.kind.toUpperCase()));
       button.onclick=entry.kind==='folder'?()=>browseDataset(entry.path):()=>usePickedDataset(entry.path).catch(e=>notify(e.message,true));
       row.append(button);return row;
     });
@@ -905,6 +905,7 @@ async function init(){
     return browseDataset(path);
   });
   action('picker-home',()=>browseDataset(null));
+  action('picker-downloads',()=>browseDataset('~/Downloads'));
   action('picker-up',()=>browseDataset(pickerFolder?.parent));
   action('picker-open-folder',()=>usePickedDataset($('picker-path').value));
   action('picker-cancel',()=>$('dataset-picker').close());
