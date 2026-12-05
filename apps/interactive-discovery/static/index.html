@@ -107,7 +107,7 @@
       </div>
     </aside>
     <aside class="controls" id="filter-panel">
-      <section class="settings-group"><h2 class="section-heading">Corpus and display</h2>
+      <section class="settings-group" aria-labelledby="corpus-display-heading"><h2 class="section-heading" id="corpus-display-heading">Corpus and display</h2>
       <details id="corpus-settings" open><summary>Filter</summary>
         <div id="dataset" class="hint"></div><div id="histogram" aria-label="Document length histogram"></div>
         <div class="form-grid" id="filters">
@@ -136,7 +136,7 @@
       <p class="hint">Self-tuning favors cluster separability (60%) and map occupancy (40%). Use 1 try for a manual layout.</p>
       <button id="display" data-icon="arrows-angle-expand">Redraw map</button></details>
       </section>
-      <section class="settings-group"><h2 class="section-heading">Discovery settings</h2>
+      <section class="settings-group" aria-labelledby="discovery-settings-heading"><h2 class="section-heading" id="discovery-settings-heading">Discovery settings</h2>
       <details id="analysis-panel"><summary>Clustering</summary>
         <h3>Analysis embedding · IMSTE</h3><div class="form-grid" id="analysis-fields"></div>
         <p class="hint" id="reference-components-help">TF-IDF components are the word-use patterns kept after SVD (50 by default). After the baseline, discovery still blends this text representation with question scores for clustering. IMSTE output dimensions sets the clustering space (3D by default). Redraw map uses separate 2D settings.</p>
