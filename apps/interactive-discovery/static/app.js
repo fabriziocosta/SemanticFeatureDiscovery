@@ -312,9 +312,8 @@ function renderBank(busy){
     }
     article.append(head,el('small',`${q.origin??'retained'} · utility ${(+q.utility||0).toFixed(3)}`),el('p',q.decision_rule));
     if(q.yes_ids?.length || q.no_ids?.length){
-      const evidence=el('details');
+      const evidence=el('div');
       evidence.className='question-evidence';
-      evidence.append(el('summary','Source examples','file-earmark-text'));
       for(const [name,ids,icon] of [['Yes',q.yes_ids,'check-lg'],['No',q.no_ids,'x-lg']]){
         const group=el('section'), links=el('ul');links.className='document-links';
         for(const id of ids??[]){
@@ -331,7 +330,7 @@ function renderBank(busy){
           group.append(el('h4',name,icon),links);evidence.append(group);
         }
       }
-      article.append(evidence);
+      if(evidence.childElementCount)article.append(evidence);
     }
     if(review){
       const bar=el('div');bar.className='actions';
