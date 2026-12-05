@@ -120,7 +120,19 @@ def test_saved_workflow_review_and_reclustering(tmp_path, monkeypatch, modules):
     key=state["id"]
     assert studio.path(key).parent==tmp_path/".corpus.zip.sfd"
 
+    phase_history=[]
+    real_write=server.write_json
+    def record_progress(path,value):
+        job=value.get("job",{}) if isinstance(value,dict) else {}
+        if path.name=="state.json" and job.get("phase_count") and job.get("status")=="running":
+            position=(job["phase_index"],job["phase_count"],job["phases_done"])
+            if not phase_history or phase_history[-1]!=position:
+                phase_history.append(position)
+        real_write(path,value)
+    monkeypatch.setattr(server,"write_json",record_progress)
+
     def run(cmd,body):
+        phase_history.clear()
         state=studio.start(key,cmd,body)
         for _ in range(400):
             s=studio.inspect(state["id"])
@@ -141,6 +153,7 @@ def test_saved_workflow_review_and_reclustering(tmp_path, monkeypatch, modules):
     assert pending["review"]["screen_count"]>=4
     assert len(pending["frames"])==1
     assert pending["job"]["phase"]=="Questions ready for review"
+    assert phase_history==[(1,2,0),(2,2,1)] and pending["job"]["phases_done"]==2
     off=studio.review(key,{"action":"use","id":q.id,"use":False})
     assert next(item for item in off["review"]["questions"] if item["id"]==q.id)["status"]=="removed"
     studio.review(key,{"action":"use","id":q.id,"use":True})
@@ -150,6 +163,8 @@ def test_saved_workflow_review_and_reclustering(tmp_path, monkeypatch, modules):
     assert estimate["cached"]>0 and estimate["new"]>0
     complete=run("round",{})
     assert len(complete["frames"])==2
+    assert phase_history==[(i,7,i-1) for i in range(1,8)]
+    assert complete["job"]["phases_done"]==7
     assert [r["id"] for r in complete["frames"][1]["bank"]]==[q.id]
     assert complete["frames"][1]["metrics"]["evaluation"]["holdout"]==8
     auto_profiles=studio.view(key,1)["cluster_profiles"]
@@ -158,6 +173,7 @@ def test_saved_workflow_review_and_reclustering(tmp_path, monkeypatch, modules):
     initial=len(calls)
     redraw=run("display",{"display":{"n_epochs":5}})
     assert len(calls)==initial and redraw["view"]["number"]==1
+    assert phase_history==[(1,2,0),(2,2,1)]
     again=server.Studio(settings)
     reopened,reused=again.open_dataset(str(dataset))
     assert reused and reopened["id"]==key

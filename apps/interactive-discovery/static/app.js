@@ -191,6 +191,14 @@ function renderJob(job,starting=false){
   $('phase').classList.toggle('error',job.status==='failed');
   $('job').hidden=!busy&&!phase;
   $('job-progress').hidden=!busy;
+  const overall=busy&&job.phase_count>1;
+  $('job-phases').hidden=!overall;
+  if(overall){
+    const label=`Phase ${job.phase_index} of ${job.phase_count}`;
+    $('job-phase-count').textContent=label;
+    $('job-overall-progress').setAttribute('aria-valuetext',label);
+    paintProgress($('job-overall-progress'),{done:job.phases_done,total:job.phase_count});
+  }
   $('cancel').hidden=!busy;
   $('cancel').disabled=starting||job.status==='cancelling';
   renderProgressTimes('job',job,busy);

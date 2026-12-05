@@ -199,6 +199,7 @@ html{scroll-padding-top:calc(var(--header-height,3.3rem) + .5rem)}
 @media(min-width:1181px){.studio{grid-template-columns:minmax(0,1fr) minmax(270px,298px)}}
 @media(max-width:650px){.plot{height:clamp(17rem,72vw,29rem)}.map-actions{width:100%;align-items:stretch}.map-actions>button{flex:1}}
 
+#job-phase-count{margin:.24rem 0 .45rem;font-size:.72rem;font-variant-numeric:tabular-nums}
 #job-progress[hidden]~#phase{margin-top:0}
 
 #title-representatives{max-width:7rem}

@@ -456,12 +456,12 @@ class Studio:
         last=0.
         step=None
         step_start=first_done=0
-        def progress(phase,done=None,total=None):
+        def progress(phase,done=None,total=None, *, overall=None):
             nonlocal last,step,step_start,first_done
             if stop.is_set():
                 raise Cancelled()
             tick=time.monotonic()
-            current=(phase,total)
+            current=(phase,total,overall)
             if current!=step:
                 step,step_start,first_done=current,tick,done or 0
             elif done not in (None,0,total) and tick-last<.35:
@@ -474,6 +474,9 @@ class Studio:
                     eta=(tick-step_start)*(total-done)/(done-first_done)
                 s["job"].update(phase=phase,done=done,total=total,eta=eta,
                                 elapsed=time.time()-s["job"]["started"])
+                if overall is not None:
+                    index,count=overall
+                    s["job"].update(phase_index=index,phase_count=count,phases_done=index-1)
                 write_json(path/"state.json",s)
         def publish(**patch):
             with self.lock:
@@ -496,6 +499,8 @@ class Studio:
             with self.lock:
                 s=self.state(key)
                 s["job"].update(status=status,phase=msg,elapsed=time.time()-s["job"]["started"])
+                if status=="complete" and "phase_count" in s["job"]:
+                    s["job"]["phases_done"]=s["job"]["phase_count"]
                 write_json(path/"state.json",s)
                 self.jobs.pop(key,None)
 
@@ -539,21 +544,36 @@ class Studio:
         publish(frames=frames)
         return f"Saved titles for {len(profiles)} clusters in round {frame['number']}."
 
-    def _perform(self,key,action,body,progress,publish):
-        if action=="titles":
-            return self._title_clusters(key,body,progress,publish)
+    def _perform(self,key,action,body,progress,publish, *, phase_plan=None):
         path=self.path(key)
         state=self.state(key)
-        if action=="advance" and not state["frames"]:
-            self._perform(key,"baseline",body,progress,publish)
+        defaults=state.get("options",{})
+        opts={k:validated(k,body.get(k,defaults.get(k))) for k in ("display","analysis","cluster","discovery")}
+        initial=action=="advance" and not state["frames"]
+        if phase_plan is None:
+            phase_plan={
+                "baseline":["baseline"], "display":["map","save"],
+                "cluster":["cluster"], "titles":["titles"],
+            }.get(action)
+            if phase_plan is None:
+                phase_plan=(["baseline"] if initial else [])+["prepare","questions"]
+                if not (opts["discovery"]["review_questions"] and not state["review"] and action!="round"):
+                    phase_plan+=["score","cluster","map","save","titles"]
+
+        def begin(stage,label):
+            progress(label,overall=(phase_plan.index(stage)+1,len(phase_plan)))
+
+        if action=="titles":
+            begin("titles","Preparing cluster titles")
+            return self._title_clusters(key,body,progress,publish)
+        if initial:
+            self._perform(key,"baseline",body,progress,publish,phase_plan=phase_plan)
             state=self.state(key)
         docs=self.docs(key)
         prev=state["frames"][-1] if state["frames"] else None
-        defaults=state.get("options",{})
-        opts={k:validated(k,body.get(k,defaults.get(k))) for k in ("display","analysis","cluster","discovery")}
         if action=="baseline":
             filters=validated("filters",body.get("filters"))
-            progress("Applying corpus filters")
+            begin("baseline","Applying corpus filters")
             docs,selection,summary=preview(docs,filters)
             if len(selection)<4:
                 raise ValueError("At least four documents must remain after filtering.")
@@ -574,6 +594,12 @@ class Studio:
             return
         if prev is None:
             raise ValueError("Build the baseline map first.")
+        if action=="display":
+            begin("map","Preparing the 2D view")
+        elif action=="cluster":
+            begin("cluster","Preparing the analysis embedding")
+        else:
+            begin("prepare","Preparing the analysis for discovery")
         seed=prev["seed"]
         mode=state["filters"]["mode"]
         selection=prev["selected"]
@@ -585,7 +611,7 @@ class Studio:
             display_ref=lexical_reference(x,DEFAULTS["analysis"]["reference_components"],seed)
             visual=display_layout(blend(display_ref,features),opts["display"],seed,progress,
                                   labels=old if prev["clustered"] else None,cluster_options=opts["cluster"])
-            progress("Saving the 2D view")
+            begin("save","Saving the 2D view")
             file=f"view-{uuid4().hex}.npy"
             np.save(path/file,visual)
             publish(view={"number":prev["number"],"file":file}, options={**defaults,"display":opts["display"]})
@@ -633,6 +659,7 @@ class Studio:
                          and review.get("context",context)==context)
         if action=="round" and not matching_review:
             raise ValueError("Choose Next to prepare questions with the current settings.")
+        begin("questions","Reusing reviewed questions" if matching_review else "Preparing the question bank")
         if not matching_review:
             args=(path,prev,docs,opts,mode,state["audit"],progress,self.credentials.key,self.cache_path(state))
             choices=state.get("next_questions",{})
@@ -640,7 +667,11 @@ class Studio:
             review["context"]=context
             publish(review=review,options=opts,next_questions={})
             if discovery["review_questions"]:
+                if phase_plan[-1]!="questions":
+                    phase_plan=phase_plan[:phase_plan.index("questions")+1]
+                    begin("questions","Questions ready for review")
                 return "Questions ready for review"
+        begin("score","Preparing to score documents")
         suite=model_suite(opts["discovery"])
         key_value=self.credentials.key(suite.decision.provider)
         questions=bank_selection(review["questions"],opts["discovery"]["question_cap"])
@@ -649,14 +680,16 @@ class Studio:
         bank=[read_question(q) for q in questions]
         texts=scoring_texts([docs[i] for i in selection])
         scores=score(suite,texts,bank,self.cache_path(state),opts["discovery"]["workers"],progress,key=key_value)
+        begin("cluster","Building the updated analysis embedding")
         features=feature_matrix(scores)
         layout_matrix=blend(z,features)
         analysis=layout(layout_matrix,opts["analysis"],opts["analysis"]["n_components"],seed,progress)
         display_ref=lexical_reference(x,DEFAULTS["analysis"]["reference_components"],seed)
         progress("Updating clusters")
         labels=cluster(analysis,opts["cluster"])
+        begin("map","Building the updated 2D view")
         visual=display_layout(blend(display_ref,features),opts["display"],seed,progress,labels=labels)
-        progress("Updating evaluation")
+        begin("save","Updating evaluation and saving the round")
         metrics=cluster_metrics(labels,old)
         if mode=="supervised":
             metrics["evaluation"]=evaluate(x,features,docs,prev)
@@ -673,6 +706,7 @@ class Studio:
         complete=f"Round {prev['number']} complete"
         if not np.any(labels>=0):
             return f"{complete}. No clusters to title."
+        begin("titles","Preparing cluster titles")
         try:
             self._title_clusters(key,{"round":prev["number"],"discovery":discovery},progress,publish)
         except Cancelled:
