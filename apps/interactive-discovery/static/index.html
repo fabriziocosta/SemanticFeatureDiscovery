@@ -67,15 +67,19 @@
           <label>Color by<select id="colors"><option value="cluster">Cluster</option><option value="label">Supplied label</option><option value="none">None</option></select></label>
           <div class="actions map-actions"><button id="advance" data-icon="play" class="primary">Next</button></div>
         </div></div>
-        <div class="maps" id="maps">
-          <div class="map-pane" id="plot-pane">
-            <div class="plot" id="plot"></div>
-            <div class="cluster-selectors" id="plot-selectors" role="group" aria-label="Filter clusters" hidden></div>
+        <div class="map-stage" id="map-stage">
+          <div class="maps" id="maps">
+            <div class="map-pane" id="plot-pane">
+              <div class="plot" id="plot"></div>
+              <div class="cluster-selectors" id="plot-selectors" role="group" aria-label="Filter clusters" hidden></div>
+            </div>
+            <div class="map-pane" id="comparison-pane" hidden>
+              <div class="plot" id="comparison" hidden></div>
+              <div class="cluster-selectors" id="comparison-selectors" role="group" aria-label="Filter comparison clusters" hidden></div>
+            </div>
           </div>
-          <div class="map-pane" id="comparison-pane" hidden>
-            <div class="plot" id="comparison" hidden></div>
-            <div class="cluster-selectors" id="comparison-selectors" role="group" aria-label="Filter comparison clusters" hidden></div>
-          </div>
+          <button type="button" id="map-resize" aria-label="Resize map" title="Drag to resize the map. Double-click to reset." aria-describedby="map-resize-help"></button>
+          <span class="visually-hidden" id="map-resize-help">Use the arrow keys to resize the map. Press Home to reset.</span>
         </div>
         <details id="map-metrics" hidden><summary id="metrics-title">Round metrics</summary><div id="metrics" class="metrics"></div></details>
       </section>

@@ -352,3 +352,13 @@ main{--settings-width:270px;--studio-gap:.6rem}
 [data-icon="box-arrow-in-right"]{--action-glyph:"\f1be"}
 [data-icon="folder-check"]{--action-glyph:"\f3d0"}
 [data-icon="eraser"]{--action-glyph:"\f331"}
+
+/* The surrounding grid never resizes with the map canvas. */
+.map-stage{position:relative;width:var(--map-width,100%);max-width:100%;margin-inline:auto;padding-bottom:.65rem;min-width:0}
+.map-stage .plot{height:var(--map-height,clamp(20rem,calc(100dvh - 29rem),40rem))}
+@media(max-width:650px){.map-stage .plot{height:var(--map-height,clamp(17rem,72vw,29rem))}}
+#map-resize{position:absolute;right:.15rem;bottom:0;width:1.5rem;height:1.35rem;padding:0;border:0;background:transparent;color:#7890a9;cursor:nwse-resize;touch-action:none}
+#map-resize::after{content:"";position:absolute;bottom:.26rem;right:.26rem;width:.56rem;height:.56rem;background:currentColor;clip-path:polygon(100% 0,100% 100%,0 100%)}
+#map-resize:hover,#map-resize:focus-visible{color:var(--accent)}
+body.resizing-map,body.resizing-map *{cursor:nwse-resize!important;user-select:none}
+.visually-hidden{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}

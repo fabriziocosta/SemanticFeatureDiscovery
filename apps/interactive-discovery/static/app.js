@@ -737,8 +737,45 @@ async function browseDataset(path){
     $('picker-open-folder').disabled=!$('picker-path').value.trim();
   }
 }
+function setupMapResize(){
+  const stage=$('map-stage'), grip=$('map-resize');
+  const bounds=()=>({width:stage.getBoundingClientRect().width,height:$('plot').getBoundingClientRect().height});
+  function resize(width,height){
+    const available=stage.parentElement.clientWidth;
+    stage.style.setProperty('--map-width',`${Math.round(Math.max(Math.min(290,available),Math.min(available,width)))}px`);
+    stage.style.setProperty('--map-height',`${Math.round(Math.max(200,Math.min(1200,height)))}px`);
+  }
+  function reset(){
+    stage.style.removeProperty('--map-width');stage.style.removeProperty('--map-height');
+  }
+  let drag=null;
+  grip.addEventListener('pointerdown',event=>{
+    if(drag||event.button!==0)return;
+    drag={id:event.pointerId,x:event.clientX,y:event.clientY,...bounds()};
+    grip.setPointerCapture(event.pointerId);
+    document.body.classList.add('resizing-map');
+  });
+  grip.addEventListener('pointermove',event=>{
+    if(drag?.id!==event.pointerId)return;
+    // The left and right edges move symmetrically around the center.
+    resize(drag.width+2*(event.clientX-drag.x),drag.height+event.clientY-drag.y);
+  });
+  grip.addEventListener('lostpointercapture',()=>{
+    drag=null;document.body.classList.remove('resizing-map');
+  });
+  grip.addEventListener('dblclick',reset);
+  grip.addEventListener('keydown',event=>{
+    const deltas={ArrowLeft:[-32,0],ArrowRight:[32,0],ArrowUp:[0,-24],ArrowDown:[0,24]};
+    if(event.key==='Home'){event.preventDefault();reset();return;}
+    if(!Object.hasOwn(deltas,event.key))return;
+    event.preventDefault();
+    const [dx,dy]=deltas[event.key], {width,height}=bounds();
+    resize(width+dx,height+dy);
+  });
+}
 async function init(){
   config=await get('/api/config'); credentials=await get('/api/credentials');
+  setupMapResize();
   if(typeof ResizeObserver!=='undefined'){
     new ResizeObserver(([entry])=>document.documentElement.style.setProperty('--header-height',
       `${Math.ceil(entry.target.getBoundingClientRect().height)}px`)).observe($('app-header'));
