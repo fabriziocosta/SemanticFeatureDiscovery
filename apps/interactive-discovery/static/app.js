@@ -316,7 +316,7 @@ function renderBank(busy){
       evidence.className='question-evidence';
       evidence.append(el('summary','Source examples','file-earmark-text'));
       for(const [name,ids,icon] of [['Yes',q.yes_ids,'check-lg'],['No',q.no_ids,'x-lg']]){
-        const group=el('section'), links=el('div');links.className='actions';
+        const group=el('section'), links=el('ul');links.className='document-links';
         for(const id of ids??[]){
           const match=/^(?:row-)?(\d+)$/.exec(String(id));
           const row=match?frame?.selected?.[Number(match[1])]:undefined;
@@ -325,7 +325,7 @@ function renderBank(busy){
           link.type='button';link.dataset.evidenceRow=row;
           labelEvidenceLink(link);
           link.onclick=()=>revealDocument(row,frame.number);
-          links.append(link);
+          const item=el('li');item.append(link);links.append(item);
         }
         if(links.childElementCount){
           group.append(el('h4',name,icon),links);evidence.append(group);
@@ -641,7 +641,7 @@ function renderClusterProfiles(frame){
     title.dataset.icon='collection';
     const head=el('summary');head.append(title,size);card.append(head);
     if(profile.representatives.length){
-      const docs=el('ul');docs.className='cluster-representatives';
+      const docs=el('ul');docs.className='document-links';
       for(const example of profile.representatives){
         const row=el('li'), button=el('button',example.title||example.id);
         button.type='button';button.dataset.icon='file-earmark-text';button.onclick=()=>{
