@@ -39,7 +39,7 @@ DEFAULTS = {
     "filters":{"min_words":0,"max_words":0,"outliers_on":False,"outlier_percent":0.,
                "max_documents":0,"per_class":0,"max_classes":0,"folder_labels":False,
                "mode":"unsupervised","seed":42},
-    "display":{**VIEW,"num_tries":10},
+    "display":{**VIEW,"n_msts":5,"num_tries":20},
     "analysis":{**VIEW,"n_components":3,"mst_neighbors":15,"reference_components":50,"reference_kind":"hybrid"},
     "cluster":{"algorithm":"density_tree","n_clusters":5,"mst_min_size":1,"min_cluster_size":5,"min_samples":3,"cluster_selection_method":"eom"},
     "discovery":{"profile":"ollama","workers":4,"review_questions":False,"question_cap":100,"packets":3,

@@ -464,7 +464,10 @@ def test_one_display_try_uses_manual_settings(modules, monkeypatch):
     monkeypatch.setattr(engine, "layout", fake_layout)
     assert engine.display_layout(None, settings, 42, None) == "manual layout"
     assert calls == [(None, settings, 2, 42, None)]
-    assert engine.validated("display", {"n_epochs": 5})["num_tries"] == 10
+    assert engine.validated("display", {"n_epochs": 5})["num_tries"] == 20
+    assert engine.validated("display") == dict(n_msts=5, gravity_strength=0., mean_shift_iterations=0, n_epochs=60, num_tries=20)
+    assert engine.validated("display", {"n_msts": 3, "num_tries": 10})["num_tries"] == 10
+    assert engine.DEFAULTS["analysis"]["n_msts"] == 3
     assert "num_tries" not in engine.DEFAULTS["analysis"]
     for invalid in (0, 101, 2.5, True):
         with pytest.raises(ValueError, match="num_tries"):
