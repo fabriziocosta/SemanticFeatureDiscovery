@@ -7,7 +7,7 @@ const labels = {n_msts:'Spanning trees',gravity_strength:'Gravity strength',mean
  question_cap:'Question cap',packets:'Comparison packets',questions_per_packet:'Questions per packet',
  merge_threshold:'Merge cosine threshold'};
 let config, credentials, key, state, viewNumber=null, compareNumber=null, readerDocument=null, hoverToken=0, timer=null, editId=null;
-let readerScores=[], readerPoint=null;
+let readerScores=[], readerPoint=null, readerPinned=false, pointClickVersion=0;
 const clusterByRound=new Map();
 const el = (tag, text) => { const n=document.createElement(tag); if(text!==undefined)n.textContent=text; return n; };
 const safe = s => String(s ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -367,7 +367,12 @@ async function reviewAction(id,action,extra={}){
     if(key===workspace)renderState();
   }
 }
+function pinReader(pinned){
+  readerPinned=pinned;
+  $('reader-pinned').hidden=!pinned;
+}
 function clearDocument(){
+  pinReader(false);
   readerDocument=null;readerPoint=null;readerScores=[];hoverToken++;
   $('doc-cluster').hidden=true;$('doc-cluster').textContent='';
   $('doc-title').textContent='';$('doc-title').removeAttribute('title');
@@ -535,10 +540,24 @@ function draw(id,frame,showTitle=false){
     {responsive:true,displaylogo:false}).then(()=>{
     if(ui.removeAllListeners){ui.removeAllListeners('plotly_hover');ui.removeAllListeners('plotly_click');}
     ui.on('plotly_hover',evt=>{
+      if(readerPinned)return;
       loadDocument(evt.points[0].customdata,frame.number).catch(()=>{});
     });
     ui.on('plotly_click',evt=>{
-      revealDocument(evt.points[0].customdata,frame.number);
+      const point=evt.points[0], event=evt.event;
+      if(point?.customdata===undefined)return;
+      // ScatterGL can emit a click for the last hovered dot even in empty space.
+      const cursor=event?.changedTouches?.[0]??event;
+      if(Number.isFinite(cursor?.clientX)&&Number.isFinite(cursor?.clientY)){
+        const plot=ui.getBoundingClientRect(), {xaxis,yaxis}=point;
+        const x=plot.left+xaxis._offset+xaxis.d2p(point.x);
+        const y=plot.top+yaxis._offset+yaxis.d2p(point.y);
+        const size=point.data.marker.size[point.pointNumber];
+        if(Math.hypot(cursor.clientX-x,cursor.clientY-y)>Math.max(5,size/2+2))return;
+      }
+      pointClickVersion++;
+      pinReader(true);
+      revealDocument(point.customdata,frame.number);
     });
   });
 }
@@ -742,6 +761,31 @@ async function browseDataset(path){
     $('picker-open-folder').disabled=!$('picker-path').value.trim();
   }
 }
+function setupReaderRelease(){
+  let start=null;
+  $('maps').addEventListener('pointerdown',event=>{
+    start=null;
+    if(!event.isPrimary||event.button!==0||!readerPinned)return;
+    // Only the plot surface counts; the modebar, legend and drag handles do not.
+    const surface=event.target.closest('.nsewdrag');
+    if(!surface)return;
+    start={id:event.pointerId,x:event.clientX,y:event.clientY,
+      area:surface.getBoundingClientRect(),version:pointClickVersion};
+  },true);
+  document.addEventListener('pointercancel',event=>{
+    if(start?.id===event.pointerId)start=null;
+  },true);
+  document.addEventListener('pointerup',event=>{
+    if(start?.id!==event.pointerId)return;
+    const {x,y,area,version}=start;
+    start=null;
+    if(Math.hypot(event.clientX-x,event.clientY-y)>5||
+      event.clientX<area.left||event.clientX>area.right||
+      event.clientY<area.top||event.clientY>area.bottom)return;
+    // Plotly emits a point click after pointerup. An empty click emits none.
+    setTimeout(()=>{if(pointClickVersion===version)pinReader(false);},0);
+  },true);
+}
 function setupMapResize(){
   const card=$('map-card'), grip=$('map-resize');
   const bounds=()=>({width:card.getBoundingClientRect().width,height:$('plot').getBoundingClientRect().height});
@@ -781,6 +825,7 @@ function setupMapResize(){
 async function init(){
   config=await get('/api/config'); credentials=await get('/api/credentials');
   setupMapResize();
+  setupReaderRelease();
   if(typeof ResizeObserver!=='undefined'){
     new ResizeObserver(([entry])=>document.documentElement.style.setProperty('--header-height',
       `${Math.ceil(entry.target.getBoundingClientRect().height)}px`)).observe($('app-header'));

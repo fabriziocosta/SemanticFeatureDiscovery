@@ -28,7 +28,7 @@ main{padding:clamp(.65rem,1.5vw,1.5rem)}
 .has-workspace .intake input,.has-workspace .intake select{margin:0}
 
 .studio{grid-template-columns:minmax(245px,270px) minmax(0,1fr);gap:.6rem}
-.results{gap:.6rem}.map-card,.bank-card,.settings-group,#document{border-radius:.275rem;box-shadow:0 3px 13px #22374a10}
+.results{gap:.6rem}.map-card,.bank-card,.settings-group,.reader-pane{border-radius:.275rem;box-shadow:0 3px 13px #22374a10}
 .card-head h2{font-family:system-ui,sans-serif;font-weight:720;font-size:1.3rem;letter-spacing:-.025em}
 .maps{display:grid;grid-template-columns:minmax(0,1fr);align-items:start;justify-items:center}
 .maps:has(#comparison:not([hidden])){grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -73,12 +73,13 @@ main{padding:clamp(.65rem,1.5vw,1.5rem)}
 #analysis-panel h3{font-size:.79rem;margin:.65rem 0 .3rem;color:var(--shade)}
 
 
-#document{display:grid;grid-template-rows:repeat(2,minmax(0,1fr));overflow:hidden}
-.reader-pane{display:flex;flex-direction:column;min-height:0}
+#document{display:grid;grid-template-rows:repeat(2,minmax(0,1fr));gap:.6rem;border:0;background:transparent;overflow:visible}
+.reader-pane{display:flex;flex-direction:column;min-height:0;overflow:hidden;border:1px solid var(--line);background:var(--card)}
 .reader-scroll{flex:1;min-height:0;overflow:auto;overscroll-behavior-y:contain;scrollbar-gutter:stable}
 .reader-scroll:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 .reader-features{padding:0 .85rem .65rem}
-.reader-head{flex:none}
+.reader-head{flex:none;display:flex;align-items:baseline;justify-content:space-between;gap:.45rem}
+#reader-pinned{color:var(--accent);font-size:.72rem}
 
 
 
@@ -234,7 +235,6 @@ html{scroll-padding-top:calc(var(--header-height,3.3rem) + .5rem)}
 .cluster-score.insufficient .cluster-score-track span{background:#63778d}
 
 .reader-word-count{margin:.35rem 0 .65rem;text-align:right;color:var(--shade);font-size:.75rem;font-variant-numeric:tabular-nums}
-.reader-scores{border-top:1px solid var(--line)}
 .reader-scores-key{margin:.5rem 0 .25rem;color:var(--shade);font-size:.71rem;font-weight:650}
 #doc-features{margin:0;padding:0;list-style:none}
 #doc-features li{padding:.38rem 0;border-bottom:1px solid var(--line)}
