@@ -605,14 +605,15 @@ class Studio:
             signature=reference_signature(opts["analysis"],opts["discovery"])
             embedded=None
             if signature["kind"]=="hybrid":
-                progress("Embedding documents for the baseline")
+                embedding_phase=f"Embedding {len(selection):,} documents for the baseline"
+                progress(embedding_phase)
                 suite=model_suite(opts["discovery"])
                 cache=self.cache_path(state)
                 embedded=suite.embed_documents(
                     [docs[i]["text"] for i in selection],
                     cache_path=cache.with_name(cache.stem+"-document-embeddings.sqlite"),
                     api_key=self.credentials.key(suite.embedding.provider),
-                    progress=lambda done,total: progress("Embedding documents for the baseline",done,total),
+                    progress=lambda done,total: progress(embedding_phase,done,total),
                 )
             progress("Reducing each baseline block with SVD")
             train=set(summary["train"])

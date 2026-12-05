@@ -126,10 +126,13 @@ def test_saved_workflow_review_and_reclustering(tmp_path, monkeypatch, modules):
     assert studio.path(key).parent==tmp_path/".corpus.zip.sfd"
 
     phase_history=[]
+    embedding_phases=[]
     real_write=server.write_json
     def record_progress(path,value):
         job=value.get("job",{}) if isinstance(value,dict) else {}
         if path.name=="state.json" and job.get("phase_count") and job.get("status")=="running":
+            if job["phase"].startswith("Embedding "):
+                embedding_phases.append(job["phase"])
             position=(job["phase_index"],job["phase_count"],job["phases_done"])
             if not phase_history or phase_history[-1]!=position:
                 phase_history.append(position)
@@ -152,6 +155,7 @@ def test_saved_workflow_review_and_reclustering(tmp_path, monkeypatch, modules):
     assert not baseline["frames"][0]["clustered"] and not calls
     assert baseline["reference"]["kind"]=="hybrid"
     assert len(embedding_calls)==1 and len(embedding_calls[0])==28
+    assert set(embedding_phases)=={"Embedding 28 documents for the baseline"}
     with np.load(studio.path(key)/"reference.npz") as data:
         assert data["matrix"].shape==(28,40)
     assert "TF-IDF + text embeddings (SVD)" in baseline["frames"][0]["metrics"]["evaluation"]["representations"]
