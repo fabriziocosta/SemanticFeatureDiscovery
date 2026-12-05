@@ -209,6 +209,12 @@ html{scroll-padding-top:calc(var(--header-height,3.3rem) + .5rem)}
 #advanced-filters>summary{margin:.22rem 0 .36rem;color:var(--shade);font-size:.78rem}
 .section-heading{padding:.35rem .5rem;background:#eff3f8;border-radius:.13rem}
 .reader-head,.settings-group>.section-heading,.bank-card>summary.section-heading{margin:0;padding:.55rem .85rem;border-radius:0;background:var(--card-heading)}
+/* Keep the section icon on the left and place the disclosure caret at the far edge. */
+.settings-group details>summary{display:flex;align-items:center;gap:.4rem;list-style:none}
+.settings-group details>summary::-webkit-details-marker{display:none}
+.settings-group details>summary[data-icon]::before{margin-inline-end:0}
+.settings-group details>summary::after{content:"";flex:none;width:.39rem;height:.39rem;margin-inline-start:auto;margin-inline-end:.12rem;border-right:1px solid var(--shade);border-bottom:1px solid var(--shade);transform:rotate(-45deg)}
+.settings-group details[open]>summary::after{transform:rotate(45deg)}
 .settings-group details[open]>summary{color:var(--accent)}
 .has-workspace .intro{margin-bottom:.65rem}
 @media(min-width:1181px){.studio{grid-template-columns:minmax(0,1fr) minmax(270px,298px)}}
