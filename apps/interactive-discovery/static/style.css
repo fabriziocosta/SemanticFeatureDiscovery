@@ -298,13 +298,12 @@ main{--settings-width:270px;--studio-gap:.6rem}
   .has-workspace .intro{margin-inline-start:calc(var(--settings-width) + var(--studio-gap))}
 }
 @media(min-width:1920px){
-  main{--reader-width:320px;--studio-extension:calc((var(--reader-width) + var(--studio-gap)) / 2)}
+  .has-workspace main{--reader-width:320px;max-width:none}
   .has-workspace .studio{
-    margin-inline:calc(-1 * var(--studio-extension));
     grid-template-areas:"reader map settings";
     grid-template-columns:var(--reader-width) minmax(0,1fr) var(--settings-width);
   }
-  .has-workspace .intro{margin-inline-start:calc(var(--reader-width) + var(--studio-gap) - var(--studio-extension));margin-inline-end:calc(var(--settings-width) + var(--studio-gap) - var(--studio-extension))}
+  .has-workspace .intro{margin-inline-start:calc(var(--reader-width) + var(--studio-gap));margin-inline-end:calc(var(--settings-width) + var(--studio-gap))}
 }
 @media(max-width:650px){
   .has-workspace .studio{grid-template-areas:"map" "reader" "settings"}
@@ -358,8 +357,9 @@ main{--settings-width:270px;--studio-gap:.6rem}
 [data-icon="folder-check"]{--action-glyph:"\f3d0"}
 [data-icon="eraser"]{--action-glyph:"\f331"}
 
-/* The surrounding grid never resizes with the map canvas. */
-.map-stage{position:relative;width:var(--map-width,100%);max-width:100%;margin-inline:auto;padding-bottom:.65rem;min-width:0}
+/* Only the map card takes the drag dimensions; the rest of the layout keeps its own widths. */
+#map-card{position:relative;width:var(--map-width,min(100%,1100px));max-width:100%;justify-self:center;min-width:0;padding-bottom:.65rem}
+.results>.bank-card{width:min(90%,1100px);justify-self:center;min-width:0}
 .map-stage .plot{height:var(--map-height,clamp(20rem,calc(100dvh - 29rem),40rem))}
 @media(max-width:650px){.map-stage .plot{height:var(--map-height,clamp(17rem,72vw,29rem))}}
 #map-resize{position:absolute;right:.15rem;bottom:0;width:1.5rem;height:1.35rem;padding:0;border:0;background:transparent;color:#7890a9;cursor:nwse-resize;touch-action:none}

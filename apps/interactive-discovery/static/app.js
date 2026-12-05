@@ -743,15 +743,15 @@ async function browseDataset(path){
   }
 }
 function setupMapResize(){
-  const stage=$('map-stage'), grip=$('map-resize');
-  const bounds=()=>({width:stage.getBoundingClientRect().width,height:$('plot').getBoundingClientRect().height});
+  const card=$('map-card'), grip=$('map-resize');
+  const bounds=()=>({width:card.getBoundingClientRect().width,height:$('plot').getBoundingClientRect().height});
   function resize(width,height){
-    const available=stage.parentElement.clientWidth;
-    stage.style.setProperty('--map-width',`${Math.round(Math.max(Math.min(290,available),Math.min(available,width)))}px`);
-    stage.style.setProperty('--map-height',`${Math.round(Math.max(200,Math.min(1200,height)))}px`);
+    const available=card.parentElement.clientWidth;
+    card.style.setProperty('--map-width',`${Math.round(Math.max(Math.min(290,available),Math.min(available,width)))}px`);
+    card.style.setProperty('--map-height',`${Math.round(Math.max(200,Math.min(1200,height)))}px`);
   }
   function reset(){
-    stage.style.removeProperty('--map-width');stage.style.removeProperty('--map-height');
+    card.style.removeProperty('--map-width');card.style.removeProperty('--map-height');
   }
   let drag=null;
   grip.addEventListener('pointerdown',event=>{
