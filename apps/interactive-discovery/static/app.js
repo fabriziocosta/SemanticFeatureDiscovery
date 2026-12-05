@@ -234,20 +234,27 @@ function renderBank(busy){
   const review=atLatest?state.review:null, dst=$('questions');
   const used=new Set((frame?.bank??[]).map(q=>q.id));
   const original=review?.questions??frame?.candidate_review?.questions??frame?.bank??[];
+  const merges=review?.merges??frame?.candidate_review?.merges??[];
+  const mergeByReplacement=new Map(merges.map(m=>[m.replacement,m]));
   const editable=atLatest&&Boolean(review||frame?.number);
   const queued=editable&&!review?(state.next_questions??{}):{};
   const byId=new Map(original.map(q=>[q.id,q]));
+  if(!review)for(const q of frame?.bank??[])if(!byId.has(q.id))byId.set(q.id,q);
   for(const [id,q] of Object.entries(queued))byId.set(id,q);
   const bank=[...byId.values()];
+  let included=used;
   const card=$('bank-card'), reviewScope=review?`${key}/${review.round}`:'';
   if(reviewScope&&card.dataset.reviewScope!==reviewScope)card.open=true;
   card.dataset.reviewScope=reviewScope;
   if(review){
     const capInput=$('discovery-question_cap');
     const cap=Math.max(1,Math.min(100,Math.floor(capInput.valueAsNumber||config.defaults.discovery.question_cap)));
-    const pins=bank.filter(q=>q.pinned&&q.status!=='removed').length;
-    const ready=bank.filter(q=>!q.pinned&&q.status==='ready').length;
-    const selected=Math.min(cap,pins+ready);
+    const pinned=bank.filter(q=>q.pinned&&q.status!=='removed');
+    const ready=bank.filter(q=>!q.pinned&&q.status==='ready').sort((a,b)=>
+      (b.priority??0)-(a.priority??0)||(b.utility??0)-(a.utility??0)||(a.id<b.id?-1:a.id>b.id?1:0));
+    const pins=pinned.length;
+    included=new Set([...pinned,...ready.slice(0,Math.max(0,cap-pins))].map(q=>q.id));
+    const selected=included.size;
     $('bank-summary').textContent=pins>cap
       ?`${bank.length} questions · too many pinned for the cap`
       :`${bank.length} questions · ${selected} selected · ${bank.length-selected} excluded`;
@@ -264,13 +271,21 @@ function renderBank(busy){
     `Round ${review.round} · ${bank.length} candidates. Review the questions, then use Finish round above the map.`:
     (bank.length?`Round ${frame.number} · ${used.size} used. ${editable?'Changes apply to the next round.':'This round is read-only.'}`:
     'Use Next to build the map and generate questions.');
-  dst.replaceChildren(...bank.map(q=>{
+  const renderQuestion=q=>{
     const card=el('div');card.className=editable?'question editable-question':'question';
     const article=el('details');article.dataset.question=q.id;article.open=open.has(q.id);
     card.append(article);
     const head=el('summary'), name=el('span',q.text), badge=el('span',q.pinned?'Pinned':q.status);
-    if(!review&&used.has(q.id)&&!q.pinned)badge.textContent='Used';
-    head.className='question-row';name.className='question-text';badge.className=`badge ${q.pinned?'pinned':q.status}`;
+    if(review&&!included.has(q.id)&&q.status==='ready')badge.textContent='Over limit';
+    if(!review){
+      badge.textContent=used.has(q.id)?(q.pinned?'Pinned':'Used'):'Excluded';
+      if(Object.hasOwn(queued,q.id)){
+        const next=queued[q.id].status==='ready';
+        if(next!==used.has(q.id))badge.textContent=next?'On next round':'Off next round';
+      }
+    }
+    head.className='question-row';name.className='question-text';
+    badge.className=`badge ${included.has(q.id)?(q.pinned?'pinned':'ready'):(q.status==='removed'?'removed':'excluded')}`;
     head.append(name,badge);
     if(editable){
       const actions=el('div');actions.className='question-inline-actions';
@@ -281,7 +296,7 @@ function renderBank(busy){
         use.disabled=true;
         reviewAction(q.id,'use',{use:use.checked}).catch(e=>{use.checked=!use.checked;use.disabled=false;notify(e.message,true);});
       };
-      const toggle=el('label','Use');toggle.className='question-toggle';toggle.prepend(use);
+      const toggle=el('label');toggle.className='question-toggle';toggle.append(use);
       const edit=el('button');edit.dataset.icon='pencil';edit.className='question-pencil';edit.title='Edit question';
       edit.setAttribute('aria-label','Edit question');edit.disabled=busy;edit.onclick=()=>openQuestionEditor(q);
       actions.append(toggle,edit);card.append(actions);
@@ -303,11 +318,9 @@ function renderBank(busy){
     if(review){
       const bar=el('div');bar.className='actions';
       const buttons=q.status==='ready'?[['Promote','promote'],['Demote','demote'],[q.pinned?'Unpin':'Pin','pin']]:[];
-      if(review.merges.some(m=>m.replacement===q.id)){
-        const report=review.merges.find(m=>m.replacement===q.id);
-        article.append(el('small',`Validated merge · ${report.originals.length} originals`));
+      const merge=mergeByReplacement.get(q.id);
+      if(merge&&merge.originals.some(id=>id!==q.id&&byId.has(id)&&byId.get(id).status!=='removed'))
         buttons.push(['Accept merge','merge']);
-      }
       for(const [text,cmd] of buttons){
         const b=el('button',text);b.dataset.icon={promote:'arrow-up',demote:'arrow-down',pin:q.pinned?'pin-angle-fill':'pin-angle',merge:'diagram-2'}[cmd];b.disabled=busy;b.onclick=()=>{
           if(cmd==='pin'&&!q.pinned&&q.status==='excluded'&&!confirm('Pin this question despite its screening result?'))return;
@@ -316,8 +329,28 @@ function renderBank(busy){
       }
       if(buttons.length)article.append(bar);
     }
+    const sources=[...new Set(mergeByReplacement.get(q.id)?.originals??[])]
+      .filter(id=>id!==q.id&&byId.has(id)).map(id=>byId.get(id));
+    if(sources.length){
+      const related=el('div'), list=el('ul');
+      related.className='question-sources';
+      related.append(el('span','Similar questions'),list);
+      for(const source of sources)list.append(el('li',source.text));
+      card.append(related);
+    }
     return card;
-  }));
+  };
+  const shown=bank.filter(q=>included.has(q.id));
+  const excluded=bank.filter(q=>!included.has(q.id));
+  const rows=shown.map(renderQuestion);
+  if(excluded.length){
+    const section=el('section'), heading=el('h3',`Excluded questions (${excluded.length})`);
+    section.className='excluded-questions';
+    heading.id='excluded-questions-title';section.setAttribute('aria-labelledby',heading.id);
+    section.append(heading,...excluded.map(renderQuestion));
+    rows.push(section);
+  }
+  dst.replaceChildren(...rows);
 }
 function openQuestionEditor(q){
   editId=q.id;$('edit-text').value=q.text;$('edit-rule').value=q.decision_rule;$('editor').showModal();
