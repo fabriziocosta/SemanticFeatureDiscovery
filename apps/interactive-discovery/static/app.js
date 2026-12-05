@@ -2,7 +2,7 @@
 const $ = id => document.getElementById(id);
 const palette = ['#008270','#bf5d42','#505999','#ad8700','#406d94','#743e7d','#496131','#9b4c63','#3f817d','#6d6859','#946e22','#875153'];
 const labels = {n_msts:'Spanning trees',gravity_strength:'Gravity strength',mean_shift_iterations:'Mean-shift iterations',
- n_epochs:'Optimisation epochs',num_tries:'Num tries',n_components:'Dimensions',mst_neighbors:'MST neighbors',reference_components:'Reference dimensions',
+ n_epochs:'Optimisation epochs',num_tries:'Num tries',n_components:'IMSTE output dimensions',mst_neighbors:'MST neighbors',reference_components:'TF-IDF components (SVD)',
  min_cluster_size:'Min cluster size',min_samples:'Min samples',cluster_selection_method:'Selection method',workers:'Workers',
  question_cap:'Question cap',packets:'Comparison packets',questions_per_packet:'Questions per packet',
  merge_threshold:'Merge cosine threshold'};
@@ -25,6 +25,7 @@ function field(section,k,value){
   const node=el('label',labels[k]??k);
   const input=k==='cluster_selection_method'?el('select'):el('input');
   input.id=`${section}-${k}`;
+  if(k==='reference_components')input.setAttribute('aria-describedby','reference-components-help');
   if(input.tagName==='SELECT') for(const m of ['eom','leaf'])input.add(new Option(m,m));
   else{input.type='number';input.step=Number.isInteger(value)&&!['gravity_strength','merge_threshold'].includes(k)?'1':'.01';}
   if(k==='num_tries'){input.min=1;input.max=100;input.required=true;}
