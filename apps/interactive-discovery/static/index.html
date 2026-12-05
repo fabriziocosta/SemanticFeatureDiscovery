@@ -139,10 +139,12 @@
       <button id="display" data-icon="arrows-angle-expand">Redraw map</button></details>
       </section>
       <section class="settings-group" aria-labelledby="discovery-settings-heading"><h2 class="section-heading" id="discovery-settings-heading">Discovery settings</h2>
-      <details id="analysis-panel"><summary>Clustering</summary>
-        <h3>Analysis embedding · IMSTE</h3><div class="form-grid" id="analysis-fields"></div>
+      <details id="analysis-panel"><summary>Embedding</summary>
+        <div class="form-grid" id="analysis-fields"></div>
         <p class="hint" id="reference-components-help">The default baseline concatenates equally weighted TF-IDF and model embedding blocks, each reduced to up to 50 SVD components. Later rounds reuse it and add question features. Changing the baseline settings starts a new run on Next. IMSTE output dimensions is separate (3D by default).</p>
-        <h3>Clustering method</h3><div class="form-grid" id="cluster-fields"></div>
+      </details>
+      <details id="clustering-panel"><summary>Clustering</summary>
+        <div class="form-grid" id="cluster-fields"></div>
         <p class="hint" id="mst-help" hidden>MST cut prefers long edges while keeping the requested count and minimum documents per cluster. Every document is assigned. Set the minimum to 1 for no size constraint. Click Next to apply.</p>
       </details>
       <details id="model-settings"><summary>Features</summary>
