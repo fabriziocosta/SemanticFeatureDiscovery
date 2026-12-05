@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from functools import partial
 
 from .cluster_summary import generate_cluster_title
+from .document_embeddings import embed_documents
 from .models import (
     PROVIDERS, Question, decision_backend_factory, generate_questions, question_client,
     resolve_question_model,
@@ -102,6 +103,11 @@ class ModelSuite:
         settings = QuestionMergeSettings(self.embedding.provider, self.embedding.model)
         return embed_questions(questions, settings, cache_dir=cache_dir, allow_requests=allow_requests,
                                api_key=api_key)
+
+    def embed_documents(self, texts, *, cache_path=None, api_key=None, progress=None):
+        """Embed complete documents using the configured embedding role."""
+        return embed_documents(texts, self.embedding.provider, self.embedding_model,
+                               cache_path=cache_path, api_key=api_key, progress=progress)
 
     def rewrite_questions(self, questions, *, cache_dir=None, allow_requests=True,
                           api_key=None) -> Question | None:

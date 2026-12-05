@@ -75,6 +75,7 @@ def test_saved_workflow_review_and_reclustering(tmp_path, monkeypatch, modules):
     from semantic_feature_discovery.models import Question
     from semantic_feature_discovery import ModelChoice
     calls=[]
+    embedding_calls=[]
     q=Question("Does the article concern trains?","Look for trains as the main topic.")
     other=Question("Does the post discuss rocket launches?","Look for rocket launches.")
     class Backend:
@@ -102,6 +103,10 @@ def test_saved_workflow_review_and_reclustering(tmp_path, monkeypatch, modules):
         def question_session(self,**kwargs):
             yield lambda *a,**k:[q,other]
         def embed_questions(self,questions,**kwargs): return np.eye(len(questions))
+        def embed_documents(self,texts,*,progress,**kwargs):
+            embedding_calls.append(list(texts))
+            progress(len(texts),len(texts))
+            return np.random.default_rng(1).normal(size=(len(texts),70))
     monkeypatch.setattr(engine,"model_suite",lambda _:Suite())
     monkeypatch.setattr(server,"model_suite",lambda _:Suite())
     def layout(x,settings,n,seed,progress):
@@ -145,6 +150,11 @@ def test_saved_workflow_review_and_reclustering(tmp_path, monkeypatch, modules):
     options={"filters":{"mode":"supervised"},"discovery":{"rounds":1,"question_cap":3}}
     baseline=run("baseline",options)
     assert not baseline["frames"][0]["clustered"] and not calls
+    assert baseline["reference"]["kind"]=="hybrid"
+    assert len(embedding_calls)==1 and len(embedding_calls[0])==28
+    with np.load(studio.path(key)/"reference.npz") as data:
+        assert data["matrix"].shape==(28,40)
+    assert "TF-IDF + text embeddings (SVD)" in baseline["frames"][0]["metrics"]["evaluation"]["representations"]
     assert baseline["frames"][0]["metrics"]["evaluation"]["holdout"]==8
     clustered=run("cluster",{})
     with np.load(studio.path(key)/clustered["frames"][0]["file"]) as f:
@@ -174,6 +184,7 @@ def test_saved_workflow_review_and_reclustering(tmp_path, monkeypatch, modules):
     redraw=run("display",{"display":{"n_epochs":5}})
     assert len(calls)==initial and redraw["view"]["number"]==1
     assert phase_history==[(1,2,0),(2,2,1)]
+    assert len(embedding_calls)==1
     again=server.Studio(settings)
     reopened,reused=again.open_dataset(str(dataset))
     assert reused and reopened["id"]==key
@@ -495,3 +506,20 @@ def test_constrained_tree_cut_matches_exhaustive_small_instances(modules):
                         actual = sorted((weights[v] for v in range(1, n)
                                          if labels[v]!=labels[parent[v]]), reverse=True)
                         assert actual == max(valid)
+
+
+def test_hybrid_reference_uses_two_equal_blocks_and_no_holdout_fit(modules):
+    from scipy import sparse
+    _,engine,_,_=modules
+    rng=np.random.default_rng(4)
+    x=rng.random((70,65))
+    e=rng.normal(size=(70,80))
+    train=np.arange(60)
+    full=engine.make_reference(sparse.csr_matrix(x),50,42,train,e)
+    assert full.shape==(70,100)
+    np.testing.assert_allclose(np.linalg.norm(full[:,:50],axis=1),2**-.5,rtol=1e-6)
+    np.testing.assert_allclose(np.linalg.norm(full[:,50:],axis=1),2**-.5,rtol=1e-6)
+    x[60:]=0
+    e[60:]=0
+    changed=engine.make_reference(sparse.csr_matrix(x),50,42,train,e)
+    np.testing.assert_allclose(full[train],changed[train],atol=1e-7)

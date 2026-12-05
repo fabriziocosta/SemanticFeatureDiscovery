@@ -38,7 +38,7 @@ DEFAULTS = {
                "max_documents":0,"per_class":0,"max_classes":0,"folder_labels":False,
                "mode":"unsupervised","seed":42},
     "display":{**VIEW,"num_tries":10},
-    "analysis":{**VIEW,"n_components":3,"mst_neighbors":15,"reference_components":50},
+    "analysis":{**VIEW,"n_components":3,"mst_neighbors":15,"reference_components":50,"reference_kind":"hybrid"},
     "cluster":{"algorithm":"hdbscan","n_clusters":5,"mst_min_size":1,"min_cluster_size":5,"min_samples":3,"cluster_selection_method":"eom"},
     "discovery":{"profile":"ollama","workers":4,"review_questions":False,"question_cap":100,"packets":3,
                  "questions_per_packet":3,"merge_threshold":.92,"allow_hosted":False,"title_representatives":5},
@@ -72,7 +72,7 @@ def validated(section, custom=None):
             if type(v) not in allowed or not a <= v <= b:
                 raise ValueError(f"{k} must be between {a} and {b}.")
     for k, allowed in {"mode":{"supervised","unsupervised"},"cluster_selection_method":{"eom","leaf"},
-                       "algorithm":{"hdbscan","mst"},"profile":set(PROFILES)}.items():
+                       "reference_kind":{"hybrid","lexical"},"algorithm":{"hdbscan","mst"},"profile":set(PROFILES)}.items():
         if k in out and (not isinstance(out[k], str) or out[k] not in allowed):
             raise ValueError(f"Invalid {k}.")
     if section=="filters" and out["max_words"] and out["max_words"]<out["min_words"]:
@@ -125,6 +125,29 @@ def lexical_reference(x, components, seed, fit_rows=None):
     return normalize(TruncatedSVD(n_components=k,random_state=seed).fit(fit).transform(x))
 
 
+def make_reference(x, components, seed, fit_rows, embedded=None):
+    """Fit independent SVDs on the same rows, then give both blocks equal norm."""
+    fit_rows = np.asarray(fit_rows, dtype=int)
+    blocks = (x,) if embedded is None else (x, embedded)
+    width = min(components, len(fit_rows), *(block.shape[1] for block in blocks))
+    def reduce(block):
+        if block.shape[1] == 1:
+            return normalize(block.toarray() if sparse.issparse(block) else block)
+        svd = TruncatedSVD(n_components=width, random_state=seed)
+        return normalize(svd.fit(block[fit_rows]).transform(block))
+    reduced = [reduce(block) for block in blocks]
+    return np.asarray(np.column_stack(reduced)/np.sqrt(len(reduced)), dtype=np.float32)
+
+
+def reference_signature(analysis, discovery):
+    """Changing these settings starts a new baseline, not an in-place rewrite."""
+    signature={"kind":analysis["reference_kind"],"components_per_block":analysis["reference_components"]}
+    if signature["kind"]=="hybrid":
+        profile=discovery["profile"]
+        signature.update(provider=profile,model=PROFILES[profile]["embedding"])
+    return signature
+
+
 def blend(ref, features):
     if not features.shape[1]:
         return ref
@@ -139,7 +162,7 @@ def blend(ref, features):
 def layout(x, settings, dimensions, seed, progress):
     progress(f"Running {dimensions}D IMSTE")
     # Never set graph size at or above the number of rows.
-    opts = {k:v for k,v in settings.items() if k not in {"reference_components","n_components","num_tries"}}
+    opts = {k:v for k,v in settings.items() if k not in {"reference_components","reference_kind","n_components","num_tries"}}
     opts["n_msts"] = min(opts["n_msts"], len(x)-1)
     opts["mst_neighbors"] = min(opts.get("mst_neighbors",15),len(x)-1)
     opts["gravity_neighbors"] = min(15,len(x)-1)
@@ -309,10 +332,10 @@ def scoring_texts(docs):
     return [row["text"] for row in attach_text(packet,docs)]
 
 
-def determine_groups(x, semantic, labels, opts, mode, seed, progress):
+def determine_groups(x, semantic, labels, opts, mode, seed, progress, *, reference=None):
     if mode=="supervised":
         ix=np.flatnonzero(labels>=0)
-        ref=lexical_reference(x,opts["analysis"]["reference_components"],seed,ix)
+        ref=reference if reference is not None else lexical_reference(x,opts["analysis"]["reference_components"],seed,ix)
         # A separate training-only geometry guides supervised sampling.
         embedding=layout(blend(ref[ix],semantic[ix]),opts["analysis"],
                          opts["analysis"]["n_components"],seed,progress)
@@ -331,7 +354,7 @@ def determine_groups(x, semantic, labels, opts, mode, seed, progress):
             # displayed partition is valid. Use no auxiliary geometric groups.
             pass
         return ref,labels_geometry
-    ref=lexical_reference(x,opts["analysis"]["reference_components"],seed)
+    ref=reference if reference is not None else lexical_reference(x,opts["analysis"]["reference_components"],seed)
     embedding=layout(blend(ref,semantic),opts["analysis"],opts["analysis"]["n_components"],seed,progress)
     return ref,cluster(embedding,opts["cluster"])
 
@@ -356,7 +379,13 @@ def propose(path, current, docs, opts, mode, audit, progress, credentials, cache
     if use_labels and len(class_names)<2:
         raise ValueError("Supervised mode needs at least two labeled training classes.")
     if use_labels:
-        ref,frozen=determine_groups(x,semantic,labels,opts,mode,seed,progress)
+        saved=path/"reference.npz"
+        if saved.is_file():
+            with np.load(saved) as data:
+                reference=data["matrix"]
+        else:
+            reference=None
+        ref,frozen=determine_groups(x,semantic,labels,opts,mode,seed,progress,reference=reference)
     else:
         ref=coordinates
     groups=labels if use_labels else frozen
@@ -461,7 +490,7 @@ def bank_selection(questions, cap):
     return (pins+options)[:cap]
 
 
-def evaluate(x, features, docs, frame):
+def evaluate(x, features, docs, frame, *, hybrid=None):
     included=frame["selected"]
     local={i:j for j,i in enumerate(included)}
     train=[local[i] for i in frame["train"] if i in local]
@@ -478,9 +507,13 @@ def evaluate(x, features, docs, frame):
     if len(set(y_test))<2:
         return {"notice":"Need usable held-out examples from at least two training classes."}
     options={"TF-IDF":x}
+    if hybrid is not None:
+        options["TF-IDF + text embeddings (SVD)"]=hybrid
     if features.shape[1]:
         clean=np.nan_to_num(features,nan=0.0)
         options.update({"Questions only":clean,"TF-IDF + questions":sparse.hstack([x,clean],format="csr")})
+        if hybrid is not None:
+            options["Hybrid baseline + questions"]=np.column_stack([hybrid,clean])
     metrics={}
     for name,mat in options.items():
         pred=RandomForestClassifier(n_estimators=100,random_state=frame["seed"],min_samples_leaf=2,

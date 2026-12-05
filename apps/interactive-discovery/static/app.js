@@ -2,7 +2,7 @@
 const $ = id => document.getElementById(id);
 const palette = ['#008270','#bf5d42','#505999','#ad8700','#406d94','#743e7d','#496131','#9b4c63','#3f817d','#6d6859','#946e22','#875153'];
 const labels = {n_msts:'Spanning trees',gravity_strength:'Gravity strength',mean_shift_iterations:'Mean-shift iterations',
- n_epochs:'Optimisation epochs',num_tries:'Num tries',n_components:'IMSTE output dimensions',mst_neighbors:'MST neighbors',reference_components:'TF-IDF components (SVD)',
+ n_epochs:'Optimisation epochs',num_tries:'Num tries',n_components:'IMSTE output dimensions',mst_neighbors:'MST neighbors',reference_components:'SVD components per block',reference_kind:'Baseline representation',
  algorithm:'Method',n_clusters:'Number of clusters',mst_min_size:'Minimum cluster size',min_cluster_size:'Min cluster size',min_samples:'Min samples',cluster_selection_method:'Selection method',workers:'Workers',
  question_cap:'Question cap',packets:'Comparison packets',questions_per_packet:'Questions per packet',
  merge_threshold:'Merge cosine threshold'};
@@ -23,10 +23,10 @@ const notify = (text,error=false) => { $('notice').textContent=text; $('notice')
 function action(id,fn){$(id).addEventListener('click',()=>Promise.resolve().then(fn).catch(e=>notify(e.message,true)));}
 function field(section,k,value){
   const node=el('label',labels[k]??k);
-  const choices={cluster_selection_method:[['eom','eom'],['leaf','leaf']],algorithm:[['hdbscan','HDBSCAN'],['mst','MST cut']]};
+  const choices={cluster_selection_method:[['eom','eom'],['leaf','leaf']],algorithm:[['hdbscan','HDBSCAN'],['mst','MST cut']],reference_kind:[['hybrid','TF-IDF + text embeddings'],['lexical','TF-IDF only']]};
   const input=choices[k]?el('select'):el('input');
   input.id=`${section}-${k}`;
-  if(k==='reference_components')input.setAttribute('aria-describedby','reference-components-help');
+  if(['reference_kind','reference_components'].includes(k))input.setAttribute('aria-describedby','reference-components-help');
   if(choices[k]) for(const [value,name] of choices[k])input.add(new Option(name,value));
   else{input.type='number';input.step=Number.isInteger(value)&&!['gravity_strength','merge_threshold'].includes(k)?'1':'.01';}
   if(['n_clusters','mst_min_size'].includes(k)){input.min=1;input.max=25000;input.required=true;}
@@ -491,7 +491,7 @@ function draw(id,frame,showTitle=false){
   }));
   // Use a wide canvas but keep equal data-unit scaling on both axes.
   Plotly.react(ui,data,{paper_bgcolor:'#ffffff',plot_bgcolor:'#ffffff',margin:{t:32,b:60,l:46,r:46,autoexpand:false},
-    ...(showTitle?{title:{text:frame.number===0?'TF-IDF baseline':`Round ${frame.number}`,font:{size:13}}}:{}),
+    ...(showTitle?{title:{text:frame.number===0?'Baseline':`Round ${frame.number}`,font:{size:13}}}:{}),
     xaxis:{zeroline:false,showgrid:false,showticklabels:false,constrain:'range'},yaxis:{zeroline:false,showgrid:false,showticklabels:false,scaleanchor:'x',scaleratio:1},
     showlegend:!byCluster,legend:{orientation:'h',x:.5,xanchor:'center',y:-.02,yanchor:'top',font:{size:10},maxheight:50,itemclick:'toggleothers',itemdoubleclick:'toggleothers'},hovermode:'closest',uirevision:`${key}/${frame.number}`},
     {responsive:true,displaylogo:false}).then(()=>{
@@ -625,7 +625,7 @@ async function start(name){
   renderJob(result.job);
   if(name==='advance'&&(!state.frames.length||result.id!==old))$('preview-result').replaceChildren(el('p','Applying filters to the new baseline…'));
   if(result.id!==old){key=result.id;localStorage.setItem('sfd-workspace',key);state=result;await loadWorkspaces();}
-  if(name==='advance'&&result.id!==old)notify('New filter snapshot created. Your previous run is still saved.');
+  if(name==='advance'&&result.id!==old)notify('New baseline started. Your previous run is still saved.');
   await refresh(name!=='titles');
 }
 function renderCredentials(){

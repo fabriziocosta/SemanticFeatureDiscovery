@@ -21,7 +21,7 @@ A web app for exploring a corpus and running SemanticFeatureDiscovery without op
 
 **Sample caps.** Allow a maximum total number of documents, maximum documents per class, and maximum number of classes. Use the supplied labels (or explicitly selected category-folder labels) for class caps. Show included classes and per-class exclusions, use a reproducible seed, and keep labeled train/test assignments stable while filtering.
 
-Applying filters creates a new analysis snapshot without deleting source files. Fit the final TF-IDF and IMSTE baseline on the included documents. If labels are used for predictive evaluation, learn vocabulary and any distribution-dependent filter thresholds on training data only; report held-out coverage separately.
+Applying filters creates a new analysis snapshot without deleting source files. Build the IMSTE baseline on a concatenation of TF-IDF and model document embeddings, each reduced independently to 50 SVD components by default and normalized to equal weight. Reuse the saved baseline in later rounds. Offer a TF-IDF-only option and require consent for hosted embedding. If labels are used for predictive evaluation, learn vocabulary and any distribution-dependent filter thresholds on training data only; report held-out coverage separately.
 
 ## 4. Separate analysis geometry and 2D display
 

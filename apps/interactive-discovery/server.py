@@ -27,8 +27,8 @@ from credentials import CredentialStore
 from corpus import MAX_UPLOAD, preview, read_directory, read_zip
 from engine import (
     DEFAULTS, PROFILES, atomic_npz, bank_selection, blend, cluster, cluster_metrics, cluster_parameters,
-    display_layout, evaluate, init_reference, layout, lexical_reference, load_json, model_suite, propose,
-    question_json, read_question, score, scoring_texts, validated, write_json,
+    display_layout, evaluate, init_reference, layout, lexical_reference, load_json, make_reference, model_suite, propose,
+    question_json, read_question, reference_signature, score, scoring_texts, validated, write_json,
 )
 from semantic_feature_discovery import ClusterSummarizer
 from semantic_feature_discovery.features import feature_matrix
@@ -428,8 +428,15 @@ class Studio:
             s=self.state(key)
             changed_filters=(action=="advance" and "filters" in body and s.get("filters")
                              and validated("filters",body["filters"])!=s["filters"])
-            if s["frames"] and (action=="baseline" or changed_filters):
-                # Never overwrite prior results after changing the filters.
+            changed_reference=False
+            if action=="advance" and s["frames"]:
+                defaults=s.get("options",{})
+                analysis=validated("analysis",body.get("analysis",defaults.get("analysis")))
+                discovery=validated("discovery",body.get("discovery",defaults.get("discovery")))
+                changed_reference=reference_signature(analysis,discovery)!=s.get("reference")
+            if s["frames"] and (action=="baseline" or changed_filters or changed_reference):
+                # Carry current choices into the new snapshot when the request omits them.
+                body={**s.get("options",{}),"filters":s.get("filters"),**body}
                 s=self.new(s["name"],[],s["warnings"],source=path)
                 key=s["id"]
                 path=self.path(key)
@@ -579,7 +586,23 @@ class Studio:
                 raise ValueError("At least four documents must remain after filtering.")
             supervised=filters["mode"]=="supervised"
             x=init_reference(path,docs,selection,summary["train"],supervised,filters["seed"])
-            z=lexical_reference(x,DEFAULTS["analysis"]["reference_components"],filters["seed"])
+            signature=reference_signature(opts["analysis"],opts["discovery"])
+            embedded=None
+            if signature["kind"]=="hybrid":
+                progress("Embedding documents for the baseline")
+                suite=model_suite(opts["discovery"])
+                cache=self.cache_path(state)
+                embedded=suite.embed_documents(
+                    [docs[i]["text"] for i in selection],
+                    cache_path=cache.with_name(cache.stem+"-document-embeddings.sqlite"),
+                    api_key=self.credentials.key(suite.embedding.provider),
+                    progress=lambda done,total: progress("Embedding documents for the baseline",done,total),
+                )
+            progress("Reducing each baseline block with SVD")
+            train=set(summary["train"])
+            fit_rows=[j for j,i in enumerate(selection) if not supervised or i in train]
+            z=make_reference(x,signature["components_per_block"],filters["seed"],fit_rows,embedded)
+            atomic_npz(path/"reference.npz",matrix=z)
             display=display_layout(z,opts["display"],filters["seed"],progress,cluster_options=opts["cluster"])
             file=f"frame-{uuid4().hex}.npz"
             empty=np.empty((len(selection),0))
@@ -589,8 +612,8 @@ class Studio:
                    "seed":filters["seed"],"train":summary["train"],"test":summary["test"],
                    "test_original":summary["test_original"],"metrics":{},"options":opts}
             if supervised:
-                frame["metrics"]["evaluation"]=evaluate(x,empty,docs,frame)
-            publish(frames=[frame],filters=filters,summary=summary,options=opts,view=None)
+                frame["metrics"]["evaluation"]=evaluate(x,empty,docs,frame,hybrid=z if embedded is not None else None)
+            publish(frames=[frame],filters=filters,summary=summary,options=opts,view=None,reference=signature)
             return
         if prev is None:
             raise ValueError("Build the baseline map first.")
@@ -606,9 +629,14 @@ class Studio:
         x=sparse.load_npz(path/"lexical.npz")
         with np.load(path/prev["file"]) as data:
             visual,analysis,features,old=(data[k] for k in ("display","analysis","features","clusters"))
-        z=lexical_reference(x,opts["analysis"]["reference_components"],seed)
-        if action=="display":
+        saved_reference=path/"reference.npz"
+        if saved_reference.is_file():
+            with np.load(saved_reference) as data:
+                z=display_ref=data["matrix"]
+        else:
+            z=lexical_reference(x,opts["analysis"]["reference_components"],seed)
             display_ref=lexical_reference(x,DEFAULTS["analysis"]["reference_components"],seed)
+        if action=="display":
             visual=display_layout(blend(display_ref,features),opts["display"],seed,progress,
                                   labels=old if prev["clustered"] else None,cluster_options=opts["cluster"])
             begin("save","Saving the 2D view")
@@ -684,7 +712,6 @@ class Studio:
         features=feature_matrix(scores)
         layout_matrix=blend(z,features)
         analysis=layout(layout_matrix,opts["analysis"],opts["analysis"]["n_components"],seed,progress)
-        display_ref=lexical_reference(x,DEFAULTS["analysis"]["reference_components"],seed)
         progress("Updating clusters")
         labels=cluster(analysis,opts["cluster"])
         begin("map","Building the updated 2D view")
@@ -692,7 +719,7 @@ class Studio:
         begin("save","Updating evaluation and saving the round")
         metrics=cluster_metrics(labels,old)
         if mode=="supervised":
-            metrics["evaluation"]=evaluate(x,features,docs,prev)
+            metrics["evaluation"]=evaluate(x,features,docs,prev,hybrid=z if state.get("reference",{}).get("kind")=="hybrid" else None)
         metrics["question_coverage"]=[{"id":q.id,"assessable_fraction":float((np.nan_to_num(features[:,2*j])>=.5).mean())}
                                       for j,q in enumerate(bank)]
         file=f"frame-{uuid4().hex}.npz"
