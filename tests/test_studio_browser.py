@@ -323,7 +323,7 @@ def test_progress_info_explains_live_round_phase_and_step(studio_browser,width):
     dialog=page.get_by_role("dialog",name="Progress explained")
     assert dialog.is_visible()
     assert dialog.locator("h3").all_text_contents()==[
-        "Discovery run · Round 6 · 2 of 3 in this batch","Steps","Current operation"
+        "Discovery run · Round 6 · 2 of 3 in this batch","Steps","Operation"
     ]
     rounds=dialog.get_by_role("list",name="Rounds")
     steps=dialog.get_by_role("list",name="Steps")
@@ -335,7 +335,13 @@ def test_progress_info_explains_live_round_phase_and_step(studio_browser,width):
     assert steps.locator("[aria-current=step] strong").text_content()=="Score documents"
     if width==1440:
         assert steps.locator("li").first.bounding_box()["y"]==steps.locator("li").last.bounding_box()["y"]
-    assert "24 of 313 complete" in dialog.inner_text()
+    operation_text=dialog.locator("div.job-operation")
+    assert operation_text.text_content()=="Scoring documents · 8 questions × 313 documents · 24 of 313 complete."
+    assert operation_text.evaluate("el => getComputedStyle(el).backgroundColor")=="rgb(243, 246, 250)"
+    assert operation_text.evaluate("el => getComputedStyle(el.parentElement).backgroundColor")=="rgba(0, 0, 0, 0)"
+    headings=dialog.locator("h3")
+    assert headings.nth(2).bounding_box()["x"]==pytest.approx(headings.nth(1).bounding_box()["x"],abs=1)
+    assert dialog.locator(".job-operation .job-estimate").count()==0
     rows=dialog.locator(".job-estimate").all_text_contents()
     assert len(rows)==3 and all(" finishes " in row for row in rows)
     assert "2 days" in rows[0] and "2 hr" in rows[1] and "10 min" in rows[2]

@@ -103,7 +103,7 @@ main{padding:clamp(.65rem,1.5vw,1.5rem)}
 .job-details-head h2{margin:0;font:750 1.05rem/1.3 system-ui,sans-serif}
 #job-details-list{margin:.85rem 0 0;padding:0;list-style:none}
 #job-details-list>li{padding:.7rem 0;overflow-wrap:anywhere;border-top:1px solid var(--line)}
-#job-details-list>li:last-child{padding:.65rem .75rem;border:0;border-radius:.2rem;background:#f3f6fa}
+#job-details-list .job-operation{margin:.3rem 0 0;padding:.5rem .65rem;border-radius:.2rem;background:#f3f6fa;color:var(--shade);font-size:.8rem;line-height:1.5}
 #job-details-list h3{margin:0;font-size:.9rem}
 #job-details-list p{margin:.3rem 0 0;color:var(--shade);font-size:.8rem}
 #job-details-list .job-estimate{color:var(--accent);font-variant-numeric:tabular-nums}

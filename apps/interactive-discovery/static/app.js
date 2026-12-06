@@ -399,7 +399,7 @@ function estimatedFinish(job,scope,now=new Date()){
 function jobDetailSection(title,description,sequence=null,eta=null){
   const row=el('li');row.append(el('h3',title));
   if(sequence)row.append(sequence);
-  if(description)row.append(el('p',description));
+  if(description)row.append(typeof description==='string'?el('p',description):description);
   if(eta?.[1]){
     const estimate=el('p',undefined,'clock-history');
     estimate.className='job-estimate';
@@ -434,7 +434,10 @@ function renderJobDetails(){
   const measured=busy&&job.total>0&&Number.isFinite(job.done);
   const detail=measured?`${Math.floor(job.done).toLocaleString()} of ${job.total.toLocaleString()} complete.`:
     busy?'This step has no measured completion count yet.':state?.review?'Choose Finish round when you’re ready to continue.':'';
-  const inner=jobDetailSection(busy?'Current operation':'Last update',[job.phase,detail].filter(Boolean).join(' · '),
+  const operationText=[job.phase,detail].filter(Boolean).join(' · ');
+  const operation=el('div',operationText);
+  operation.className='job-operation';
+  const inner=jobDetailSection(busy?'Operation':'Last update',operationText?operation:null,
     null,['Step ETA',estimatedFinish(job,'step')]);
   $('job-details-list').replaceChildren(outer,middle,inner);
 }
