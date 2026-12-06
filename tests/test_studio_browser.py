@@ -1,4 +1,5 @@
 """Browser regression tests; optional Playwright and Chrome/Chromium."""
+import json
 import os
 from pathlib import Path
 import shutil
@@ -93,13 +94,14 @@ def test_setup_selectors_match_browse(studio_browser,width):
     assert all(box["height"]==pytest.approx(browse["height"]) for box in (previous,location,tier))
     assert browse["y"]==pytest.approx(previous["y"])
     assert location["y"]==pytest.approx(tier["y"])
-    assert location["y"]>browse["y"]+browse["height"]
+    assert browse["y"]>location["y"]+location["height"]
     assert location["x"]==pytest.approx(browse["x"])
     assert tier["x"]==pytest.approx(previous["x"])
     assert location["width"]==pytest.approx(browse["width"])
     assert tier["width"]==pytest.approx(previous["width"])
     page.locator("#tier").select_option("accurate")
     assert "embeddinggemma-2:740m" in page.locator("#model-note").inner_text()
+    assert page.locator(".setup-model-summary").evaluate("(el) => getComputedStyle(el).backgroundColor")=="rgb(241, 243, 245)"
     page.locator("#run-location").select_option("online")
     page.locator("#api-credentials summary").click()
     provider,key_source=boxes("online-provider","key-source")
@@ -107,3 +109,68 @@ def test_setup_selectors_match_browse(studio_browser,width):
     assert key_source["height"]==pytest.approx(browse["height"])
     assert provider["y"]>boxes("tier")[0]["y"]+tier["height"]
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+    for heading in (".setup-model-card > summary","#source-title"):
+        assert page.locator(heading).evaluate("(el) => getComputedStyle(el).backgroundColor") == page.locator(
+            "#corpus-display-heading"
+        ).evaluate("(el) => getComputedStyle(el).backgroundColor")
+    page.locator(".setup-model-card > summary").click()
+    assert page.locator("#run-location").is_hidden()
+    assert page.locator("#browse-dataset").is_visible()
+
+
+def test_previous_runs_are_dated_and_new_run_starts_clean(studio_browser):
+    page, studio, url=studio_browser
+    old=studio.new("Saved corpus",[{"text":"One document"}],[])
+    old["next_questions"]={"old":{"id":"old","origin":"manual question","status":"ready"}}
+    studio.path(old["id"]).joinpath("state.json").write_text(json.dumps(old))
+    page.goto(f"{url}/?workspace={old['id']}")
+    page.wait_for_function("(id) => key === id && !document.getElementById('studio').hidden",arg=old["id"])
+    page.wait_for_function("document.getElementById('top-summary').textContent === '1 documents'")
+    page.evaluate("""() => {
+        renderJob({status:'complete',phase:'Round 5 complete',elapsed:267});
+        notify('Opened existing dataset workspace.');
+    }""")
+    assert page.locator("#job").is_visible()
+    assert page.locator("#notice").is_visible()
+    title=page.locator(".brand").bounding_box()
+    setup=page.locator("#open-setup").bounding_box()
+    assert setup["x"]>=title["x"]+title["width"]
+    assert title["x"]+title["width"]/2==pytest.approx(page.viewport_size["width"]/2,abs=1)
+    page.locator("#open-setup").click()
+    assert page.locator("#job").is_hidden()
+    assert page.locator("#notice").is_hidden()
+    page.evaluate("notify('Could not open that dataset.', true)")
+    assert page.locator("#notice").is_visible()
+    assert page.get_by_text("Start with a collection.").count()==0
+    option=page.locator(f'#workspace option[value="{old["id"]}"]')
+    expected=page.evaluate("created => runTimestamp.format(new Date(created * 1000))",old["created"])
+    assert option.text_content()==f"{expected} · Saved corpus · 1"
+    page.locator("#workspace").select_option("new-run")
+    page.wait_for_function("(id) => key && key !== id && !document.getElementById('studio').hidden",arg=old["id"])
+    fresh_id=page.evaluate("key")
+    fresh=studio.state(fresh_id)
+    assert fresh["frames"]==[] and fresh["review"] is None and not fresh.get("next_questions")
+    assert fresh["job"]["status"]=="idle"
+    assert studio.docs(fresh_id)==studio.docs(old["id"])
+    assert studio.state(old["id"])==old
+    page.locator("#open-setup").click()
+    page.locator("#workspace").select_option(old["id"])
+    page.wait_for_function("(id) => key === id && !document.getElementById('studio').hidden",arg=old["id"])
+
+
+def test_new_run_without_remembered_dataset_opens_picker(studio_browser,tmp_path):
+    page,studio,url=studio_browser
+    corpus=tmp_path/"corpus"
+    corpus.mkdir()
+    (corpus/"doc.txt").write_text("A fresh corpus.")
+    old,_=studio.open_dataset(str(corpus))
+    page.goto(url)
+    page.locator("#workspace").select_option("new-run")
+    page.wait_for_function("document.getElementById('dataset-picker').open && !document.getElementById('picker-open-folder').disabled")
+    page.locator("#picker-path").fill(str(corpus))
+    page.locator("#picker-open-folder").click()
+    page.wait_for_function("!document.getElementById('studio').hidden")
+    fresh_id=page.evaluate("key")
+    assert fresh_id!=old["id"]
+    assert studio.docs(fresh_id)==studio.docs(old["id"])
+    assert studio.state(fresh_id)["dataset_fingerprint"]==old["dataset_fingerprint"]

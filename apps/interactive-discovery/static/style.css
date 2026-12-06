@@ -125,6 +125,8 @@ html{scroll-padding-top:calc(var(--header-height,3.3rem) + .5rem)}
 .app-header{position:sticky;top:0;z-index:5;background:var(--paper)}
 .app-status{display:grid;grid-template-columns:minmax(0,1fr);gap:.35rem;background:var(--paper);color:var(--shade);padding:.42rem clamp(.7rem,3vw,2rem)}
 .app-status:not(:has(#job:not([hidden]),#notice:not([hidden]),#top-summary:not([hidden]))){display:none}
+body:not(.has-workspace) #job,
+body:not(.has-workspace) .app-status:not(:has(#notice:is(.error,.setup-progress):not([hidden]))){display:none}
 .status-center{min-width:0}
 #job{max-width:1500px;margin-inline:auto;padding:.12rem 0}
 #phase{overflow-wrap:anywhere}
@@ -370,14 +372,12 @@ html{scroll-padding-top:calc(var(--header-height,3.3rem) + .5rem)}
 .question-evidence h4{margin:0 0 .3rem;font-size:.8rem}
 
 /* The landing screen owns dataset loading and model setup, not the map. */
-.setup-page{--setup-control-height:2.3rem;width:min(100%,880px);margin:clamp(1rem,6vh,4rem) auto 0}
-.setup-intro{max-width:38rem;margin:0 0 1.6rem}
-.setup-intro h1{font-size:clamp(2rem,5.5vw,3.85rem);line-height:1.04;letter-spacing:-.052em;margin:.4rem 0;font-weight:700}
-.setup-intro h1:focus:not(:focus-visible){outline:none}
-.setup-intro>p:last-child{color:var(--shade);max-width:36rem}
+.setup-page{--setup-control-height:2.3rem;width:min(100%,880px);margin:.8rem auto 0}
+.setup-page:focus:not(:focus-visible){outline:none}
 .setup-cards{display:grid;grid-template-columns:minmax(0,1fr);gap:.75rem}
-.setup-card{padding:1.05rem 1.15rem;border:1px solid var(--line);background:white;border-radius:.275rem;min-width:0}
-.setup-card h2{font:700 1rem system-ui;margin:0 0 .75rem}
+.setup-cards>.settings-group{padding:0}
+.setup-cards>.settings-group>.section-heading{color:var(--accent)}
+.setup-cards .settings-card-body{padding-top:.65rem}
 .setup-dataset,.setup-selectors{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.5rem;align-items:end}
 .setup-page :is(select,#browse-dataset,#api-key,.credential-actions button,#resume-workspace){
   display:block;height:var(--setup-control-height);min-height:var(--setup-control-height);border-radius:.2rem
@@ -390,14 +390,15 @@ html{scroll-padding-top:calc(var(--header-height,3.3rem) + .5rem)}
 .setup-selectors select{margin-top:.22rem}
 .credential-actions{display:flex;flex-wrap:wrap;gap:.45rem}
 #online-provider-row{grid-column:1/-1}
-.setup-models{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:.22rem .85rem;font-size:.78rem;color:var(--shade)}
+.setup-model-summary{background:#f1f3f5;border-radius:.2rem;padding:.55rem .65rem}
+.setup-models{margin:0;display:grid;grid-template-columns:max-content minmax(0,1fr);gap:.22rem .85rem;font-size:.78rem;color:var(--shade)}
 .setup-models dd{margin:0;overflow-wrap:anywhere;color:var(--ink);font-family:ui-monospace,monospace}
-.setup-card #api-credentials{border-top:1px solid var(--line);padding-top:.6rem;margin-top:.75rem}
-.setup-card #api-credentials summary{margin:0 0 .45rem}
+.setup-cards #api-credentials{border-top:1px solid var(--line);padding-top:.6rem;margin:.75rem 0 0}
+.setup-cards #api-credentials summary{margin:0 0 .45rem}
 .hosted-permission{margin-top:.75rem}
 .setup-footer{display:flex;justify-content:flex-end;margin-top:.85rem}
 .setup-resume-note{margin-bottom:0;overflow-wrap:anywhere}
-#open-setup{grid-column:1;grid-row:1;justify-self:start;align-self:center;display:grid;place-items:center;width:2.5rem;height:2.5rem;background:transparent;border-color:transparent;color:var(--accent)}
+#open-setup{grid-column:3;grid-row:1;justify-self:end;align-self:center;display:grid;place-items:center;width:2.5rem;height:2.5rem;background:transparent;border-color:transparent;color:var(--accent)}
 #open-setup::before{margin:0;font-size:1.15rem}
 #open-setup:hover,#open-setup:focus-visible{background:var(--lime)}
 @media(max-width:650px){

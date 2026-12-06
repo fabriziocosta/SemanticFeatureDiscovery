@@ -46,7 +46,13 @@ async function workspaceResult(path,data,session=workspaceSession){
     if(isCurrentWorkspace(session))throw error;
   }
 }
-const notify = (text,error=false) => { $('notice').textContent=text; $('notice').hidden=!text; $('notice').classList.toggle('error',error); };
+function notify(text,error=false,{setupProgress=false}={}){
+  const notice=$('notice');
+  notice.textContent=text;
+  notice.hidden=!text;
+  notice.classList.toggle('error',error);
+  notice.classList.toggle('setup-progress',setupProgress);
+}
 function action(id,fn){$(id).addEventListener('click',()=>Promise.resolve().then(fn).catch(e=>notify(e.message,true)));}
 function field(section,k,value){
   const node=el('label',labels[k]??k);
@@ -148,7 +154,7 @@ function showSetup(){
   $('studio').hidden=true;
   $('setup').hidden=false;$('open-setup').hidden=true;$('top-summary').hidden=true;
   document.body.classList.remove('has-workspace');
-  window.scrollTo(0,0);$('setup-title').focus({preventScroll:true});
+  window.scrollTo(0,0);$('setup').focus({preventScroll:true});
 }
 function showWorkspace({resume=false}={}){
   $('setup').hidden=true;$('studio').hidden=false;$('open-setup').hidden=false;$('top-summary').hidden=false;
@@ -156,16 +162,23 @@ function showWorkspace({resume=false}={}){
   window.scrollTo(0,resume?workspaceScroll:0);
   if(resume)$('open-setup').focus({preventScroll:true});
 }
+const NEW_RUN='new-run';
+const runTimestamp=new Intl.DateTimeFormat(undefined,{
+  year:'numeric',month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'
+});
+function runLabel(run){
+  return `${runTimestamp.format(new Date(run.created*1000))} · ${run.name} · ${run.count.toLocaleString()}`;
+}
 async function loadWorkspaces(){
   const items=await get('/api/workspaces');
-  $('workspace').replaceChildren(new Option('Previous runs…',''));
-  for(const s of items)$('workspace').add(new Option(`${s.name} · ${s.count}`,s.id));
+  $('workspace').replaceChildren(new Option('Previous runs…',''),new Option('New run…',NEW_RUN));
+  for(const s of items)$('workspace').add(new Option(runLabel(s),s.id));
   $('workspace').value='';
   const remembered=key??localStorage.getItem('sfd-workspace');
   savedWorkspace=items.find(s=>s.id===remembered)??null;
   $('resume-workspace').hidden=!savedWorkspace;
   $('resume-note').hidden=!savedWorkspace;
-  $('resume-note').textContent=savedWorkspace?`Last opened: ${savedWorkspace.name}`:'';
+  $('resume-note').textContent=savedWorkspace?`Last opened: ${runLabel(savedWorkspace)}`:'';
 }
 function initControls(s){
   const saved=s.options?.discovery??config.defaults.discovery;
@@ -989,17 +1002,39 @@ function credentialFields(){
   $('key-service-row').hidden=local||$('key-source').value!=='keychain';
   $('key-remember').disabled=local||!credentials[provider].keychain_available;
 }
-let pickerFolder=null, pickerToken=0;
+let pickerFolder=null, pickerToken=0, pickerFreshRun=false;
+function openDatasetPicker({fresh=false}={}){
+  pickerFolder=null;
+  pickerFreshRun=fresh;
+  const path=key?state?.dataset_path:null;
+  $('picker-path').value=path??'';
+  $('dataset-picker').showModal();
+  return browseDataset(path);
+}
+async function startNewRun(){
+  const intent=++selectionIntent;
+  const source=key??savedWorkspace?.id;
+  if(!source)return openDatasetPicker({fresh:true});
+  const selector=$('workspace');
+  selector.disabled=true;
+  try{
+    const workspace=await get(api('new-run',source),{});
+    if(await selectWorkspace(workspace.id,workspace,intent))
+      notify('New run ready. Click Next to begin.');
+  }catch(error){if(intent===selectionIntent)throw error;}
+  finally{selector.disabled=false;}
+}
 async function usePickedDataset(path){
   path=path?.trim();
   const browse=$('browse-dataset');
   if(!path||browse.disabled)return;
+  const fresh=pickerFreshRun;
   $('dataset-picker').close();
   browse.disabled=true;
   const intent=++selectionIntent;
   try{
-    notify('Checking the dataset and its saved results…');
-    const {workspace,reused}=await get('/api/dataset',{path});
+    notify('Checking the dataset and its saved results…',false,{setupProgress:true});
+    const {workspace,reused}=await get('/api/dataset',{path,fresh});
     if(!await selectWorkspace(workspace.id,workspace,intent))return;
     const message=reused?'Opened existing dataset workspace.':'Opened dataset. Advance a round to begin.';
     notify([message,...workspace.warnings].join(' · '));
@@ -1077,13 +1112,7 @@ async function init(){
     if(!['profile','tier','allow_hosted','review_questions','title_representatives'].includes(k))$(`${section}-fields`).append(field(section,k,v));
   $('cluster-algorithm').addEventListener('change',syncClusterMethod);
   syncClusterMethod();
-  action('browse-dataset',()=>{
-    pickerFolder=null;
-    const path=key?state?.dataset_path:null;
-    $('picker-path').value=path??'';
-    $('dataset-picker').showModal();
-    return browseDataset(path);
-  });
+  action('browse-dataset',()=>openDatasetPicker());
   action('picker-home',()=>browseDataset(null));
   action('picker-downloads',()=>browseDataset('~/Downloads'));
   action('picker-up',()=>browseDataset(pickerFolder?.parent));
@@ -1093,7 +1122,11 @@ async function init(){
   $('picker-path').oninput=()=>{$('picker-open-folder').disabled=!$('picker-path').value.trim();};
   $('picker-path-form').onsubmit=event=>{event.preventDefault();browseDataset($('picker-path').value);};
   $('document-limit-mode').onchange=applyDocumentLimit;
-  $('workspace').onchange=()=>selectWorkspace($('workspace').value).catch(e=>notify(e.message,true));
+  $('workspace').onchange=({target})=>{
+    const selected=target.value;
+    target.value='';
+    (selected===NEW_RUN?startNewRun():selectWorkspace(selected)).catch(e=>notify(e.message,true));
+  };
   action('open-setup',showSetup);
   action('resume-workspace',()=>{
     if(key===savedWorkspace?.id){selectionIntent++;showWorkspace({resume:true});return;}

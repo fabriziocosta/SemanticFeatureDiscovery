@@ -190,7 +190,9 @@ class Studio:
         return {"path":str(folder),"parent":str(folder.parent) if folder.parent!=folder else None,
                 "entries":entries[:1000],"truncated":len(entries)>1000}
 
-    def open_dataset(self, raw):
+    def open_dataset(self, raw, *, fresh=False):
+        if type(fresh) is not bool:
+            raise ValueError("Fresh run must be true or false.")
         if not isinstance(raw,str) or not raw.strip():
             raise ValueError("Enter the path to a local folder, ZIP or TGZ.")
         raw=raw.strip()
@@ -218,7 +220,7 @@ class Studio:
             if store not in locations:
                 write_json(index,[str(p) for p in [*locations,store]])
             existing=[]
-            for p in self._workspaces(store):
+            for p in (() if fresh else self._workspaces(store)):
                 try:
                     state=self.state(p.name)
                 except (ValueError,KeyError,TypeError):
@@ -234,7 +236,16 @@ class Studio:
             return self.new(dataset.name,docs,warnings,store=store,dataset_path=str(dataset),
                             fingerprint=fingerprint),False
 
-    def new(self,name,docs,warnings,source=None,*,store=None,dataset_path=None,fingerprint=None):
+    def new_run(self, key):
+        """Open a clean run from the same saved corpus, sharing only reusable caches."""
+        with self.lock:
+            source=self.path(key)
+            state=self.state(key)
+            return self.new(state["name"],[],state["warnings"],source=source,
+                            carry_manual_questions=False)
+
+    def new(self,name,docs,warnings,source=None,*,store=None,dataset_path=None,fingerprint=None,
+            carry_manual_questions=True):
         source_state=self.state(source.name) if source is not None else None
         if source_state:
             store=source.parent
@@ -255,6 +266,7 @@ class Studio:
                "job":{"status":"idle","phase":""}}
         if source is not None:
             state["source"]=source.name
+        if source_state and carry_manual_questions:
             last=source_state["frames"][-1] if source_state["frames"] else {}
             entries=[*last.get("bank",[]),*(source_state.get("review") or {}).get("questions",[]),
                      *source_state.get("next_questions",{}).values()]
@@ -1059,7 +1071,8 @@ class Handler(BaseHTTPRequestHandler):
                     raise PermissionError("Open the picker from the local app.")
                 self.json(self.studio.browse_dataset(self.body().get("path")));return
             if method=="POST" and route=="/api/dataset":
-                state,reused=self.studio.open_dataset(self.body().get("path"))
+                b=self.body()
+                state,reused=self.studio.open_dataset(b.get("path"),fresh=b.get("fresh",False))
                 self.json({"workspace":state,"reused":reused},200 if reused else 201);return
             match=re.fullmatch(r"/api/workspaces/([a-f0-9]{32})(?:/([a-z-]+))?",route)
             if not match:
@@ -1077,6 +1090,8 @@ class Handler(BaseHTTPRequestHandler):
                     self.send(200,self.studio.export(key),"application/zip","discovery-run.zip");return
             if method=="POST":
                 b=self.body()
+                if action=="new-run":
+                    self.json(self.studio.new_run(key),201);return
                 if action=="preview":
                     self.json(self.studio.preview(key,b));return
                 if action=="review":

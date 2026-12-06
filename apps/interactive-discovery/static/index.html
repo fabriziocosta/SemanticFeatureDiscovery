@@ -9,8 +9,8 @@
 <body>
 <div class="app-header" id="app-header">
   <header class="top">
-    <button id="open-setup" type="button" data-icon="sliders" aria-label="Open dataset and model setup" title="Dataset and model setup" hidden></button>
     <a href="/" class="brand" data-icon="compass">Semantic Feature Discovery <span>Studio</span></a>
+    <button id="open-setup" type="button" data-icon="sliders" aria-label="Open dataset and model setup" title="Dataset and model setup" hidden></button>
   </header>
   <section class="app-status" aria-label="App status">
     <div class="status-center">
@@ -31,55 +31,54 @@
       </div>
       <button id="titles" data-icon="arrow-clockwise" type="button" hidden>Retry titles</button>
     </div>
-    <div id="notice" role="status" aria-live="polite">Open a local dataset or choose a saved workspace.</div>
+    <div id="notice" role="status" aria-live="polite" hidden></div>
     </div>
     <span class="header-summary" id="top-summary" hidden></span>
   </section>
 </div>
 <main>
-  <section id="setup" class="setup-page" aria-labelledby="setup-title">
-    <div class="setup-intro">
-      <p class="eyebrow">WORKSPACE SETUP</p>
-      <h1 id="setup-title" tabindex="-1">Start with a collection.</h1>
-      <p>Choose your documents and how Studio runs the models. Nothing runs until you choose <strong>Next</strong> in the workspace.</p>
-    </div>
+  <section id="setup" class="setup-page" aria-label="Workspace setup" tabindex="-1">
     <div class="setup-cards">
-      <section class="setup-card" aria-labelledby="source-title">
-        <h2 id="source-title" data-icon="folder2-open">Dataset</h2>
-        <div class="setup-dataset">
-          <button type="button" id="browse-dataset" data-icon="folder2-open" aria-haspopup="dialog">Browse…</button>
-          <label><span class="visually-hidden">Previous runs</span><select id="workspace"><option value="">Previous runs…</option></select></label>
-        </div>
-        <p class="hint">Open a text folder or an archive, or pick up a previous run.</p>
-        <p id="resume-note" class="setup-resume-note hint" hidden></p>
-      </section>
-      <section class="setup-card" aria-labelledby="models-title">
-        <h2 id="models-title" data-icon="sliders">Models</h2>
-        <div class="setup-selectors">
-          <label>Run models<select id="run-location"><option value="local">Local (Ollama)</option><option value="online">Online</option></select></label>
-          <label>Model preset<select id="tier"><option value="fast">Fast</option><option value="accurate">Accurate</option></select></label>
-          <label id="online-provider-row" hidden>Writing &amp; embeddings<select id="online-provider"><option value="openai">OpenAI</option><option value="openrouter">OpenRouter</option></select></label>
-        </div>
-        <p class="hint" id="preset-help"></p><p class="hint">Settings apply to the next model call. Changing the embedding model can require a new baseline.</p>
-        <dl class="setup-models" id="model-note"></dl>
-        <details id="api-credentials" hidden>
-          <summary data-icon="key">API credentials</summary>
-          <div class="credential-card">
-            <label id="credential-provider-row" hidden>Credentials for<select id="credential-provider"><option value="openrouter">OpenRouter (Jev)</option><option value="openai">OpenAI (writing and embeddings)</option></select></label>
-            <label id="key-source-row">Key source<select id="key-source"><option value="environment">Environment variable</option><option value="keychain">macOS Keychain</option><option value="manual">Enter for this session</option></select></label>
-            <label class="credential-extra" id="key-service-row" hidden>Keychain service<select id="key-service"></select></label>
-            <div class="credential-extra" id="key-manual-row" hidden>
-              <label>API key<input id="api-key" type="password" autocomplete="off" spellcheck="false"></label>
-              <label class="check"><input id="key-remember" type="checkbox"> Save to macOS Keychain</label>
-            </div>
-            <div class="credential-state hint" id="credential-note" aria-live="polite"></div>
-            <div class="credential-footer">
-              <p class="hint">Keys aren’t exported.</p>
-              <div class="credential-actions"><button id="key-clear" data-icon="eraser" hidden>Clear session key</button><button id="key-save" data-icon="check-lg">Apply key source</button></div>
-            </div>
+      <details class="settings-group disclosure-card setup-model-card" open>
+        <summary class="section-heading" data-icon="sliders">Models</summary>
+        <div class="settings-card-body">
+          <div class="setup-selectors">
+            <label>Run models<select id="run-location"><option value="local">Local (Ollama)</option><option value="online">Online</option></select></label>
+            <label>Model preset<select id="tier"><option value="fast">Fast</option><option value="accurate">Accurate</option></select></label>
+            <label id="online-provider-row" hidden>Writing &amp; embeddings<select id="online-provider"><option value="openai">OpenAI</option><option value="openrouter">OpenRouter</option></select></label>
           </div>
-        </details>
-        <label class="check hosted-permission" id="hosted-permission" hidden><input type="checkbox" id="allow_hosted"> <span id="online-consent-text">Allow online model calls</span></label>
+          <p class="hint" id="preset-help"></p><p class="hint">Settings apply to the next model call. Changing the embedding model can require a new baseline.</p>
+          <div class="setup-model-summary"><dl class="setup-models" id="model-note"></dl></div>
+          <details id="api-credentials" hidden>
+            <summary data-icon="key">API credentials</summary>
+            <div class="credential-card">
+              <label id="credential-provider-row" hidden>Credentials for<select id="credential-provider"><option value="openrouter">OpenRouter (Jev)</option><option value="openai">OpenAI (writing and embeddings)</option></select></label>
+              <label id="key-source-row">Key source<select id="key-source"><option value="environment">Environment variable</option><option value="keychain">macOS Keychain</option><option value="manual">Enter for this session</option></select></label>
+              <label class="credential-extra" id="key-service-row" hidden>Keychain service<select id="key-service"></select></label>
+              <div class="credential-extra" id="key-manual-row" hidden>
+                <label>API key<input id="api-key" type="password" autocomplete="off" spellcheck="false"></label>
+                <label class="check"><input id="key-remember" type="checkbox"> Save to macOS Keychain</label>
+              </div>
+              <div class="credential-state hint" id="credential-note" aria-live="polite"></div>
+              <div class="credential-footer">
+                <p class="hint">Keys aren’t exported.</p>
+                <div class="credential-actions"><button id="key-clear" data-icon="eraser" hidden>Clear session key</button><button id="key-save" data-icon="check-lg">Apply key source</button></div>
+              </div>
+            </div>
+          </details>
+          <label class="check hosted-permission" id="hosted-permission" hidden><input type="checkbox" id="allow_hosted"> <span id="online-consent-text">Allow online model calls</span></label>
+        </div>
+      </details>
+      <section class="settings-group" aria-labelledby="source-title">
+        <h2 class="section-heading" id="source-title" data-icon="database">Dataset</h2>
+        <div class="settings-card-body">
+          <div class="setup-dataset">
+            <button type="button" id="browse-dataset" data-icon="folder2-open" aria-haspopup="dialog">Browse…</button>
+            <label><span class="visually-hidden">Previous runs</span><select id="workspace"><option value="">Previous runs…</option></select></label>
+          </div>
+          <p class="hint">Open a text folder or an archive, or pick up a previous run.</p>
+          <p id="resume-note" class="setup-resume-note hint" hidden></p>
+        </div>
       </section>
     </div>
     <div class="setup-footer"><button id="resume-workspace" type="button" class="primary" data-icon="play" hidden>Resume workspace</button></div>
