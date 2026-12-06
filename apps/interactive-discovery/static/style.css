@@ -391,13 +391,13 @@ body:not(.has-workspace) .top{padding-block:clamp(1.05rem,2.5vw,1.45rem) .95rem}
 .setup-selectors select{margin-top:.22rem}
 .credential-actions{display:flex;flex-wrap:wrap;gap:.45rem}
 #online-provider-row{grid-column:1/-1}
-.setup-model-summary{background:#f1f3f5;border-radius:.2rem;padding:.55rem .65rem}
+.setup-info{background:#f1f3f5;border-radius:.2rem;padding:.55rem .65rem}
 .setup-models{margin:0;display:grid;grid-template-columns:max-content minmax(0,1fr);gap:.22rem .85rem;font-size:.78rem;color:var(--shade)}
 .setup-models dd{margin:0;overflow-wrap:anywhere;color:var(--ink);font-family:ui-monospace,monospace}
 .setup-cards #api-credentials{border-top:1px solid var(--line);padding-top:.6rem;margin:.75rem 0 0}
 .setup-cards #api-credentials summary{margin:0 0 .45rem}
 .hosted-permission{margin-top:.75rem}
-.setup-resume-note{margin-bottom:0;overflow-wrap:anywhere}
+.setup-resume-note{overflow-wrap:anywhere}
 #open-setup{grid-column:3;grid-row:1;justify-self:end;align-self:center;display:grid;place-items:center;width:2.5rem;height:2.5rem;background:transparent;border-color:transparent;color:var(--accent)}
 #open-setup::before{margin:0;font-size:1.15rem}
 #open-setup:hover,#open-setup:focus-visible{background:var(--lime)}

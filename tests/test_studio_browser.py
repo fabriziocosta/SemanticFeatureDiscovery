@@ -189,6 +189,8 @@ def test_browse_then_choose_what_to_do_with_selected_dataset(studio_browser,tmp_
     page.wait_for_function("document.getElementById('resume-note').textContent.startsWith('Selected: Selected corpus')")
     assert page.locator("#setup").is_visible()
     assert page.locator("#studio").is_hidden()
+    background="(el) => getComputedStyle(el).backgroundColor"
+    assert page.locator("#resume-note").evaluate(background)==page.locator(".setup-model-summary").evaluate(background)
     page.wait_for_function("!document.getElementById('workspace').disabled")
     options=page.locator("#workspace option").evaluate_all("(options) => options.map(o => o.value)")
     assert options==["","new-run",another["id"],old["id"]]
