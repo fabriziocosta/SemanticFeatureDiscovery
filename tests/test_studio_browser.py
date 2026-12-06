@@ -402,3 +402,28 @@ def test_new_setup_starts_with_previous_server_config(studio_browser):
     assert page.locator("#browse-dataset").is_enabled()
     assert page.locator("#cluster-increment-help").is_hidden()
     assert page.locator("#notice").is_hidden()
+
+
+@pytest.mark.parametrize("width",[390,1440])
+def test_map_toolbar_stays_visible_past_the_map(studio_browser,width):
+    page,studio,url=studio_browser
+    run=studio.new("Test corpus",[{"text":"A short document."}],[])
+    page.set_viewport_size({"width":width,"height":760})
+    page.goto(f"{url}/?workspace={run['id']}")
+    page.wait_for_function("document.getElementById('top-summary').textContent === '1 documents'")
+    toolbar=page.get_by_role("group",name="Map controls")
+    before=toolbar.bounding_box()
+    map_box=page.locator("#map-card").bounding_box()
+    assert before["x"]==pytest.approx(map_box["x"],abs=1)
+    assert before["width"]==pytest.approx(map_box["width"],abs=1)
+    page.evaluate("""() => {
+        document.getElementById('bank-card').open=true;
+        document.getElementById('questions').style.minHeight='1200px';
+        window.scrollTo(0,document.documentElement.scrollHeight);
+    }""")
+    page.wait_for_function("document.getElementById('map-card').getBoundingClientRect().bottom < 0")
+    after=toolbar.bounding_box()
+    assert after["y"]==pytest.approx(before["y"],abs=1)
+    assert after["y"]+after["height"]<760
+    page.locator("#open-setup").click()
+    assert toolbar.is_hidden()

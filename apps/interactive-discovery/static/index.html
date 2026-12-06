@@ -40,6 +40,13 @@
     </div>
     <span class="header-summary" id="top-summary" hidden></span>
   </section>
+  <div class="toolbar" id="map-toolbar" role="group" aria-label="Map controls">
+    <label>Round<select id="frame"></select></label><label>Compare with<select id="compare"></select></label><label>Marker outline<select id="marker-outline"><option value="none">None</option><option value="white">White</option><option value="black">Black</option></select></label>
+    <label class="dot-size-control"><span>Dot size <output id="dot-size-value" for="dot-size" aria-hidden="true">100%</output></span><input id="dot-size" type="range" min="50" max="300" step="5" value="100" aria-label="Dot size" aria-valuetext="100%"></label>
+    <label>Color by<select id="colors"><option value="cluster">Cluster</option><option value="label">Label</option><option value="none">None</option></select></label>
+    <label>Palette<select id="color-palette" aria-label="Color palette"><option value="studio">Studio</option><option value="contrast">High contrast</option><option value="okabe">Okabe–Ito</option><option value="viridis">Viridis</option><option value="plasma">Plasma</option><option value="turbo">Turbo</option></select></label>
+    <div class="actions map-actions"><button id="seed-question" data-icon="plus" hidden>Add question</button><button id="seed-class-questions" data-icon="collection" aria-haspopup="dialog" hidden>Add questions for classes</button><button id="advance" data-icon="play" class="primary">Next</button><input id="round-count" type="number" min="1" max="20" step="1" value="1" required aria-label="Number of rounds" title="Number of rounds to run"></div>
+  </div>
 </div>
 <main>
   <section id="setup" class="setup-page" aria-label="Workspace setup" tabindex="-1">
@@ -96,13 +103,6 @@
   <section class="studio" id="studio" hidden>
     <div class="results">
       <section class="map-card" id="map-card" aria-label="Corpus map">
-        <div class="card-head"><div class="toolbar">
-          <label>Round<select id="frame"></select></label><label>Compare with<select id="compare"></select></label><label>Marker outline<select id="marker-outline"><option value="none">None</option><option value="white">White</option><option value="black">Black</option></select></label>
-          <label class="dot-size-control"><span>Dot size <output id="dot-size-value" for="dot-size" aria-hidden="true">100%</output></span><input id="dot-size" type="range" min="50" max="300" step="5" value="100" aria-label="Dot size" aria-valuetext="100%"></label>
-          <label>Color by<select id="colors"><option value="cluster">Cluster</option><option value="label">Label</option><option value="none">None</option></select></label>
-          <label>Palette<select id="color-palette" aria-label="Color palette"><option value="studio">Studio</option><option value="contrast">High contrast</option><option value="okabe">Okabe–Ito</option><option value="viridis">Viridis</option><option value="plasma">Plasma</option><option value="turbo">Turbo</option></select></label>
-          <div class="actions map-actions"><button id="seed-question" data-icon="plus" hidden>Add question</button><button id="seed-class-questions" data-icon="collection" aria-haspopup="dialog" hidden>Add questions for classes</button><button id="advance" data-icon="play" class="primary">Next</button><input id="round-count" type="number" min="1" max="20" step="1" value="1" required aria-label="Number of rounds" title="Number of rounds to run"></div>
-        </div></div>
         <div class="map-stage" id="map-stage">
           <div class="maps" id="maps">
             <div class="map-pane" id="plot-pane">
