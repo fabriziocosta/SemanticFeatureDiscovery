@@ -80,7 +80,7 @@ main{padding:clamp(.65rem,1.5vw,1.5rem)}
 
 .job-status{width:min(max(0px,calc(100% - 5.7rem)),var(--studio-title-width,34rem));margin-inline:auto;text-align:center}
 .job-bars{position:relative}
-#phase{margin:0;font-size:.79rem;color:var(--shade);font-variant-numeric:tabular-nums}
+#phase{display:flex;flex-wrap:wrap;justify-content:center;gap:.15rem .65rem;margin:0;font-size:.79rem;color:var(--shade);font-variant-numeric:tabular-nums}
 #titles{display:block;margin:.35rem auto 0}
 .job-comment{position:relative;min-height:2.5rem;display:grid;align-items:center}
 .job-control{
@@ -143,7 +143,9 @@ body:not(.has-workspace) #job,
 body:not(.has-workspace) .app-status:not(:has(#notice:is(.error,.setup-progress):not([hidden]))){display:none}
 .status-center{min-width:0}
 #job{max-width:1500px;margin-inline:auto;padding:.12rem 0}
-#phase{overflow-wrap:anywhere}
+#phase-position{white-space:nowrap;font-weight:650}
+#phase-operation{min-width:0;max-width:100%;overflow-wrap:anywhere}
+#phase>span:empty{display:none}
 #notice{max-width:1500px;margin-inline:auto;text-align:center;font-size:.8rem;overflow-wrap:anywhere}
 #notice.error{padding:.25rem .45rem;border-radius:.125rem}
 #job:not([hidden])+#notice:not([hidden]){margin-top:.25rem}

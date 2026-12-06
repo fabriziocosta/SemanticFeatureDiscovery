@@ -351,12 +351,14 @@ function renderJob(job,starting=false){
   const roundsDone=busy?(job.round_index??1)-1:pausedBatch?.completed??0;
   const count=overall?`${job.phase_index} of ${job.phase_count}`:'';
   const batchPosition=busy&&job.round_count>1?`Round ${job.round_index} of ${job.round_count}`:'';
-  const phase=[batchPosition,overall?`Step ${count}`:'',step].filter(Boolean).join(' · ');
-  $('phase').textContent=phase+elapsed;
-  $('phase').hidden=!phase;
-  $('job-info').hidden=!phase;
+  const position=[batchPosition,overall?`Step ${count}`:''].filter(Boolean).join(' · ');
+  const hasComment=Boolean(position||step);
+  $('phase-position').textContent=position;
+  $('phase-operation').textContent=step+elapsed;
+  $('phase').hidden=!hasComment;
+  $('job-info').hidden=!hasComment;
   $('phase').classList.toggle('error',job.status==='failed');
-  $('job').hidden=!busy&&!phase&&!showRounds;
+  $('job').hidden=!busy&&!hasComment&&!showRounds;
   $('job-rounds').hidden=!showRounds;
   if(showRounds){
     const bar=$('job-round-progress');
