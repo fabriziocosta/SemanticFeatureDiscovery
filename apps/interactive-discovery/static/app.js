@@ -174,7 +174,8 @@ async function loadWorkspaces(){
   selector.disabled=true;
   selector.replaceChildren(new Option(dataset?'Loading runs…':'2. New or Previous',''));
   note.hidden=!dataset;
-  note.textContent=dataset?`Selected: ${dataset.name} · ${dataset.count.toLocaleString()} documents`:'';
+  $('setup-dataset-name').textContent=dataset?.name??'';
+  $('setup-dataset-count').textContent=dataset?.count.toLocaleString()??'';
   if(!dataset)return;
   let items;
   try{items=await get(api('related-runs',dataset.id));}

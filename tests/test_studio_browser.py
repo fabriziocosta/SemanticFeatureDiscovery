@@ -195,18 +195,22 @@ def test_browse_then_choose_what_to_do_with_selected_dataset(studio_browser,tmp_
     page.wait_for_function("!document.getElementById('picker-open-folder').disabled")
     page.locator("#picker-path").fill(str(corpus))
     page.locator("#picker-open-folder").click()
-    page.wait_for_function("document.getElementById('resume-note').textContent.startsWith('Selected: Selected corpus')")
+    page.wait_for_function("document.getElementById('setup-dataset-name').textContent === 'Selected corpus'")
     assert page.locator("#setup").is_visible()
     assert page.locator("#studio").is_hidden()
     background="(el) => getComputedStyle(el).backgroundColor"
     note=page.locator("#resume-note")
     assert note.evaluate(background)==page.locator(".setup-model-summary").evaluate(background)
+    assert page.locator("#setup-dataset-count").text_content()=="1"
+    assert note.locator("dt").all_text_contents()==["Name:","Num documents:"]
     assert note.evaluate("""el => {
-        const range=document.createRange();
-        range.selectNodeContents(el);
-        const copy=range.getBoundingClientRect(), box=el.getBoundingClientRect();
+        const copy=el.firstElementChild.getBoundingClientRect(), box=el.getBoundingClientRect();
         return Math.abs(copy.x+copy.width/2-box.x-box.width/2)<1;
     }""")
+    for summary in (note,page.locator(".setup-model-summary")):
+        assert summary.locator("dt").first.evaluate("(el) => getComputedStyle(el).fontWeight")=="700"
+        assert summary.locator("dd").first.evaluate("(el) => getComputedStyle(el).fontWeight")=="350"
+        assert summary.locator("dd").first.evaluate("(el) => getComputedStyle(el).color")=="rgb(0, 0, 0)"
     page.wait_for_function("!document.getElementById('workspace').disabled")
     options=page.locator("#workspace option").evaluate_all("(options) => options.map(o => o.value)")
     assert options==["","new-run",another["id"],old["id"]]

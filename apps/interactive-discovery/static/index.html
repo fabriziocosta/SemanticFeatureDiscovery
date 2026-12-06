@@ -77,7 +77,12 @@
             <label class="setup-run" data-icon="clock-history"><span class="visually-hidden">2. New or Previous</span><select id="workspace" disabled><option value="">2. New or Previous</option></select></label>
           </div>
           <p class="hint">Select a dataset, then start a new run or resume a saved one.</p>
-          <div id="resume-note" class="setup-info setup-resume-note hint" role="status" hidden></div>
+          <div id="resume-note" class="setup-info hint" role="status" hidden>
+            <dl class="setup-dataset-summary">
+              <div><dt>Name:</dt><dd id="setup-dataset-name"></dd></div>
+              <div><dt>Num documents:</dt><dd id="setup-dataset-count"></dd></div>
+            </dl>
+          </div>
         </div>
       </section>
     </div>
