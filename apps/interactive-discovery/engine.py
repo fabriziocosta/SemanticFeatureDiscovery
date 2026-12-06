@@ -1,5 +1,5 @@
 """Interactive orchestration around the existing discovery/model components."""
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from pathlib import Path
 import json
 import tempfile
@@ -407,168 +407,247 @@ def determine_groups(x, semantic, labels, opts, mode, seed, progress, *, referen
     return ref,cluster(embedding,opts["cluster"],progress=progress)
 
 
-def propose(path, current, docs, opts, mode, audit, progress, credentials, cache_path, *, choices=None):
-    selection=current["selected"]
-    selected=[docs[i] for i in selection]
-    texts=scoring_texts(selected)
+class InsufficientComparisonExamples(ValueError):
+    """There is no valid automatic contrast; a user bank can still be scored."""
+
+
+@dataclass(frozen=True)
+class QuestionPlan:
+    packets: list[dict]
+    screen_rows: np.ndarray
+    held_rows: np.ndarray
+    # Unsupervised contrasts use labels of -1 for non-target documents.
+    contrasts: list
+    groups: np.ndarray | None = None
+
+    @property
+    def supervised(self):
+        return self.groups is not None
+
+    def scoped(self):
+        if self.supervised:
+            return self
+        screen=np.logical_or.reduce([a>=0 for _,a,_ in self.contrasts])
+        held=np.logical_or.reduce([b>=0 for _,_,b in self.contrasts])
+        return QuestionPlan(self.packets,self.screen_rows[screen],self.held_rows[held],
+                            [(p,a[screen],b[held]) for p,a,b in self.contrasts])
+
+    def merge_contrasts(self):
+        if self.supervised:
+            return [("classes",self.groups[self.screen_rows],self.groups[self.held_rows])]
+        return [(p["mode"],a,b) for p,a,b in self.contrasts]
+
+
+@dataclass(frozen=True)
+class QuestionServices:
+    suite: ModelSuite
+    generation_key: str | None
+    decision_key: str | None
+    embedding_key: str | None
+    cache_path: Path
+    workers: int
+
+    @classmethod
+    def from_options(cls, options, credentials, cache_path):
+        suite=model_suite(options)
+        # Resolve each provider once. Hosted writing and decisions can differ.
+        keys={provider:credentials(provider) for provider in dict.fromkeys(
+            (suite.question.provider,suite.decision.provider,suite.embedding.provider))}
+        return cls(suite,keys[suite.question.provider],keys[suite.decision.provider],
+                   keys[suite.embedding.provider],cache_path,options["workers"])
+
+    def score_rows(self, texts, rows, questions, progress, phase):
+        return score(self.suite,[texts[i] for i in rows],questions,self.cache_path,
+                     self.workers,progress,phase,key=self.decision_key)
+
+
+def _read_reference(path):
+    saved=path/"reference.npz"
+    if saved.is_file():
+        with np.load(saved) as data:
+            return data["matrix"]
+    return None
+
+
+def _plan_question_comparisons(path, current, docs, opts, mode, progress):
+    seed=current["seed"]
     x=sparse.load_npz(path/"lexical.npz")
     with np.load(path/current["file"]) as data:
-        semantic=data["features"]
-        coordinates=data["analysis"]
-        frozen=data["clusters"]
+        semantic,coordinates,frozen=(data[name] for name in ("features","analysis","clusters"))
     if not coordinates.shape[1]:
         raise ValueError("Run clustering before proposing questions.")
-    seed=current["seed"]
-    train=set(current["train"])
-    class_names=np.array(sorted({docs[i]["label"] for i in current["train"] if docs[i]["label"] is not None}))
-    codes={v:i for i,v in enumerate(class_names)}
-    labels=np.asarray([codes.get(d["label"],-1) if i in train else -1 for i,d in zip(selection,selected)])
-    decisions={q["id"]:q for q in audit}
-    choices=choices or {}
-    dropped={i for i,q in {**decisions,**choices}.items() if q.get("status")=="removed"}
-    bank={q["id"]:dict(q) for q in current["bank"] if q["id"] not in dropped}
-    bank.update({i:dict(q) for i,q in choices.items() if q["status"]=="ready"})
-    existing=set(bank)
-
-    def manual_fallback(message):
-        if not any(q["status"]=="ready" for q in bank.values()):
-            raise ValueError(message)
-        return {"questions":[*bank.values(),*(q for q in choices.values() if q["status"]=="removed")],
-                "merges":[],"mode":mode,"round":current["number"]+1,"screen_count":0,
-                "validation_count":0,"profile":opts["discovery"]["profile"],"tier":opts["discovery"]["tier"],
-                "notice":"Not enough comparison examples for automatic discovery. Using your question bank.",
-                **({"exploration":{"packets":[],"proposed":0,"validated":0}} if mode=="unsupervised" else {})}
-
+    anchor=_read_reference(path)
     use_labels=mode=="supervised"
-    if use_labels and len(class_names)<2:
-        return manual_fallback("Supervised mode needs at least two labeled training classes.")
     if use_labels:
-        saved=path/"reference.npz"
-        if saved.is_file():
-            with np.load(saved) as data:
-                reference=data["matrix"]
-        else:
-            reference=None
-        ref,frozen=determine_groups(x,semantic,labels,opts,mode,seed,progress,reference=reference)
+        train=set(current["train"])
+        names=np.array(sorted({docs[i]["label"] for i in train if docs[i]["label"] is not None}))
+        if len(names)<2:
+            raise InsufficientComparisonExamples("Supervised mode needs at least two labeled training classes.")
+        codes={name:i for i,name in enumerate(names)}
+        groups=np.array([codes.get(docs[i]["label"],-1) if i in train else -1 for i in current["selected"]])
+        ref,frozen=determine_groups(x,semantic,groups,opts,mode,seed,progress,reference=anchor)
+        split=reserve
     else:
-        ref=coordinates
-    groups=labels if use_labels else frozen
-    split=reserve if use_labels else exploratory_reserve
-    prompt,screen,hold=split(groups,seed+current["number"])
-    if len(np.unique(groups[prompt]))<2 and use_labels:
-        return manual_fallback("Need four usable training documents per class in at least two classes.")
+        groups=frozen
+        split=exploratory_reserve
+
+    prompt,screen,held=split(groups,seed+current["number"])
+    if use_labels and len(np.unique(groups[prompt]))<2:
+        raise InsufficientComparisonExamples("Need four usable training documents per class in at least two classes.")
     if not len(prompt) or not len(screen):
-        return manual_fallback("No groups have enough documents to propose and screen questions.")
+        raise InsufficientComparisonExamples("No groups have enough documents to propose and screen questions.")
+
+    budget=opts["discovery"]["packets"]
     if use_labels:
-        plans=class_comparisons(x,semantic if semantic.shape[1] else None,ref,frozen,labels,class_names,prompt,
-            limit=opts["discovery"]["packets"],per_role=1,folds=3,seed=seed)
+        packets=class_comparisons(x,semantic if semantic.shape[1] else None,ref,frozen,groups,names,prompt,
+                                  limit=budget,per_role=1,folds=3,seed=seed)
+        plan=QuestionPlan(packets,screen,held,[],groups)
     else:
-        saved=path/"reference.npz"
-        if saved.is_file():
-            with np.load(saved) as data:
-                anchor=data["matrix"]
-        else:
+        if anchor is None:
             anchor=lexical_reference(x,opts["analysis"]["reference_components"],seed,prompt)
-        planned=plan_exploration(groups,coordinates,anchor,semantic,(prompt,screen,hold),
-            budget=opts["discovery"]["packets"],round_number=current["number"],seed=seed)
-        plans=[p for p,_,_ in planned]
-    if not plans:
-        return manual_fallback("No eligible comparison packets with enough documents to validate both sides. Try fewer clusters or a larger sample.")
-    suite=model_suite(opts["discovery"])
-    key=credentials(suite.question.provider)
-    decision_key=credentials(suite.decision.provider) if suite.decision.provider!=suite.question.provider else key
-    embedding_key=credentials(suite.embedding.provider) if suite.embedding.provider!=suite.question.provider else key
+        contrasts=plan_exploration(groups,coordinates,anchor,semantic,(prompt,screen,held),
+                                   budget=budget,round_number=current["number"],seed=seed)
+        plan=QuestionPlan([p for p,_,_ in contrasts],screen,held,contrasts)
+    if not plan.packets:
+        raise InsufficientComparisonExamples(
+            "No eligible comparison packets with enough documents to validate both sides. "
+            "Try fewer clusters or a larger sample.")
+    return plan.scoped()
+
+
+def _initial_question_bank(retained, audit, choices):
+    decisions={q["id"]:q for q in audit}
+    dropped={i for i,q in {**decisions,**choices}.items() if q.get("status")=="removed"}
+    bank={q["id"]:dict(q) for q in retained if q["id"] not in dropped}
+    bank.update({i:dict(q) for i,q in choices.items() if q["status"]=="ready"})
+    return bank,dropped
+
+
+def _generate_question_candidates(plan, texts, limit, bank, dropped, services, progress):
+    """Return draft questions and the packet(s) that produced each new ID."""
+    working=dict(bank)
     origins={}
-    with suite.question_session(api_key=key) as generate:
-        for j,packet in enumerate(plans):
-            progress("Proposing questions",j,len(plans))
+    with services.suite.question_session(api_key=services.generation_key) as generate:
+        for j,packet in enumerate(plan.packets):
+            progress("Proposing questions",j,len(plan.packets))
             examples=[dict(e,text=texts[int(e["id"].split("-")[-1])][:1600]) for e in packet["examples"]]
-            for q in generate(examples,limit=opts["discovery"]["questions_per_packet"],
-                              mode=packet["mode"],allow_empty=True):
-                if q.id not in dropped and q.id not in existing:
-                    bank.setdefault(q.id,question_json(q,status="candidate",priority=0,pinned=False,
-                                                       origin=packet["mode"]))
-                    if j not in origins.setdefault(q.id,[]):
-                        origins[q.id].append(j)
-    pool=list(bank.values())
-    workers=opts["discovery"]["workers"]
-    rank_opts=dict(cap=opts["discovery"]["question_cap"],min_evidence=.4,redundancy=.15)
-    if use_labels and not pool:
+            for question in generate(examples,limit=limit,mode=packet["mode"],allow_empty=True):
+                if question.id in dropped or question.id in bank:
+                    continue
+                working.setdefault(question.id,question_json(question,status="candidate",priority=0,pinned=False,
+                                                              origin=packet["mode"]))
+                if j not in origins.setdefault(question.id,[]):
+                    origins[question.id].append(j)
+    return list(working.values()),origins
+
+
+def _screen_question_candidates(pool, origins, retained, plan, texts, settings, services, progress):
+    """Mark decisions in the working bank; return scores for merge validation."""
+    if plan.supervised and not pool:
         raise ValueError("No proposed questions passed the evidence-format checks.")
     questions=[read_question(q) for q in pool]
-    if not use_labels:
-        # Only contrasting rows need API scores; keep frozen targets aligned.
-        screen_mask=np.logical_or.reduce([a>=0 for _,a,_ in planned])
-        hold_mask=np.logical_or.reduce([h>=0 for _,_,h in planned])
-        screen,hold=screen[screen_mask],hold[hold_mask]
-        planned=[(p,a[screen_mask],h[hold_mask]) for p,a,h in planned]
-    scores=score(suite,[texts[i] for i in screen],questions,cache_path,workers,progress,
-                 "Screening candidates",key=decision_key) if pool and (use_labels or origins) else None
-    exploration=None
-    if use_labels:
-        ranks=dict(rank_supervised_questions(scores,groups[screen],**rank_opts))
+    screened=None
+    if pool and (plan.supervised or origins):
+        screened=services.score_rows(texts,plan.screen_rows,questions,progress,"Screening candidates")
+
+    if plan.supervised:
+        ranks=dict(rank_supervised_questions(screened,plan.groups[plan.screen_rows],
+                   cap=settings["question_cap"],min_evidence=.4,redundancy=.15))
         for i,q in enumerate(pool):
             q["utility"]=ranks.get(i,0.)
             if q["status"] in {"candidate","excluded"}:
                 q["status"]="ready" if i in ranks else "excluded"
-    else:
-        reports={}
-        if origins:
-            held=score(suite,[texts[i] for i in hold],questions,cache_path,workers,
-                       progress,"Validating new distinctions",key=decision_key)
-            reports=evaluate_candidates(scores,held,planned,
-                {i:origins[q["id"]] for i,q in enumerate(pool) if q["id"] in origins},
-                [i for i,q in enumerate(pool) if q["id"] in existing])
-        for i,q in enumerate(pool):
-            if i in reports:
-                report=reports[i]
-                q.update(validation=report,utility=report.get("gain",0.),
-                         status="ready" if report["accepted"] else "excluded")
-        exploration={
-            "packets":[{"lane":p["mode"],"cluster_ids":p["cluster_ids"],
-                        "calibration":int((s>=0).sum()),"validation":int((h>=0).sum())}
-                       for p,s,h in planned],
-            "proposed":len(origins),
-            "validated":sum(r["accepted"] for r in reports.values()),
-        }
-    merges=[]
-    if scores is not None and len(pool)>1 and len(hold)>=4:
-        question_bank=[read_question(q) for q in pool]
-        proof=QuestionMergeSettings(suite.embedding.provider,suite.embedding.model,
-                                    cosine_threshold=opts["discovery"]["merge_threshold"])
-        vectors=suite.embed_questions(question_bank,cache_dir=path/"model_cache",api_key=embedding_key)
-        comparisons=[(p["mode"],s,h) for p,s,h in planned] if not use_labels else [("classes",groups[screen],groups[hold])]
-        eligible=[i for i,q in enumerate(pool) if use_labels or (q["status"]=="ready" and not q.get("pinned"))]
-        groups_to_merge=tight_groups(vectors[eligible],proof.cosine_threshold) if len(eligible)>1 else []
-        for group in groups_to_merge[:3]:
-            ids=[eligible[i] for i in group]
-            if any(pool[i].get("pinned") for i in ids):
+        return screened,None
+
+    reports={}
+    if origins:
+        held=services.score_rows(texts,plan.held_rows,questions,progress,"Validating new distinctions")
+        reports=evaluate_candidates(screened,held,plan.contrasts,
+            {i:origins[q["id"]] for i,q in enumerate(pool) if q["id"] in origins},
+            [i for i,q in enumerate(pool) if q["id"] in retained])
+    for i,report in reports.items():
+        pool[i].update(validation=report,utility=report.get("gain",0.),
+                       status="ready" if report["accepted"] else "excluded")
+    audit={
+        "packets":[{"lane":p["mode"],"cluster_ids":p["cluster_ids"],
+                    "calibration":int((screen>=0).sum()),"validation":int((hold>=0).sum())}
+                   for p,screen,hold in plan.contrasts],
+        "proposed":len(origins),
+        "validated":sum(report["accepted"] for report in reports.values()),
+    }
+    return screened,audit
+
+
+def _propose_validated_merges(pool, screened, dropped, plan, texts, threshold, services, cache_dir, progress):
+    """Return merge suggestions and any new, excluded replacement drafts."""
+    if screened is None or len(pool)<=1 or len(plan.held_rows)<4:
+        return [],[]
+    suite=services.suite
+    question_bank=[read_question(q) for q in pool]
+    seen={q["id"] for q in pool}|dropped
+    settings=QuestionMergeSettings(suite.embedding.provider,suite.embedding.model,cosine_threshold=threshold)
+    vectors=suite.embed_questions(question_bank,cache_dir=cache_dir,api_key=services.embedding_key)
+    comparisons=plan.merge_contrasts()
+    eligible=[i for i,q in enumerate(pool) if plan.supervised or (q["status"]=="ready" and not q.get("pinned"))]
+    groups=tight_groups(vectors[eligible],settings.cosine_threshold) if len(eligible)>1 else []
+    merges,replacements=[],[]
+    for group in groups[:3]:
+        ids=[eligible[i] for i in group]
+        if any(pool[i].get("pinned") for i in ids):
+            continue
+        originals=[question_bank[i] for i in ids]
+        held=services.score_rows(texts,plan.held_rows,originals,progress,"Checking overlap")
+        original_scores=screened[:,ids,:]
+        alternatives=[]
+        for k,i in enumerate(ids):
+            report=validate_replacement(original_scores,held,screened[:,i:i+1,:],
+                                        held[:,k:k+1,:],comparisons,settings)
+            if report["accepted"]:
+                alternatives.append((report["feature_error"],pool[i]["id"],report))
+        if alternatives:
+            _,replacement,report=min(alternatives,key=lambda item:item[0])
+        else:
+            candidate=suite.rewrite_questions(originals,cache_dir=cache_dir,api_key=services.generation_key)
+            if candidate is None or candidate.id in seen:
                 continue
-            old=[question_bank[i] for i in ids]
-            held=score(suite,[texts[i] for i in hold],old,cache_path,workers,progress,"Checking overlap",key=decision_key)
-            alternatives=[]
-            for k,i in enumerate(ids):
-                report=validate_replacement(scores[:,ids,:],held,scores[:,i:i+1,:],
-                                            held[:,k:k+1,:],comparisons,proof)
-                if report["accepted"]:
-                    alternatives.append((report["feature_error"],pool[i],report))
-            if alternatives:
-                _,chosen,report=min(alternatives,key=lambda a:a[0])
-                merges.append({"originals":[q.id for q in old],"replacement":chosen["id"],"report":report})
-            else:
-                candidate=suite.rewrite_questions(old,cache_dir=path/"model_cache",api_key=key)
-                if candidate is not None and candidate.id not in bank and candidate.id not in dropped:
-                    cs=score(suite,[texts[i] for i in screen],[candidate],cache_path,workers,progress,"Scoring rewrite",key=decision_key)
-                    ch=score(suite,[texts[i] for i in hold],[candidate],cache_path,workers,progress,"Validating rewrite",key=decision_key)
-                    report=validate_replacement(scores[:,ids,:],held,cs,ch,comparisons,proof)
-                    if report["accepted"]:
-                        q=question_json(candidate,status="excluded",priority=0,pinned=False,
-                                        origin="validated merge candidate",utility=max(pool[i]["utility"] for i in ids))
-                        pool.append(q)
-                        merges.append({"originals":[z.id for z in old],"replacement":candidate.id,"report":report})
-    pool.extend(dict(q) for q in choices.values() if q["status"]=="removed")
-    return {"questions":pool,"merges":merges,"mode":mode,"round":current["number"]+1,
-            "screen_count":len(screen),"validation_count":len(hold),"profile":opts["discovery"]["profile"],"tier":opts["discovery"]["tier"],
+            screen=services.score_rows(texts,plan.screen_rows,[candidate],progress,"Scoring rewrite")
+            check=services.score_rows(texts,plan.held_rows,[candidate],progress,"Validating rewrite")
+            report=validate_replacement(original_scores,held,screen,check,comparisons,settings)
+            if not report["accepted"]:
+                continue
+            replacement=candidate.id
+            seen.add(replacement)
+            replacements.append(question_json(candidate,status="excluded",priority=0,pinned=False,
+                                origin="validated merge candidate",utility=max(pool[i]["utility"] for i in ids)))
+        merges.append({"originals":[q.id for q in originals],"replacement":replacement,"report":report})
+    return merges,replacements
+
+
+def propose(path, current, docs, opts, mode, audit, progress, credentials, cache_path, *, choices=None):
+    """Build the next reviewable bank without publishing or changing a saved map."""
+    settings=opts["discovery"]
+    choices=choices or {}
+    bank,dropped=_initial_question_bank(current["bank"],audit,choices)
+    removed=[dict(q) for q in choices.values() if q["status"]=="removed"]
+    details={"mode":mode,"round":current["number"]+1,"profile":settings["profile"],"tier":settings["tier"]}
+    try:
+        plan=_plan_question_comparisons(path,current,docs,opts,mode,progress)
+    except InsufficientComparisonExamples:
+        if not any(q["status"]=="ready" for q in bank.values()):
+            raise
+        return {**details,"questions":[*bank.values(),*removed],"merges":[],"screen_count":0,
+                "validation_count":0,
+                "notice":"Not enough comparison examples for automatic discovery. Using your question bank.",
+                **({"exploration":{"packets":[],"proposed":0,"validated":0}} if mode=="unsupervised" else {})}
+
+    texts=scoring_texts([docs[i] for i in current["selected"]])
+    services=QuestionServices.from_options(settings,credentials,cache_path)
+    pool,origins=_generate_question_candidates(plan,texts,settings["questions_per_packet"],bank,dropped,services,progress)
+    screened,exploration=_screen_question_candidates(pool,origins,bank,plan,texts,settings,services,progress)
+    merges,replacements=_propose_validated_merges(pool,screened,dropped,plan,texts,
+        settings["merge_threshold"],services,path/"model_cache",progress)
+    return {**details,"questions":[*pool,*replacements,*removed],"merges":merges,
+            "screen_count":len(plan.screen_rows),"validation_count":len(plan.held_rows),
             **({"exploration":exploration} if exploration is not None else {})}
 
 

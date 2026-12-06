@@ -1,6 +1,7 @@
 """Run the dataset explorer locally: python apps/interactive-discovery/server.py."""
 import argparse
 import contextlib
+from dataclasses import dataclass, replace
 import hashlib
 import io
 import json
@@ -12,6 +13,7 @@ import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import Callable
 from urllib.parse import parse_qs, urlencode, urlsplit
 from uuid import uuid4
 import zipfile
@@ -37,6 +39,37 @@ from semantic_feature_discovery.models import summarize_score_cache
 
 STATIC = Path(__file__).resolve().parent/"static"
 ID = re.compile(r"^[a-f0-9]{32}$")
+
+
+@dataclass
+class RoundProgress:
+    """Report named phases without each operation knowing its position."""
+    stages: list[str]
+    report: Callable[..., None]
+
+    def begin(self, stage, message):
+        self.report(message, overall=(self.stages.index(stage)+1, len(self.stages)))
+
+    def pause_at(self, stage):
+        self.stages=self.stages[:self.stages.index(stage)+1]
+
+
+@dataclass(frozen=True)
+class RoundInputs:
+    """Previous frame and its arrays, loaded together from the same workspace."""
+    path: Path
+    frame: dict
+    lexical: sparse.spmatrix
+    reference: np.ndarray
+    display_reference: np.ndarray
+    display: np.ndarray
+    analysis: np.ndarray
+    features: np.ndarray
+    cluster_labels: np.ndarray
+
+    @property
+    def seed(self):
+        return self.frame["seed"]
 
 
 class Cancelled(Exception):
@@ -643,85 +676,110 @@ class Studio:
         publish(frames=frames)
         return f"Saved titles for {len(profiles)} clusters in round {frame['number']}."
 
-    def _perform(self,key,action,body,progress,publish, *, phase_plan=None):
-        path=self.path(key)
+    def _perform(self, key, action, body, progress, publish):
         state=self.state(key)
-        defaults=state.get("options",{})
-        opts={k:validated(k,body.get(k,defaults.get(k))) for k in ("display","analysis","cluster","discovery")}
-        initial=action=="advance" and not state["frames"]
-        if phase_plan is None:
-            phase_plan={
-                "baseline":["baseline"], "display":["map","save"],
-                "cluster":["cluster"], "titles":["titles"],
-            }.get(action)
-            if phase_plan is None:
-                phase_plan=(["baseline"] if initial else [])+["prepare","questions"]
-                if not (opts["discovery"]["review_questions"] and not state["review"] and action!="round"):
-                    phase_plan+=["score","cluster","map","save","titles"]
-
-        def begin(stage,label):
-            progress(label,overall=(phase_plan.index(stage)+1,len(phase_plan)))
+        saved=state.get("options",{})
+        options={section:validated(section,body.get(section,saved.get(section)))
+                 for section in ("display","analysis","cluster","discovery")}
+        first_round=action=="advance" and not state["frames"]
+        pause_for_review=(options["discovery"]["review_questions"]
+                          and not state["review"] and action!="round")
+        phases=self._round_progress(action, first_round, pause_for_review, progress)
 
         if action=="titles":
-            begin("titles","Preparing cluster titles")
+            phases.begin("titles","Preparing cluster titles")
             return self._title_clusters(key,body,progress,publish)
-        if initial:
-            self._perform(key,"baseline",body,progress,publish,phase_plan=phase_plan)
-            state=self.state(key)
+
         docs=self.docs(key)
-        prev=state["frames"][-1] if state["frames"] else None
-        if action=="baseline":
-            filters=validated("filters",body.get("filters"))
-            begin("baseline","Applying corpus filters")
-            docs,selection,summary=preview(docs,filters)
-            if len(selection)<4:
-                raise ValueError("At least four documents must remain after filtering.")
-            supervised=filters["mode"]=="supervised"
-            x=init_reference(path,docs,selection,summary["train"],supervised,filters["seed"])
-            signature=reference_signature(opts["analysis"],opts["discovery"])
-            embedded=None
-            if signature["kind"]=="hybrid":
-                embedding_phase=f"Embedding {len(selection):,} documents for the baseline"
-                progress(embedding_phase)
-                suite=model_suite(opts["discovery"])
-                cache=self.cache_path(state)
-                embedded=suite.embed_documents(
-                    [docs[i]["text"] for i in selection],
-                    cache_path=cache.with_name(cache.stem+"-document-embeddings.sqlite"),
-                    api_key=self.credentials.key(suite.embedding.provider),
-                    progress=lambda done,total: progress(embedding_phase,done,total),
-                )
-            progress("Reducing each baseline block with SVD")
-            train=set(summary["train"])
-            fit_rows=[j for j,i in enumerate(selection) if not supervised or i in train]
-            z=make_reference(x,signature["components_per_block"],filters["seed"],fit_rows,embedded)
-            atomic_npz(path/"reference.npz",matrix=z)
-            display=display_layout(z,opts["display"],filters["seed"],progress,cluster_options=opts["cluster"])
-            file=f"frame-{uuid4().hex}.npz"
-            empty=np.empty((len(selection),0))
-            atomic_npz(path/file,display=display,analysis=empty,features=empty,
-                       clusters=np.full(len(selection),-1,dtype=int))
-            frame={"number":0,"selected":selection,"file":file,"bank":[],"clustered":False,
-                   "seed":filters["seed"],"train":summary["train"],"test":summary["test"],
-                   "test_original":summary["test_original"],"metrics":{},"options":opts}
-            if supervised:
-                frame["metrics"]["evaluation"]=evaluate(x,empty,docs,frame,hybrid=z if embedded is not None else None)
-            publish(frames=[frame],filters=filters,summary=summary,options=opts,view=None,reference=signature)
-            return
-        if prev is None:
-            raise ValueError("Build the baseline map first.")
+        if action=="baseline" or first_round:
+            self._build_baseline(self.path(key),state,docs,body,options,phases,publish)
+            if action=="baseline":
+                return None
+            state=self.state(key)
+            docs=self.docs(key)  # Applying filters can change how labels are read.
+
+        inputs=self._load_round_inputs(self.path(key),state,options)
         if action=="display":
-            begin("map","Preparing the 2D view")
-        elif action=="cluster":
-            begin("cluster","Preparing the analysis embedding")
+            return self._redraw_map(inputs,state,options,phases,publish)
+
+        if action=="cluster":
+            phases.begin("cluster","Preparing the analysis embedding")
         else:
-            begin("prepare","Preparing the analysis for discovery")
+            phases.begin("prepare","Preparing the analysis for discovery")
+        inputs=self._prepare_analysis(inputs,state,action,options,phases,publish)
+        if action=="cluster":
+            return None
+
+        state=self.state(key)
+        review, paused=self._prepare_review(state,inputs,docs,action,options,phases,publish)
+        if paused:
+            return "Questions ready for review"
+        questions=bank_selection(review["questions"],options["discovery"]["question_cap"])
+        scorer=decision_signature(options["discovery"])
+        unchanged=self._reuse_unchanged_map(state,inputs,options,review,questions,scorer,phases,publish)
+        if unchanged:
+            return unchanged
+        frame=self._score_and_save_round(state,inputs,docs,options,review,questions,scorer,phases,publish)
+        return self._finish_round(key,state,frame,options["discovery"],phases,publish)
+
+    @staticmethod
+    def _round_progress(action, first_round, pause_for_review, progress):
+        stages={"baseline":["baseline"],"display":["map","save"],
+                "cluster":["cluster"],"titles":["titles"]}.get(action)
+        if stages is None:
+            stages=(["baseline"] if first_round else [])+["prepare","questions"]
+            if not pause_for_review:
+                stages+=["score","cluster","map","save","titles"]
+        return RoundProgress(stages,progress)
+
+    def _build_baseline(self, path, state, docs, body, opts, phases, publish):
+        progress=phases.report
+        filters=validated("filters",body.get("filters"))
+        phases.begin("baseline","Applying corpus filters")
+        docs,selection,summary=preview(docs,filters)
+        if len(selection)<4:
+            raise ValueError("At least four documents must remain after filtering.")
+        supervised=filters["mode"]=="supervised"
+        x=init_reference(path,docs,selection,summary["train"],supervised,filters["seed"])
+        signature=reference_signature(opts["analysis"],opts["discovery"])
+        embedded=None
+        if signature["kind"]=="hybrid":
+            embedding_phase=f"Embedding {len(selection):,} documents for the baseline"
+            progress(embedding_phase)
+            suite=model_suite(opts["discovery"])
+            cache=self.cache_path(state)
+            embedded=suite.embed_documents(
+                [docs[i]["text"] for i in selection],
+                cache_path=cache.with_name(cache.stem+"-document-embeddings.sqlite"),
+                api_key=self.credentials.key(suite.embedding.provider),
+                progress=lambda done,total: progress(embedding_phase,done,total),
+            )
+        progress("Reducing each baseline block with SVD")
+        train=set(summary["train"])
+        fit_rows=[j for j,i in enumerate(selection) if not supervised or i in train]
+        z=make_reference(x,signature["components_per_block"],filters["seed"],fit_rows,embedded)
+        atomic_npz(path/"reference.npz",matrix=z)
+        display=display_layout(z,opts["display"],filters["seed"],progress,cluster_options=opts["cluster"])
+        file=f"frame-{uuid4().hex}.npz"
+        empty=np.empty((len(selection),0))
+        atomic_npz(path/file,display=display,analysis=empty,features=empty,
+                   clusters=np.full(len(selection),-1,dtype=int))
+        frame={"number":0,"selected":selection,"file":file,"bank":[],"clustered":False,
+               "seed":filters["seed"],"train":summary["train"],"test":summary["test"],
+               "test_original":summary["test_original"],"metrics":{},"options":opts}
+        if supervised:
+            frame["metrics"]["evaluation"]=evaluate(x,empty,docs,frame,hybrid=z if embedded is not None else None)
+        publish(frames=[frame],filters=filters,summary=summary,options=opts,view=None,reference=signature)
+
+    @staticmethod
+    def _load_round_inputs(path, state, opts):
+        if not state["frames"]:
+            raise ValueError("Build the baseline map first.")
+        prev=state["frames"][-1]
         seed=prev["seed"]
-        mode=state["filters"]["mode"]
-        selection=prev["selected"]
         x=sparse.load_npz(path/"lexical.npz")
         with np.load(path/prev["file"]) as data:
-            visual,analysis,features,old=(data[k] for k in ("display","analysis","features","clusters"))
+            visual,analysis,features,old=(data[name] for name in ("display","analysis","features","clusters"))
         saved_reference=path/"reference.npz"
         if saved_reference.is_file():
             with np.load(saved_reference) as data:
@@ -729,50 +787,64 @@ class Studio:
         else:
             z=lexical_reference(x,opts["analysis"]["reference_components"],seed)
             display_ref=lexical_reference(x,DEFAULTS["analysis"]["reference_components"],seed)
-        if action=="display":
-            visual=display_layout(blend(display_ref,features,prev["options"]["analysis"].get("alpha",.4)),opts["display"],seed,progress,
-                                  labels=old if prev["clustered"] else None,cluster_options=opts["cluster"])
-            begin("save","Saving the 2D view")
-            file=f"view-{uuid4().hex}.npy"
-            np.save(path/file,visual)
-            publish(view={"number":prev["number"],"file":file}, options={**defaults,"display":opts["display"]})
-            return
-        changes=(opts["analysis"]!=prev["options"]["analysis"] or
+        return RoundInputs(path,prev,x,z,display_ref,visual,analysis,features,old)
+
+    @staticmethod
+    def _redraw_map(inputs, state, opts, phases, publish):
+        phases.begin("map","Preparing the 2D view")
+        prev=inputs.frame
+        alpha=prev["options"]["analysis"].get("alpha",.4)
+        visual=display_layout(blend(inputs.display_reference,inputs.features,alpha),
+            opts["display"],inputs.seed,phases.report,
+            labels=inputs.cluster_labels if prev["clustered"] else None,cluster_options=opts["cluster"])
+        phases.begin("save","Saving the 2D view")
+        file=f"view-{uuid4().hex}.npy"
+        np.save(inputs.path/file,visual)
+        publish(view={"number":prev["number"],"file":file},
+                options={**state.get("options",{}),"display":opts["display"]})
+
+    @staticmethod
+    def _prepare_analysis(inputs, state, action, opts, phases, publish):
+        prev=inputs.frame
+        changed=(opts["analysis"]!=prev["options"]["analysis"] or
                  cluster_parameters(opts["cluster"])!=cluster_parameters(prev["options"]["cluster"]))
-        needs_cluster=not prev["clustered"] or changes
-        if action=="cluster" or (action=="advance" and needs_cluster):
-            planned=state.get("planning")
-            reusable=(action=="advance" and planned and planned.get("source_file")==prev["file"]
-                      and planned["options"]["analysis"]==opts["analysis"]
-                      and cluster_parameters(planned["options"]["cluster"])==cluster_parameters(opts["cluster"]))
-            if reusable:
-                prev=planned
-                with np.load(path/prev["file"]) as data:
-                    old=data["clusters"]
-            else:
-                if not analysis.shape[1] or opts["analysis"]!=prev["options"]["analysis"]:
-                    analysis=layout(blend(z,features,opts["analysis"]["alpha"]),opts["analysis"],opts["analysis"]["n_components"],seed,progress)
-                progress({"mst":"Cutting the minimum spanning tree","density_tree":"Building the density tree",
-                          "hdbscan":"Running HDBSCAN"}[opts["cluster"]["algorithm"]])
-                labels=cluster(analysis,opts["cluster"],progress=progress)
-                file=f"frame-{uuid4().hex}.npz"
-                atomic_npz(path/file,display=visual,analysis=analysis,features=features,clusters=labels)
-                frame={**prev,"file":file,"clustered":True,"options":opts,
-                       "metrics":{**prev["metrics"],**cluster_metrics(labels,old)}}
-                frame.pop("titles",None)
-                frame.pop("title_failed",None)
-                if action=="cluster" or not prev["clustered"]:
-                    publish(frames=state["frames"][:-1]+[frame],options=opts,planning=None,review=None)
-                else:
-                    # Preview new clustering settings without overwriting a completed map.
-                    frame["source_file"]=prev["file"]
-                    publish(planning=frame,options=opts,review=None)
-                prev,old=frame,labels
-                state=self.state(key)
-            if action=="cluster":
-                return
-        elif needs_cluster:
+        needs_cluster=not prev["clustered"] or changed
+        if action!="cluster" and not needs_cluster:
+            return inputs
+        if action not in {"cluster","advance"}:
             raise ValueError("Run clustering with the current analysis settings first.")
+
+        planned=state.get("planning")
+        if (action=="advance" and planned and planned.get("source_file")==prev["file"]
+                and planned["options"]["analysis"]==opts["analysis"]
+                and cluster_parameters(planned["options"]["cluster"])==cluster_parameters(opts["cluster"])):
+            with np.load(inputs.path/planned["file"]) as data:
+                return replace(inputs,frame=planned,analysis=data["analysis"],cluster_labels=data["clusters"])
+
+        progress=phases.report
+        analysis=inputs.analysis
+        if not analysis.shape[1] or opts["analysis"]!=prev["options"]["analysis"]:
+            analysis=layout(blend(inputs.reference,inputs.features,opts["analysis"]["alpha"]),
+                            opts["analysis"],opts["analysis"]["n_components"],inputs.seed,progress)
+        progress({"mst":"Cutting the minimum spanning tree","density_tree":"Building the density tree",
+                  "hdbscan":"Running HDBSCAN"}[opts["cluster"]["algorithm"]])
+        labels=cluster(analysis,opts["cluster"],progress=progress)
+        file=f"frame-{uuid4().hex}.npz"
+        atomic_npz(inputs.path/file,display=inputs.display,analysis=analysis,features=inputs.features,clusters=labels)
+        frame={**prev,"file":file,"clustered":True,"options":opts,
+               "metrics":{**prev["metrics"],**cluster_metrics(labels,inputs.cluster_labels)}}
+        frame.pop("titles",None)
+        frame.pop("title_failed",None)
+        if action=="cluster" or not prev["clustered"]:
+            publish(frames=state["frames"][:-1]+[frame],options=opts,planning=None,review=None)
+        else:
+            # Stage new cluster settings without overwriting a completed map.
+            frame["source_file"]=prev["file"]
+            publish(planning=frame,options=opts,review=None)
+        return replace(inputs,frame=frame,analysis=analysis,cluster_labels=labels)
+
+    def _prepare_review(self, state, inputs, docs, action, opts, phases, publish):
+        prev=inputs.frame
         review=state["review"]
         discovery=opts["discovery"]
         scorer=decision_signature(discovery)
@@ -784,9 +856,10 @@ class Studio:
                          and {"tier":"fast","scorer":scorer,**review.get("context",context)}==context)
         if action=="round" and not matching_review:
             raise ValueError("Choose Next to prepare questions with the current settings.")
-        begin("questions","Reusing reviewed questions" if matching_review else "Preparing the question bank")
+        phases.begin("questions","Reusing reviewed questions" if matching_review else "Preparing the question bank")
         if not matching_review:
-            args=(path,prev,docs,opts,mode,state["audit"],progress,self.credentials.key,self.cache_path(state))
+            args=(inputs.path,prev,docs,opts,state["filters"]["mode"],state["audit"],
+                  phases.report,self.credentials.key,self.cache_path(state))
             choices={q["id"]:q for q in (review or {}).get("questions",[])
                      if q.get("origin") in {"manual question","manual edit"}}
             choices.update(state.get("next_questions",{}))
@@ -794,78 +867,97 @@ class Studio:
             review["context"]=context
             publish(review=review,options=opts,next_questions={})
             if discovery["review_questions"]:
-                if phase_plan[-1]!="questions":
-                    phase_plan=phase_plan[:phase_plan.index("questions")+1]
-                    begin("questions","Questions ready for review")
-                return "Questions ready for review"
-        questions=bank_selection(review["questions"],opts["discovery"]["question_cap"])
-        discovery_audit=review.get("exploration")
-        if discovery_audit is not None:
-            older=(state["frames"][-1].get("candidate_review") or {}).get("exploration") or {}
-            kept=sum(bool(q.get("validation",{}).get("accepted")) and q["id"] not in
-                     {p["id"] for p in prev["bank"]} for q in questions)
-            # Manual decisions and settings changes reset the patience window.
-            reset=prev["options"]!=opts or (review.get("profile")!=state["frames"][-1]["options"]["discovery"]["profile"])
-            changed={q["id"] for q in questions}!={q["id"] for q in prev["bank"]}
-            quiet=0 if kept or reset or changed else min(PATIENCE, older.get("quiet_rounds",0)+1)
-            discovery_audit.update(kept=kept,quiet_rounds=quiet)
-            old_ids=[q["id"] for q in prev["bank"]]
-            by_id={q["id"]:q for q in questions}
-            old_profile=prev["options"]["discovery"]["profile"]
-            same_scorer=prev.get("scorer",scorer if old_profile!="openai" else None)==scorer
-            if set(by_id)==set(old_ids) and prev["options"]==opts and (same_scorer or not old_ids):
-                # No new semantic bank: save the exploration audit, not a
-                # gratuitously recomputed and retitled copy of the same map.
-                begin("save","Saving discovery results")
-                frame={**prev,"number":prev["number"]+1,"options":opts,
-                       "bank":[by_id[i] for i in old_ids],"candidate_review":review,
-                       "metrics":{**prev["metrics"],"exploration":discovery_audit}}
-                frame.pop("source_file",None)
-                publish(frames=state["frames"]+[frame],review=None,planning=None,options=opts,view=None)
-                return f"Round {frame['number']} complete. No new validated distinctions kept; map unchanged."
-        begin("score","Preparing to score documents")
+                phases.pause_at("questions")
+                phases.begin("questions","Questions ready for review")
+                return review, True
+        return review, False
+
+    @staticmethod
+    def _reuse_unchanged_map(state, inputs, opts, review, questions, scorer, phases, publish):
+        """Save the attempt and its audit without rebuilding identical coordinates."""
+        audit=review.get("exploration")
+        if audit is None:
+            return None
+        prev=inputs.frame
+        saved=state["frames"][-1]
+        older=(saved.get("candidate_review") or {}).get("exploration") or {}
+        old_ids=[q["id"] for q in prev["bank"]]
+        old_set=set(old_ids)
+        by_id={q["id"]:q for q in questions}
+        kept=sum(bool(q.get("validation",{}).get("accepted")) and q["id"] not in old_set
+                 for q in questions)
+        # Manual decisions and settings changes reset the patience window.
+        reset=prev["options"]!=opts or review.get("profile")!=saved["options"]["discovery"]["profile"]
+        quiet=0 if kept or reset or set(by_id)!=old_set else min(PATIENCE,older.get("quiet_rounds",0)+1)
+        audit.update(kept=kept,quiet_rounds=quiet)
+        old_profile=prev["options"]["discovery"]["profile"]
+        same_scorer=prev.get("scorer",scorer if old_profile!="openai" else None)==scorer
+        if set(by_id)!=old_set or prev["options"]!=opts or (old_ids and not same_scorer):
+            return None
+        phases.begin("save","Saving discovery results")
+        frame={**prev,"number":prev["number"]+1,"options":opts,"bank":[by_id[i] for i in old_ids],
+               "candidate_review":review,"metrics":{**prev["metrics"],"exploration":audit}}
+        frame.pop("source_file",None)
+        publish(frames=state["frames"]+[frame],review=None,planning=None,options=opts,view=None)
+        return f"Round {frame['number']} complete. No new validated distinctions kept; map unchanged."
+
+    def _score_and_save_round(self, state, inputs, docs, opts, review, questions, scorer, phases, publish):
+        prev, seed=inputs.frame, inputs.seed
+        discovery=opts["discovery"]
+        progress=phases.report
+        phases.begin("score","Preparing to score documents")
         if not questions:
             raise ValueError("No questions ready. Promote a candidate or propose a new bank.")
         suite=model_suite(discovery)
         key_value=self.credentials.key(suite.decision.provider)
         bank=[read_question(q) for q in questions]
-        texts=scoring_texts([docs[i] for i in selection])
+        texts=scoring_texts([docs[i] for i in prev["selected"]])
         scores=score(suite,texts,bank,self.cache_path(state),opts["discovery"]["workers"],progress,key=key_value)
-        begin("cluster","Building the updated analysis embedding")
+        phases.begin("cluster","Building the updated analysis embedding")
         features=feature_matrix(scores)
-        layout_matrix=blend(z,features,opts["analysis"]["alpha"])
+        layout_matrix=blend(inputs.reference,features,opts["analysis"]["alpha"])
         analysis=layout(layout_matrix,opts["analysis"],opts["analysis"]["n_components"],seed,progress)
         progress("Updating clusters")
         labels=cluster(analysis,opts["cluster"],progress=progress)
-        begin("map","Building the updated 2D view")
-        visual=display_layout(blend(display_ref,features,opts["analysis"]["alpha"]),opts["display"],seed,progress,labels=labels)
-        begin("save","Updating evaluation and saving the round")
-        metrics=cluster_metrics(labels,old)
-        if mode=="supervised":
-            metrics["evaluation"]=evaluate(x,features,docs,prev,hybrid=z if state.get("reference",{}).get("kind")=="hybrid" else None)
-        if discovery_audit is not None:
-            metrics["exploration"]=discovery_audit
+        phases.begin("map","Building the updated 2D view")
+        visual=display_layout(blend(inputs.display_reference,features,opts["analysis"]["alpha"]),opts["display"],seed,progress,labels=labels)
+        phases.begin("save","Updating evaluation and saving the round")
+        metrics=cluster_metrics(labels,inputs.cluster_labels)
+        if state["filters"]["mode"]=="supervised":
+            metrics["evaluation"]=evaluate(inputs.lexical,features,docs,prev,hybrid=inputs.reference if state.get("reference",{}).get("kind")=="hybrid" else None)
+        if "exploration" in review:
+            metrics["exploration"]=review["exploration"]
         metrics["question_coverage"]=[{"id":q.id,"assessable_fraction":float((np.nan_to_num(features[:,2*j])>=.5).mean())}
                                       for j,q in enumerate(bank)]
+        return self._persist_scored_round(state,inputs,opts,review,questions,scorer,publish,
+                                          visual,analysis,features,labels,metrics)
+
+    @staticmethod
+    def _persist_scored_round(state, inputs, opts, review, questions, scorer, publish,
+                              visual, analysis, features, labels, metrics):
+        prev=inputs.frame
         file=f"frame-{uuid4().hex}.npz"
-        atomic_npz(path/file,display=visual,analysis=analysis,features=features,clusters=labels)
-        prev={**prev,"file":file,"clustered":True,"number":prev["number"]+1,"options":opts,
+        atomic_npz(inputs.path/file,display=visual,analysis=analysis,features=features,clusters=labels)
+        frame={**prev,"file":file,"clustered":True,"number":prev["number"]+1,"options":opts,
               "metrics":metrics,"bank":questions,"candidate_review":review,"scorer":scorer}
-        prev.pop("source_file",None)
-        prev.pop("titles",None)
-        prev.pop("title_failed",None)
-        publish(frames=state["frames"]+[prev],review=None,planning=None,options=opts,view=None)
-        complete=f"Round {prev['number']} complete"
-        if not np.any(labels>=0):
+        frame.pop("source_file",None)
+        frame.pop("titles",None)
+        frame.pop("title_failed",None)
+        publish(frames=state["frames"]+[frame],review=None,planning=None,options=opts,view=None)
+        return frame
+
+    def _finish_round(self, key, state, frame, discovery, phases, publish):
+        complete=f"Round {frame['number']} complete"
+        if not frame["metrics"]["clusters"]:
             return f"{complete}. No clusters to title."
-        begin("titles","Preparing cluster titles")
+        phases.begin("titles","Preparing cluster titles")
         try:
-            self._title_clusters(key,{"round":prev["number"],"discovery":discovery},progress,publish)
+            self._title_clusters(key,{"round":frame["number"],"discovery":discovery},phases.report,publish)
         except Cancelled:
             raise
         except Exception:
             # Titling adds display metadata only. It must not roll back the completed map.
-            publish(frames=state["frames"]+[{**prev,"title_failed":True}])
+            publish(frames=state["frames"]+[{**frame,"title_failed":True}])
             return f"{complete}. Cluster titles could not be saved."
         return complete
 

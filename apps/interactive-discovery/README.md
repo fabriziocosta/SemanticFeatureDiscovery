@@ -48,3 +48,11 @@ Removing a workspace does not remove the input files or the shared scores. To re
 ## Title clusters
 
 After each semantic round, Studio automatically titles the clusters as soon as the new map is saved. Set the number of examples under **Features**. If the model fails, use **Retry titles** in the status strip. There is no separate action to title a normal round. The selected generation model sees a short summary of the questions the cluster generally answers yes or no, plus the chosen number of distinct documents nearest its centroid in the semantic feature space (five by default). It does not receive supplied class labels or source titles. In the **Cluster profiles** panel, inspect yes, no and insufficient-evidence probability shares, missing decisions, and the representative documents. Noise points are not titled. The legend below the plot shows cluster numbers, colors, and full titles together in a responsive grid. Click a cluster to isolate it and again to restore all points. Titles are saved with that round and do not affect clustering, features, or predictions. Hosted generation follows the same consent and credential settings as discovery.
+
+
+## Code map and tests
+
+- Start at `Studio._perform` in `server.py` to follow **Next**: build or load the baseline, prepare analysis, prepare the question review, score and save the completed map, then title its clusters. Each step that writes artifacts or publishes workspace state does so explicitly. A title failure leaves the saved round intact.
+- Start at `propose` in `engine.py` to follow question discovery: plan contrasts, generate candidates, screen or validate them, and suggest merges. This produces a review proposal, not a new map. `exploration.py` owns the unsupervised packet scheduler and held-out checks.
+- The browser tracks both workspace identity and request order. On switching workspaces it clears the old view, and a delayed response cannot update the new workspace even when the same workspace ID is reopened.
+- Run `python -m pytest -q` from the repo root. For the optional browser regressions in `tests/test_studio_browser.py`, install Playwright and Chrome or Chromium. The tests use a temporary local server and do not open personal datasets or call hosted models. Set `SFD_CHROME_PATH` if your browser is in a nonstandard location.
