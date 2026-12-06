@@ -28,6 +28,7 @@ from scipy import sparse
 
 from class_questions import class_question_packets, question_identity
 from credentials import CredentialStore
+from progress_timing import ProgressForecast
 from corpus import MAX_UPLOAD, preview, read_directory, read_tgz, read_zip
 from exploration import PATIENCE
 from engine import (
@@ -623,25 +624,34 @@ class Studio:
         path=self.path(key)
         last=0.
         step=None
-        step_start=first_done=0
+        initial=self.state(key)
+        model_opts=body.get("discovery",initial.get("options",{}).get("discovery"))
+        if not isinstance(model_opts,dict):
+            model_opts={}
+        identity=[model_opts.get("profile","ollama"),model_opts.get("tier","fast"),model_opts.get("workers")]
+        saved_history=initial.get("progress_history") or {}
+        discovery_job=action in {"advance","features","round"}
+        forecast=ProgressForecast(
+            saved_history.get("rounds",[]) if discovery_job and saved_history.get("models")==identity else [],
+            manual_review=discovery_job and model_opts.get("review_questions",False))
         def progress(phase,done=None,total=None, *, overall=None, stage=None, plan=None):
-            nonlocal last,step,step_start,first_done
+            nonlocal last,step
             if stop.is_set():
                 raise Cancelled()
             tick=time.monotonic()
             current=(phase,total,overall)
             if current!=step:
-                step,step_start,first_done=current,tick,done or 0
+                step=current
             elif done not in (None,0,total) and tick-last<.35:
                 return
             last=tick
+            eta,estimates=forecast.report(tick,phase,done,total,stage=stage,plan=plan)
+            now=time.time()
             with self.lock:
                 s=self.state(key)
-                eta=None
-                if action=="display" and total and done is not None and first_done+2<=done<total:
-                    eta=(tick-step_start)*(total-done)/(done-first_done)
                 s["job"].update(phase=phase,done=done,total=total,eta=eta,
-                                elapsed=time.time()-s["job"]["started"])
+                                finish_estimates={scope:now+seconds for scope,seconds in estimates.items() if seconds is not None},
+                                manual_review_eta=forecast.manual_review,elapsed=now-s["job"]["started"])
                 if overall is not None:
                     index,count=overall
                     s["job"].update(phase_index=index,phase_count=count,phases_done=index-1,phase_key=stage,phase_plan=plan)
@@ -656,6 +666,7 @@ class Studio:
         try:
             message=None
             for index in range(completed,count):
+                forecast.begin_round(index,count)
                 target=None if schedule is None else schedule["n_clusters"]+index*schedule["n_clusters_increment"]
                 round_body=body if target is None else {**body,"cluster":{**schedule,"n_clusters":target}}
                 if count>1:
@@ -664,7 +675,7 @@ class Studio:
                         number=s["frames"][-1]["number"]+1 if s["frames"] else 1
                         opening="Starting round" if target is None else f"Target: {counted(target,'cluster')}"
                         s["job"].update(round_index=index+1,discovery_round=number,phase=opening,
-                                        done=None,total=None,eta=None,
+                                        done=None,total=None,eta=None,finish_estimates={},
                                         phase_index=0,phase_count=0,phases_done=0,phase_key=None,phase_plan=[])
                         write_json(path/"state.json",s)
                 try:
@@ -680,6 +691,10 @@ class Studio:
                             batch["cluster_schedule"]=schedule
                         publish(round_batch=batch)
                     break
+                if discovery_job and self.state(key)["frames"]:
+                    forecast.finish_round(time.monotonic())
+                    if forecast.history:
+                        publish(progress_history={"models":identity,"rounds":forecast.history})
                 if self.state(key)["frames"]:
                     completed_frame=self.state(key)["frames"][-1]
                     winding=(completed_frame.get("candidate_review") or {}).get("exploration") or {}

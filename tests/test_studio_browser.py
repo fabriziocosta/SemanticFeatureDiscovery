@@ -300,6 +300,8 @@ def test_progress_info_explains_live_round_phase_and_step(studio_browser,width):
              phase_key="score",phase_index=4,phase_count=8,phases_done=3,done=24,total=313,
              phase_plan=["baseline","prepare","questions","score","cluster","map","save","titles"],
              phase="Scoring documents · 8 questions × 313 documents")
+    start=page.evaluate("Date.now()/1000")
+    job["finish_estimates"]={scope:start+seconds for scope,seconds in {"batch":172800,"round":7200,"step":600}.items()}
     page.evaluate("job => renderJob(job)",job)
     position=page.locator("#phase-position")
     operation=page.locator("#phase-operation")
@@ -334,6 +336,10 @@ def test_progress_info_explains_live_round_phase_and_step(studio_browser,width):
     if width==1440:
         assert steps.locator("li").first.bounding_box()["y"]==steps.locator("li").last.bounding_box()["y"]
     assert "24 of 313 complete" in dialog.inner_text()
+    rows=dialog.locator(".job-estimate").all_text_contents()
+    assert len(rows)==3 and all(" finishes " in row for row in rows)
+    assert "2 days" in rows[0] and "2 hr" in rows[1] and "10 min" in rows[2]
+    assert [row.split(":")[0] for row in rows]==["Batch ETA","Round ETA","Step ETA"]
     box=dialog.bounding_box()
     assert box["x"]+box["width"]/2==pytest.approx(width/2,abs=1)
     page.evaluate("job => renderJob(job)",{**job,"done":48})
@@ -421,6 +427,7 @@ def test_map_toolbar_stays_visible_past_the_map(studio_browser,width):
     map_box=page.locator("#map-card").bounding_box()
     assert before["x"]==pytest.approx(map_box["x"],abs=1)
     assert before["width"]==pytest.approx(map_box["width"],abs=1)
+    right=page.locator(".controls")
     page.evaluate("""() => {
         document.getElementById('bank-card').open=true;
         document.getElementById('questions').style.minHeight='1200px';
@@ -430,5 +437,9 @@ def test_map_toolbar_stays_visible_past_the_map(studio_browser,width):
     after=toolbar.bounding_box()
     assert after["y"]==pytest.approx(before["y"],abs=1)
     assert after["y"]+after["height"]<760
+    if width==1440:
+        sidebar_after=right.bounding_box()
+        assert sidebar_after["y"]==pytest.approx(page.locator("#document").bounding_box()["y"],abs=1)
+        assert sidebar_after["y"]+sidebar_after["height"]<=760
     page.locator("#open-setup").click()
     assert toolbar.is_hidden()

@@ -360,10 +360,34 @@ function jobSequence(kind, labels, current, completed){
   }
   return list;
 }
-function jobDetailSection(title,description,sequence=null){
+function remainingTime(seconds){
+  const units=[[86400,'day'],[3600,'hour'],[60,'minute'],[1,'second']];
+  const [scale,unit]=units.find(([divisor])=>seconds>=divisor)??units.at(-1);
+  return new Intl.NumberFormat(undefined,{style:'unit',unit,unitDisplay:'short',
+    maximumFractionDigits:scale===1?0:1}).format(scale===1?Math.ceil(seconds):seconds/scale);
+}
+function estimatedFinish(job,scope,now=new Date()){
+  if(job.status!=='running')return '';
+  const timestamp=job.finish_estimates?.[scope];
+  const seconds=timestamp-now.getTime()/1000;
+  if(!(seconds>0))return job.manual_review_eta&&scope!=='step'?'Unavailable with review pauses':'Not enough timing data yet';
+  const finish=new Date(timestamp*1000);
+  const time={hour:'numeric',minute:'2-digit',...(seconds<60?{second:'2-digit'}:{})};
+  const format=finish.toDateString()===now.toDateString()?time:{
+    month:'short',day:'numeric',...(finish.getFullYear()!==now.getFullYear()?{year:'numeric'}:{}),...time
+  };
+  return `~${remainingTime(seconds)} left · finishes ${new Intl.DateTimeFormat(undefined,format).format(finish)}`;
+}
+function jobDetailSection(title,description,sequence=null,eta=null){
   const row=el('li');row.append(el('h3',title));
   if(sequence)row.append(sequence);
   if(description)row.append(el('p',description));
+  if(eta?.[1]){
+    const estimate=el('p',undefined,'clock-history');
+    estimate.className='job-estimate';
+    estimate.append(el('strong',eta[0]+':'),document.createTextNode(' '+eta[1]));
+    row.append(estimate);
+  }
   return row;
 }
 function renderJobDetails(){
@@ -379,17 +403,20 @@ function renderJobDetails(){
   const hasRounds=total>0||job.discovery_round>0||['advance','features','round'].includes(job.action);
   const rounds=hasRounds?jobSequence('Round',Array(total||1).fill(null),index,index-1):null;
   const outer=jobDetailSection(`${jobActions[job.action]??'Studio job'}${round}${batchLabel}`,
-    hasRounds?`${result}. Each round can update the questions, clusters, and map.`:`${result}.`,rounds);
+    hasRounds?`${result}. Each round can update the questions, clusters, and map.`:`${result}.`,rounds,
+    [hasRounds?'Batch ETA':'Job ETA',estimatedFinish(job,'batch')]);
   const plan=jobStepPlan(job).map(id=>jobStageDescriptions[id]?.[0]??'');
   const phaseIndex=job.phase_index??0;
   const step=jobStageDescriptions[job.phase_key];
   const middle=jobDetailSection('Steps',
     step?.[1]??(starting?'Studio is starting this job.':'Each step describes a part of the current job.'),
-    plan.length?jobSequence('Step',plan,phaseIndex,job.phases_done??0):null);
+    plan.length?jobSequence('Step',plan,phaseIndex,job.phases_done??0):null,
+    [hasRounds?'Round ETA':'Job ETA',estimatedFinish(job,'round')]);
   const measured=busy&&job.total>0&&Number.isFinite(job.done);
   const detail=measured?`${Math.floor(job.done).toLocaleString()} of ${job.total.toLocaleString()} complete.`:
     busy?'This step has no measured completion count yet.':state?.review?'Choose Finish round when you’re ready to continue.':'';
-  const inner=jobDetailSection(busy?'Current operation':'Last update',[job.phase,detail].filter(Boolean).join(' · '));
+  const inner=jobDetailSection(busy?'Current operation':'Last update',[job.phase,detail].filter(Boolean).join(' · '),
+    null,['Step ETA',estimatedFinish(job,'step')]);
   $('job-details-list').replaceChildren(outer,middle,inner);
 }
 function renderJob(job,starting=false){
