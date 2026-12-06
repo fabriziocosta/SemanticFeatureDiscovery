@@ -73,6 +73,9 @@ def test_unsupervised_batch_preserves_map_and_stops_after_no_gain(tmp_path, modu
     def propose(path, frame, docs, opts, mode, audit, progress, credentials, cache):
         return {"questions":[],"merges":[],"profile":opts["discovery"]["profile"],"mode":mode,
                 "exploration":{"packets":[],"proposed":1,"validated":0}}
+    from types import SimpleNamespace
+    monkeypatch.setattr(server,"model_suite",lambda _:SimpleNamespace(
+        embedding=SimpleNamespace(provider="ollama"),embed_documents=lambda texts,**kw:np.eye(len(texts))))
     monkeypatch.setattr(server,"propose",propose)
     monkeypatch.setattr(server,"score",lambda *a,**kw:pytest.fail("An unchanged bank should not be rescored"))
     studio.start(key,"advance",{"round_count":5,"analysis":{"reference_kind":"lexical"}})

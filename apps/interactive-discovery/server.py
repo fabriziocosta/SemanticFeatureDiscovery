@@ -575,13 +575,17 @@ class Studio:
                 defaults=s.get("options",{})
                 analysis=validated("analysis",body.get("analysis",defaults.get("analysis")))
                 discovery=validated("discovery",body.get("discovery",defaults.get("discovery")))
-                changed_reference=reference_signature(analysis,discovery)!=s.get("reference")
+                changed_reference=(reference_signature(analysis,discovery)!=s.get("reference")
+                                   or not (path/"reference.npz").is_file())
             if s["frames"] and (action=="baseline" or changed_filters or changed_reference):
                 # Carry current choices into the new snapshot when the request omits them.
                 body={**s.get("options",{}),"filters":s.get("filters"),**body}
                 s=self.new(s["name"],[],s["warnings"],source=path)
                 key=s["id"]
                 path=self.path(key)
+            if action in {"features","round"} and s["frames"] and (
+                    (s.get("reference") or {}).get("kind")!="hybrid" or not (path/"reference.npz").is_file()):
+                raise ValueError("Choose Next to start a new run with TF-IDF and document embeddings.")
             completed=0
             schedule=None
             if action=="advance":
@@ -883,18 +887,16 @@ class Studio:
         progress(f"Building TF-IDF for {counted(len(selection),'included document')}")
         x=init_reference(path,docs,selection,summary["train"],supervised,filters["seed"])
         signature=reference_signature(opts["analysis"],opts["discovery"])
-        embedded=None
-        if signature["kind"]=="hybrid":
-            embedding_phase=f"Embedding {len(selection):,} documents for the baseline"
-            progress(embedding_phase)
-            suite=model_suite(opts["discovery"])
-            cache=self.cache_path(state)
-            embedded=suite.embed_documents(
-                [docs[i]["text"] for i in selection],
-                cache_path=cache.with_name(cache.stem+"-document-embeddings.sqlite"),
-                api_key=self.credentials.key(suite.embedding.provider),
-                progress=lambda done,total: progress(embedding_phase,done,total),
-            )
+        embedding_phase=f"Embedding {len(selection):,} documents for the baseline"
+        progress(embedding_phase)
+        suite=model_suite(opts["discovery"])
+        cache=self.cache_path(state)
+        embedded=suite.embed_documents(
+            [docs[i]["text"] for i in selection],
+            cache_path=cache.with_name(cache.stem+"-document-embeddings.sqlite"),
+            api_key=self.credentials.key(suite.embedding.provider),
+            progress=lambda done,total: progress(embedding_phase,done,total),
+        )
         progress(f"Reducing the baseline for {counted(len(selection),'document')} with SVD")
         train=set(summary["train"])
         fit_rows=[j for j,i in enumerate(selection) if not supervised or i in train]
@@ -909,7 +911,7 @@ class Studio:
                "seed":filters["seed"],"train":summary["train"],"test":summary["test"],
                "test_original":summary["test_original"],"metrics":{},"options":opts}
         if supervised:
-            frame["metrics"]["evaluation"]=evaluate(x,empty,docs,frame,hybrid=z if embedded is not None else None)
+            frame["metrics"]["evaluation"]=evaluate(x,empty,docs,frame,hybrid=z)
         publish(frames=[frame],filters=filters,summary=summary,options=opts,view=None,reference=signature)
 
     @staticmethod
@@ -1035,8 +1037,7 @@ class Studio:
         reset=saved["options"]!=opts or review.get("profile")!=saved["options"]["discovery"]["profile"]
         quiet=0 if kept or reset or set(by_id)!=old_set else min(PATIENCE,older.get("quiet_rounds",0)+1)
         audit.update(kept=kept,quiet_rounds=quiet)
-        old_profile=prev["options"]["discovery"]["profile"]
-        same_scorer=prev.get("scorer",scorer if old_profile!="openai" else None)==scorer
+        same_scorer=prev.get("scorer")==scorer
         if (set(by_id)!=old_set or saved["options"]!=opts or prev["file"]!=saved["file"]
                 or (old_ids and not same_scorer)):
             return None
@@ -1054,15 +1055,16 @@ class Studio:
         documents=counted(len(prev["selected"]),"document")
         question_count=counted(len(questions),"question")
         phases.begin("score",f"Preparing to score {question_count} × {documents}")
-        if not questions:
-            raise ValueError("No questions ready. Promote a candidate or propose a new bank.")
-        suite=model_suite(discovery)
-        key_value=self.credentials.key(suite.decision.provider)
         bank=[read_question(q) for q in questions]
-        texts=scoring_texts([docs[i] for i in prev["selected"]])
-        scores=score(suite,texts,bank,self.cache_path(state),opts["discovery"]["workers"],progress,key=key_value)
+        if bank:
+            suite=model_suite(discovery)
+            key_value=self.credentials.key(suite.decision.provider)
+            texts=scoring_texts([docs[i] for i in prev["selected"]])
+            scores=score(suite,texts,bank,self.cache_path(state),discovery["workers"],progress,key=key_value)
+            features=feature_matrix(scores)
+        else:
+            features=np.empty((len(prev["selected"]),0))
         phases.begin("cluster",f"Updating the analysis embedding for {documents}")
-        features=feature_matrix(scores)
         layout_matrix=blend(inputs.reference,features,opts["analysis"]["alpha"])
         analysis=layout(layout_matrix,opts["analysis"],opts["analysis"]["n_components"],seed,progress)
         labels=cluster(analysis,opts["cluster"],progress=progress)
@@ -1103,7 +1105,7 @@ class Studio:
 
     def _finish_round(self, key, state, frame, discovery, phases, publish, *, complete=None):
         complete=self._round_summary(complete or f"Round {frame['number']} complete",frame)
-        if not frame["metrics"]["clusters"]:
+        if not frame["bank"] or not frame["metrics"]["clusters"]:
             return complete
         phases.begin("titles",f"Preparing titles for {counted(frame['metrics']['clusters'],'cluster')}")
         try:

@@ -9,7 +9,7 @@ const palettes = {
  turbo:['#30123b','#3f9bfd','#77fe69','#fac626','#c92903','#4962dc','#18d5cc','#b6f536','#f36b19','#7a0403','#4657c9','#c8ef34']
 };
 const labels = {n_msts:'Spanning trees',gravity_strength:'Gravity strength',mean_shift_iterations:'Mean-shift iterations',
- n_epochs:'Optimisation epochs',num_tries:'Num tries',n_components:'IMSTE output dimensions',mst_neighbors:'MST neighbors',reference_components:'SVD components per block',reference_kind:'Baseline representation',alpha:'Question weight (α)',
+ n_epochs:'Optimisation epochs',num_tries:'Num tries',n_components:'IMSTE output dimensions',mst_neighbors:'MST neighbors',reference_components:'SVD components per block',alpha:'Question weight (α)',
  algorithm:'Method',n_clusters:'Number of clusters',n_clusters_increment:'Cluster increment',mst_min_size:'Minimum cluster size',min_cluster_size:'Min cluster size',min_samples:'Min samples',cluster_selection_method:'Selection method',workers:'Workers',
  question_cap:'Question cap',packets:'Comparison packets',questions_per_packet:'Questions per packet',
  merge_threshold:'Merge cosine threshold'};
@@ -56,10 +56,10 @@ function notify(text,error=false,{setupProgress=false}={}){
 function action(id,fn){$(id).addEventListener('click',()=>Promise.resolve().then(fn).catch(e=>notify(e.message,true)));}
 function field(section,k,value){
   const node=el('label',labels[k]??k);
-  const choices={cluster_selection_method:[['eom','eom'],['leaf','leaf']],algorithm:[['hdbscan','HDBSCAN'],['mst','MST cut'],['density_tree','Density tree']],reference_kind:[['hybrid','TF-IDF + text embeddings'],['lexical','TF-IDF only']]};
+  const choices={cluster_selection_method:[['eom','eom'],['leaf','leaf']],algorithm:[['hdbscan','HDBSCAN'],['mst','MST cut'],['density_tree','Density tree']]};
   const input=choices[k]?el('select'):el('input');
   input.id=`${section}-${k}`;
-  if(['reference_kind','reference_components'].includes(k))input.setAttribute('aria-describedby','reference-components-help');
+  if(k==='reference_components')input.setAttribute('aria-describedby','reference-components-help');
   if(choices[k]) for(const [value,name] of choices[k])input.add(new Option(name,value));
   else{input.type='number';input.step=Number.isInteger(value)&&!['gravity_strength','merge_threshold'].includes(k)?'1':'.01';}
   if(['n_clusters','mst_min_size'].includes(k)){input.min=1;input.max=25000;input.required=true;}
@@ -103,7 +103,7 @@ function copyForm(section, values){
   }
 }
 function readForm(section) {
-  return Object.fromEntries(Object.entries(config.defaults[section]).map(([k,v])=>{
+  return Object.fromEntries(Object.entries(config.defaults[section]).filter(([k])=>k!=='reference_kind').map(([k,v])=>{
     const input=section==='filters'||['allow_hosted','review_questions','title_representatives'].includes(k)?$(k):$(`${section}-${k}`);
     if(section==='discovery'&&k==='profile')return [k,currentProvider()];
     if(section==='discovery'&&k==='tier')return [k,$('tier').value];
@@ -1279,7 +1279,7 @@ async function init(){
     observer.observe($('plot'));observer.observe($('comparison'));
   }
   for(const section of ['display','analysis','cluster','discovery'])for(const [k,v] of Object.entries(config.defaults[section]))
-    if(!['profile','tier','allow_hosted','review_questions','title_representatives'].includes(k))$(`${section}-fields`).append(field(section,k,v));
+    if(!['profile','tier','allow_hosted','review_questions','title_representatives','reference_kind'].includes(k))$(`${section}-fields`).append(field(section,k,v));
   $('cluster-algorithm').addEventListener('change',syncClusterMethod);
   syncClusterMethod();
   action('job-info',()=>{

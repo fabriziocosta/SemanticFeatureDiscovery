@@ -100,6 +100,8 @@ def validated(section, custom=None):
                        "reference_kind":{"hybrid","lexical"},"algorithm":{"hdbscan",*TREE_METHODS},"profile":set(PROFILES),"tier":{"fast","accurate"}}.items():
         if k in out and (not isinstance(out[k], str) or out[k] not in allowed):
             raise ValueError(f"Invalid {k}.")
+    if section=="analysis":
+        out["reference_kind"]="hybrid"  # Accept the old lexical setting without using it for new work.
     if section=="discovery" and "workers" not in custom:
         out["workers"]=MODEL_WORKERS[out["profile"]][out["tier"]]
     if section=="filters" and out["max_words"] and out["max_words"]<out["min_words"]:
@@ -155,10 +157,10 @@ def lexical_reference(x, components, seed, fit_rows=None):
     return normalize(TruncatedSVD(n_components=k,random_state=seed).fit(fit).transform(x))
 
 
-def make_reference(x, components, seed, fit_rows, embedded=None):
+def make_reference(x, components, seed, fit_rows, embedded):
     """Fit independent SVDs on the same rows, then give both blocks equal norm."""
     fit_rows = np.asarray(fit_rows, dtype=int)
-    blocks = (x,) if embedded is None else (x, embedded)
+    blocks = (x, embedded)
     width = min(components, len(fit_rows), *(block.shape[1] for block in blocks))
     def reduce(block):
         if block.shape[1] == 1:
@@ -171,29 +173,27 @@ def make_reference(x, components, seed, fit_rows, embedded=None):
 
 def reference_signature(analysis, discovery):
     """Changing these settings starts a new baseline, not an in-place rewrite."""
-    signature={"kind":analysis["reference_kind"],"components_per_block":analysis["reference_components"]}
-    if signature["kind"]=="hybrid":
-        profile=discovery["profile"]
-        signature.update(provider=profile,model=MODEL_PRESETS[profile][discovery.get("tier", "fast")]["embedding"])
-    return signature
+    profile=discovery["profile"]
+    return {"kind":"hybrid","components_per_block":analysis["reference_components"],
+            "provider":profile,"model":MODEL_PRESETS[profile][discovery.get("tier", "fast")]["embedding"]}
 
 
 def blend(ref, features, alpha=.5):
-    """Give questions alpha of total squared L2 norm on average.
+    """Keep both blocks, giving questions alpha of average squared L2 norm.
 
-    RMS-normalize the two blocks before concatenation so the question
-    count or score variance cannot overwrite the intended weighting.
+    A zero-weight block contributes no distance, but retains its columns.
+    If there is no variation in the answers yet, use the text baseline.
     """
-    if alpha == 0 or not features.shape[1]:
+    if not features.shape[1]:
         return ref
     clean = np.where(np.isfinite(features),features,0.)
     clean = clean - clean.mean(axis=0)
     answer_norm=np.sqrt(np.mean(np.sum(clean**2,axis=1)))
-    if answer_norm <= 1e-8:
-        return ref
+    if alpha == 0 or answer_norm <= 1e-8:
+        return np.column_stack((ref,np.zeros_like(clean)))
     reference_norm=np.sqrt(np.mean(np.sum(ref.astype(float)**2,axis=1)))
-    if alpha == 1 or reference_norm <= 1e-8:
-        return clean/answer_norm
+    if reference_norm <= 1e-8:
+        return np.column_stack((np.zeros_like(ref),clean/answer_norm))
     return np.column_stack((np.sqrt(1-alpha)*ref/reference_norm,
                             np.sqrt(alpha)*clean/answer_norm))
 
@@ -646,11 +646,13 @@ def propose(path, current, docs, opts, mode, audit, progress, credentials, cache
     try:
         plan=_plan_question_comparisons(path,current,docs,opts,mode,progress)
     except InsufficientComparisonExamples:
-        if not any(q["status"]=="ready" for q in bank.values()):
+        has_ready=any(q["status"]=="ready" for q in bank.values())
+        if not has_ready and not current["bank"]:
             raise
+        source="Using your question bank." if has_ready else "Using the text baseline alone."
         return {**details,"questions":[*bank.values(),*removed],"merges":[],"screen_count":0,
                 "validation_count":0,
-                "notice":"Not enough comparison examples for automatic discovery. Using your question bank.",
+                "notice":f"Not enough comparison examples for automatic discovery. {source}",
                 **({"exploration":{"packets":[],"proposed":0,"validated":0}} if mode=="unsupervised" else {})}
 
     texts=scoring_texts([docs[i] for i in current["selected"]])

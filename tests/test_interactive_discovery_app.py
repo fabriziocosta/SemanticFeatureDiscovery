@@ -109,7 +109,9 @@ def test_saved_workflow_review_and_reclustering(tmp_path, monkeypatch, modules):
             return np.random.default_rng(1).normal(size=(len(texts),70))
     monkeypatch.setattr(engine,"model_suite",lambda _:Suite())
     monkeypatch.setattr(server,"model_suite",lambda _:Suite())
+    layout_inputs=[]
     def layout(x,settings,n,seed,progress):
+        layout_inputs.append((n,x.copy()))
         progress("fake layout")
         return np.column_stack([np.arange(len(x)),*[np.zeros(len(x)) for _ in range(n-1)]])
     monkeypatch.setattr(server,"layout",layout)
@@ -152,7 +154,8 @@ def test_saved_workflow_review_and_reclustering(tmp_path, monkeypatch, modules):
             time.sleep(.02)
         pytest.fail("Job did not finish.")
 
-    options={"filters":{"mode":"supervised"},"discovery":{"rounds":1,"question_cap":3}}
+    options={"filters":{"mode":"supervised"},"analysis":{"reference_kind":"lexical"},
+             "discovery":{"rounds":1,"question_cap":3}}
     baseline=run("baseline",options)
     assert not baseline["frames"][0]["clustered"] and not calls
     assert baseline["reference"]["kind"]=="hybrid"
@@ -178,7 +181,12 @@ def test_saved_workflow_review_and_reclustering(tmp_path, monkeypatch, modules):
     studio.review(key,{"action":"remove","id":other.id})
     estimate=studio.estimate(key,{"question_cap":3})
     assert estimate["cached"]>0 and estimate["new"]>0
+    layout_inputs.clear()
     complete=run("round",{})
+    assert {n for n,_ in layout_inputs}=={2,3}
+    for _,matrix in layout_inputs:
+        assert matrix.shape==(28,42)  # 20 TF-IDF, 20 embedding, two for the one retained question.
+        assert all(np.any(matrix[:,a:b]) for a,b in [(0,20),(20,40),(40,42)])
     assert len(complete["frames"])==2
     assert phase_history==[(i,7,i-1) for i in range(1,8)]
     assert complete["job"]["phases_done"]==7
@@ -689,8 +697,8 @@ def test_studio_tiers_choose_embeddings_and_honor_hosted_consent(modules):
     assert strong.embedding_model=="embeddinggemma-2:740m"
     assert engine.reference_signature(analysis, fast)["model"]=="qwen3-embedding:0.6b"
     assert engine.reference_signature(analysis, accurate)["model"]==strong.embedding_model
-    lexical={**analysis,"reference_kind":"lexical"}
-    assert engine.reference_signature(lexical, fast)==engine.reference_signature(lexical, accurate)
+    legacy=engine.validated("analysis",{"reference_kind":"lexical"})
+    assert engine.reference_signature(legacy,fast)==engine.reference_signature(analysis,fast)
     for provider in ("openai","openrouter"):
         settings={"profile":provider,"tier":"accurate"}
         with pytest.raises(ValueError,match="hosted"):
@@ -707,15 +715,17 @@ def test_alpha_controls_squared_norm_not_block_dimensions(modules):
     _, engine, _, _=modules
     ref=np.array([[7.,2.],[3.,1.],[1.,4.]])
     answers=np.tile([[.2],[.8],[.4]],(1,30))
-    for alpha in (.5,.9):
+    for alpha in (.5,.9,1):
         x=engine.blend(ref,answers,alpha)
         assert np.mean(np.sum(x[:,2:]**2,axis=1))==pytest.approx(alpha)
         assert np.mean(np.sum(x[:,:2]**2,axis=1))==pytest.approx(1-alpha)
     assert engine.validated("analysis")["alpha"]==.5
-    assert np.array_equal(engine.blend(ref,answers,0),ref)
-    assert engine.blend(ref,answers,1).shape==answers.shape
+    unweighted=engine.blend(ref,answers,0)
+    np.testing.assert_array_equal(unweighted[:,:2],ref)
+    assert unweighted.shape==(len(ref),ref.shape[1]+answers.shape[1])
+    assert not unweighted[:,2:].any()
     assert np.array_equal(engine.blend(ref,answers[:,:0],1),ref)
-    assert np.array_equal(engine.blend(ref,np.ones_like(answers),1),ref)
+    np.testing.assert_array_equal(engine.blend(ref,np.ones_like(answers),1),unweighted)
     with pytest.raises(ValueError,match="alpha"):
         engine.validated("analysis",{"alpha":1.01})
     assert engine.reference_signature(engine.validated("analysis",{"alpha":.9}),engine.validated("discovery"))==engine.reference_signature(engine.validated("analysis"),engine.validated("discovery"))
@@ -774,21 +784,39 @@ def test_seed_question_is_used_in_first_round_without_eligible_packets(tmp_path,
     monkeypatch.setattr(server,"layout",layout)
     monkeypatch.setattr(server,"cluster",lambda x,opts,**kw:np.arange(len(x))%3)
     monkeypatch.setattr(engine,"model_suite",lambda _:pytest.fail("Sparse groups should use the seed bank"))
-    monkeypatch.setattr(server,"model_suite",lambda _:SimpleNamespace(decision=SimpleNamespace(provider="ollama")))
+    provider=SimpleNamespace(provider="ollama")
+    monkeypatch.setattr(server,"model_suite",lambda _:SimpleNamespace(decision=provider,embedding=provider,
+        embed_documents=lambda texts,**kw:np.eye(len(texts))))
+    bank_calls=[]
     def score(suite,texts,bank,*a,**k):
-        assert [q.id for q in bank]==[seed]
-        return np.tile([.8,.1,.1],(len(texts),1,1))
+        bank_calls.append([q.id for q in bank])
+        return np.tile([.8,.1,.1],(len(texts),len(bank),1))
     monkeypatch.setattr(server,"score",score)
     monkeypatch.setattr(studio,"_title_clusters",lambda *a,**k:None)
-    studio.start(key,"advance",{"analysis":{"reference_kind":"lexical","alpha":.9}})
-    for _ in range(400):
-        s=studio.state(key)
-        if s["job"]["status"] not in {"running","cancelling"}: break
-        time.sleep(.02)
-    assert s["job"]["status"]=="complete",s["job"]
-    frame=s["frames"][-1]
+    def advance(**body):
+        studio.start(key,"advance",body)
+        for _ in range(400):
+            state=studio.state(key)
+            if state["job"]["status"] not in {"running","cancelling"}: break
+            time.sleep(.02)
+        assert state["job"]["status"]=="complete",state["job"]
+        return state["frames"][-1]
+
+    frame=advance(analysis={"reference_kind":"lexical","alpha":.9})
     assert frame["number"]==1 and frame["bank"][0]["id"]==seed
     assert frame["options"]["analysis"]["alpha"]==.9
+    original_baseline=(studio.path(key)/"reference.npz").read_bytes()
+    edited=studio.review(key,{"action":"edit","id":seed,"text":"Is garden design the main topic?"})
+    replacement=next(q["id"] for q in edited["next_questions"].values() if q["status"]=="ready")
+    next_frame=advance()
+    assert next_frame["number"]==2 and [q["id"] for q in next_frame["bank"]]==[replacement]
+    assert bank_calls==[[seed],[replacement]]
+    assert (studio.path(key)/"reference.npz").read_bytes()==original_baseline
+    studio.review(key,{"action":"use","id":replacement,"use":False})
+    no_questions=advance()
+    assert no_questions["number"]==3 and no_questions["bank"]==[]
+    assert bank_calls==[[seed],[replacement]]
+    assert (studio.path(key)/"reference.npz").read_bytes()==original_baseline
 
 
 @pytest.mark.parametrize("review_pending",[False,True])
