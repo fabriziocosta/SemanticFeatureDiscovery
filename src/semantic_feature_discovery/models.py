@@ -117,6 +117,11 @@ def generate_questions(client, examples, *, limit=12, model=None, mode="supervis
         ),
         "between_groups": "Distinguish the neighbouring groups by recurring differences.",
         "within_group": "Hold the parent theme fixed; distinguish concrete, recurring differences.",
+        "blind_spot": (
+            "These examples come from the same broad group, and the existing questions do not "
+            "capture all of their differences. Hold the topic fixed. Seek a recurring difference "
+            "in purpose, mechanism, reasoning or evidence, not a synonym for the shared theme."
+        ),
     }
     if mode not in objectives or not 1 <= limit <= 100 or not examples:
         raise ValueError("Provide discovery examples, a valid mode and a limit in [1, 100].")

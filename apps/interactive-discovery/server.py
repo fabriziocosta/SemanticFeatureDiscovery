@@ -25,6 +25,7 @@ from scipy import sparse
 
 from credentials import CredentialStore
 from corpus import MAX_UPLOAD, preview, read_directory, read_tgz, read_zip
+from exploration import PATIENCE
 from engine import (
     DEFAULTS, PROFILES, atomic_npz, bank_selection, blend, cluster, cluster_metrics, cluster_parameters,
     display_layout, evaluate, init_reference, layout, lexical_reference, load_json, make_reference, model_suite, propose,
@@ -532,6 +533,13 @@ class Studio:
                     if count>1:
                         publish(round_batch={"count":count,"completed":index})
                     break
+                if self.state(key)["frames"]:
+                    completed_frame=self.state(key)["frames"][-1]
+                    winding=(completed_frame.get("candidate_review") or {}).get("exploration") or {}
+                    if winding.get("quiet_rounds",0)>=PATIENCE and index+1<count:
+                        message=(f"Paused after {index+1} of {count} rounds: "
+                                 f"no new validated distinctions kept for {PATIENCE} rounds.")
+                        break
             status,msg="complete",message or "Ready"
         except Cancelled:
             status,msg="cancelled","Cancelled; the previous completed map is still available."
@@ -739,12 +747,34 @@ class Studio:
                     phase_plan=phase_plan[:phase_plan.index("questions")+1]
                     begin("questions","Questions ready for review")
                 return "Questions ready for review"
-        begin("score","Preparing to score documents")
-        suite=model_suite(opts["discovery"])
-        key_value=self.credentials.key(suite.decision.provider)
         questions=bank_selection(review["questions"],opts["discovery"]["question_cap"])
+        discovery_audit=review.get("exploration")
+        if discovery_audit is not None:
+            older=(state["frames"][-1].get("candidate_review") or {}).get("exploration") or {}
+            kept=sum(bool(q.get("validation",{}).get("accepted")) and q["id"] not in
+                     {p["id"] for p in prev["bank"]} for q in questions)
+            # Manual decisions and settings changes reset the patience window.
+            reset=prev["options"]!=opts or (review.get("profile")!=state["frames"][-1]["options"]["discovery"]["profile"])
+            changed={q["id"] for q in questions}!={q["id"] for q in prev["bank"]}
+            quiet=0 if kept or reset or changed else min(PATIENCE, older.get("quiet_rounds",0)+1)
+            discovery_audit.update(kept=kept,quiet_rounds=quiet)
+            old_ids=[q["id"] for q in prev["bank"]]
+            by_id={q["id"]:q for q in questions}
+            if set(by_id)==set(old_ids) and prev["options"]==opts:
+                # No new semantic bank: save the exploration audit, not a
+                # gratuitously recomputed and retitled copy of the same map.
+                begin("save","Saving discovery results")
+                frame={**prev,"number":prev["number"]+1,"options":opts,
+                       "bank":[by_id[i] for i in old_ids],"candidate_review":review,
+                       "metrics":{**prev["metrics"],"exploration":discovery_audit}}
+                frame.pop("source_file",None)
+                publish(frames=state["frames"]+[frame],review=None,planning=None,options=opts,view=None)
+                return f"Round {frame['number']} complete. No new validated distinctions kept; map unchanged."
+        begin("score","Preparing to score documents")
         if not questions:
             raise ValueError("No questions ready. Promote a candidate or propose a new bank.")
+        suite=model_suite(discovery)
+        key_value=self.credentials.key(suite.decision.provider)
         bank=[read_question(q) for q in questions]
         texts=scoring_texts([docs[i] for i in selection])
         scores=score(suite,texts,bank,self.cache_path(state),opts["discovery"]["workers"],progress,key=key_value)
@@ -760,6 +790,8 @@ class Studio:
         metrics=cluster_metrics(labels,old)
         if mode=="supervised":
             metrics["evaluation"]=evaluate(x,features,docs,prev,hybrid=z if state.get("reference",{}).get("kind")=="hybrid" else None)
+        if discovery_audit is not None:
+            metrics["exploration"]=discovery_audit
         metrics["question_coverage"]=[{"id":q.id,"assessable_fraction":float((np.nan_to_num(features[:,2*j])>=.5).mean())}
                                       for j,q in enumerate(bank)]
         file=f"frame-{uuid4().hex}.npz"

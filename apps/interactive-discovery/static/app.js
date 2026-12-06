@@ -332,7 +332,10 @@ function renderBank(busy){
       edit.setAttribute('aria-label','Edit question');edit.disabled=busy;edit.onclick=()=>openQuestionEditor(q);
       actions.append(toggle,edit);card.append(actions);
     }
-    article.append(head,el('small',`${q.origin??'retained'} · utility ${(+q.utility||0).toFixed(3)}`),el('p',q.decision_rule));
+    const origin=({between_groups:'Boundary',within_group:'Within cluster',blind_spot:'Blind spot'})[q.origin]??q.origin??'Retained';
+    const proof=q.validation;
+    const detail=proof?`${proof.reason}${Number.isFinite(proof.gain)?` · held-out gain ${proof.gain.toFixed(3)}`:""}`:`utility ${(+q.utility||0).toFixed(3)}`;
+    article.append(head,el('small',`${origin} · ${detail}`),el('p',q.decision_rule));
     if(q.yes_ids?.length || q.no_ids?.length){
       const evidence=el('div');
       evidence.className='question-evidence';
@@ -665,6 +668,12 @@ function renderMetrics(m={}){
   $('metrics-title').textContent=counts?counts+(m.evaluation?' · Evaluation':' · Details'):'Round metrics';
 
   if(m.clusters!==undefined)dst.append(el('p',`${m.clusters} clusters · ${(m.coverage*100).toFixed(1)}% assigned${m.transition_ari===undefined?'':` · transition ARI ${m.transition_ari.toFixed(3)}`}`));
+  if(m.exploration){
+    const x=m.exploration, names={between_groups:'boundary',within_group:'within-cluster',blind_spot:'blind spot'};
+    const lanes=Object.keys(names).map(lane=>[names[lane],x.packets.filter(p=>p.lane===lane).length]);
+    dst.append(el('p',`Discovery: ${x.kept} new distinctions kept · ${x.validated} validated · ${x.proposed} candidates`),
+      el('p',lanes.map(([name,n])=>`${name}: ${n}`).join(' · ')));
+  }
   if(m.evaluation?.notice)dst.append(el('p',m.evaluation.notice));
   if(m.evaluation?.representations){
     const table=el('table');const h=el('tr');for(const name of ['Representation','Balanced accuracy','Macro F1'])h.append(el('th',name));table.append(h);

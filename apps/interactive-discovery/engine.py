@@ -18,17 +18,17 @@ from sklearn.preprocessing import normalize
 
 from imste import IteratedMinimumSpanningTreeEmbedder, spatial_coverage_score
 from semantic_feature_discovery import ModelChoice, ModelSuite
-from semantic_feature_discovery.discovery import attach_text, plan_comparisons
+from semantic_feature_discovery.discovery import attach_text
 from semantic_feature_discovery.models import Question, score_with_backend
 from semantic_feature_discovery.features import feature_matrix
 from semantic_feature_discovery.question_merging import (
     QuestionMergeSettings, tight_groups, validate_replacement,
 )
-from semantic_feature_discovery.ranking import rank_features
 from semantic_feature_discovery.supervision import class_comparisons, rank_supervised_questions
 
 
 from experiments.news20.benchmark_models import read_profiles
+from exploration import exploratory_reserve, plan_exploration, evaluate_candidates
 from tree_clusters import InfeasibleTreeCut, cut_tree, density_tree, euclidean_tree
 
 PROFILES = read_profiles(Path(__file__).resolve().parents[2] / "notebooks/00_configure_experiment.ipynb")
@@ -398,7 +398,8 @@ def propose(path, current, docs, opts, mode, audit, progress, credentials, cache
     else:
         ref=coordinates
     groups=labels if use_labels else frozen
-    prompt,screen,hold=reserve(groups,seed+current["number"])
+    split=reserve if use_labels else exploratory_reserve
+    prompt,screen,hold=split(groups,seed+current["number"])
     if len(np.unique(groups[prompt]))<2 and use_labels:
         raise ValueError("Need four usable training documents per class in at least two classes.")
     if not len(prompt) or not len(screen):
@@ -407,12 +408,17 @@ def propose(path, current, docs, opts, mode, audit, progress, credentials, cache
         plans=class_comparisons(x,semantic if semantic.shape[1] else None,ref,frozen,labels,class_names,prompt,
             limit=opts["discovery"]["packets"],per_role=1,folds=3,seed=seed)
     else:
-        plans=plan_comparisons([f"row-{i}" for i in prompt],frozen[prompt],ref[prompt],
-            between_limit=opts["discovery"]["packets"],within_limit=opts["discovery"]["packets"],
-            within_min_size=8,per_role=1,seed=seed)
-        plans=plans[:opts["discovery"]["packets"]]
+        saved=path/"reference.npz"
+        if saved.is_file():
+            with np.load(saved) as data:
+                anchor=data["matrix"]
+        else:
+            anchor=lexical_reference(x,opts["analysis"]["reference_components"],seed,prompt)
+        planned=plan_exploration(groups,coordinates,anchor,semantic,(prompt,screen,hold),
+            budget=opts["discovery"]["packets"],round_number=current["number"],seed=seed)
+        plans=[p for p,_,_ in planned]
     if not plans:
-        raise ValueError("No eligible comparison packets. Adjust clustering or try supervised mode.")
+        raise ValueError("No eligible comparison packets with enough documents to validate both sides. Try fewer clusters or a larger sample.")
     suite=model_suite(opts["discovery"])
     key=credentials(suite.question.provider)
     decisions={q["id"]:q for q in audit}
@@ -420,47 +426,71 @@ def propose(path, current, docs, opts, mode, audit, progress, credentials, cache
     dropped={i for i,q in {**decisions,**choices}.items() if q.get("status")=="removed"}
     bank={q["id"]:dict(q) for q in current["bank"] if q["id"] not in dropped}
     bank.update({i:dict(q) for i,q in choices.items() if q["status"]=="ready"})
-    regressions=[]
+    existing=set(bank)
+    origins={}
     with suite.question_session(api_key=key) as generate:
         for j,packet in enumerate(plans):
             progress("Proposing questions",j,len(plans))
             examples=[dict(e,text=texts[int(e["id"].split("-")[-1])][:1600]) for e in packet["examples"]]
             for q in generate(examples,limit=opts["discovery"]["questions_per_packet"],
                               mode=packet["mode"],allow_empty=True):
-                if q.id not in dropped:
+                if q.id not in dropped and q.id not in existing:
                     bank.setdefault(q.id,question_json(q,status="candidate",priority=0,pinned=False,
                                                        origin=packet["mode"]))
-            if not use_labels:
-                from types import SimpleNamespace
-                from semantic_feature_discovery.iterative import IterativeSemanticFeatureDiscovery
-                model=SimpleNamespace(labels_=frozen, reference_=ref)
-                lookup={f"row-{i}":int(i) for i in prompt}
-                regressions.append((
-                    packet["mode"],
-                    IterativeSemanticFeatureDiscovery._contrast(packet,model,screen,lookup),
-                    IterativeSemanticFeatureDiscovery._contrast(packet,model,hold,lookup),
-                ))
+                    if j not in origins.setdefault(q.id,[]):
+                        origins[q.id].append(j)
     pool=list(bank.values())
-    if not pool:
-        raise ValueError("No proposed questions passed the evidence-format checks.")
     workers=opts["discovery"]["workers"]
-    scores=score(suite,[texts[i] for i in screen],[read_question(q) for q in pool],
-                 cache_path,workers,progress,"Screening candidates",key=key)
     rank_opts=dict(cap=opts["discovery"]["question_cap"],min_evidence=.4,redundancy=.15)
-    ranks=dict(rank_supervised_questions(scores,groups[screen],**rank_opts) if use_labels else
-               rank_features(scores,groups[screen],contrasts=[a for _,a,_ in regressions],**rank_opts))
-    for i,q in enumerate(pool):
-        q["utility"] = ranks.get(i,0.)
-        if q["status"] in {"candidate","excluded"}:
-            q["status"] = "ready" if i in ranks else "excluded"
+    if use_labels and not pool:
+        raise ValueError("No proposed questions passed the evidence-format checks.")
+    questions=[read_question(q) for q in pool]
+    if not use_labels:
+        # Only contrasting rows need API scores; keep frozen targets aligned.
+        screen_mask=np.logical_or.reduce([a>=0 for _,a,_ in planned])
+        hold_mask=np.logical_or.reduce([h>=0 for _,_,h in planned])
+        screen,hold=screen[screen_mask],hold[hold_mask]
+        planned=[(p,a[screen_mask],h[hold_mask]) for p,a,h in planned]
+    scores=score(suite,[texts[i] for i in screen],questions,cache_path,workers,progress,
+                 "Screening candidates",key=key) if pool and (use_labels or origins) else None
+    exploration=None
+    if use_labels:
+        ranks=dict(rank_supervised_questions(scores,groups[screen],**rank_opts))
+        for i,q in enumerate(pool):
+            q["utility"]=ranks.get(i,0.)
+            if q["status"] in {"candidate","excluded"}:
+                q["status"]="ready" if i in ranks else "excluded"
+    else:
+        reports={}
+        if origins:
+            held=score(suite,[texts[i] for i in hold],questions,cache_path,workers,
+                       progress,"Validating new distinctions",key=key)
+            reports=evaluate_candidates(scores,held,planned,
+                {i:origins[q["id"]] for i,q in enumerate(pool) if q["id"] in origins},
+                [i for i,q in enumerate(pool) if q["id"] in existing])
+        for i,q in enumerate(pool):
+            if i in reports:
+                report=reports[i]
+                q.update(validation=report,utility=report.get("gain",0.),
+                         status="ready" if report["accepted"] else "excluded")
+        exploration={
+            "packets":[{"lane":p["mode"],"cluster_ids":p["cluster_ids"],
+                        "calibration":int((s>=0).sum()),"validation":int((h>=0).sum())}
+                       for p,s,h in planned],
+            "proposed":len(origins),
+            "validated":sum(r["accepted"] for r in reports.values()),
+        }
     merges=[]
-    if len(pool)>1 and len(hold)>=4:
+    if scores is not None and len(pool)>1 and len(hold)>=4:
         question_bank=[read_question(q) for q in pool]
         proof=QuestionMergeSettings(suite.embedding.provider,suite.embedding.model,
                                     cosine_threshold=opts["discovery"]["merge_threshold"])
         vectors=suite.embed_questions(question_bank,cache_dir=path/"model_cache",api_key=key)
-        comparisons=regressions if not use_labels else [("classes",groups[screen],groups[hold])]
-        for ids in tight_groups(vectors,proof.cosine_threshold)[:3]:
+        comparisons=[(p["mode"],s,h) for p,s,h in planned] if not use_labels else [("classes",groups[screen],groups[hold])]
+        eligible=[i for i,q in enumerate(pool) if use_labels or (q["status"]=="ready" and not q.get("pinned"))]
+        groups_to_merge=tight_groups(vectors[eligible],proof.cosine_threshold) if len(eligible)>1 else []
+        for group in groups_to_merge[:3]:
+            ids=[eligible[i] for i in group]
             if any(pool[i].get("pinned") for i in ids):
                 continue
             old=[question_bank[i] for i in ids]
@@ -487,7 +517,8 @@ def propose(path, current, docs, opts, mode, audit, progress, credentials, cache
                         merges.append({"originals":[z.id for z in old],"replacement":candidate.id,"report":report})
     pool.extend(dict(q) for q in choices.values() if q["status"]=="removed")
     return {"questions":pool,"merges":merges,"mode":mode,"round":current["number"]+1,
-            "screen_count":len(screen),"validation_count":len(hold),"profile":opts["discovery"]["profile"]}
+            "screen_count":len(screen),"validation_count":len(hold),"profile":opts["discovery"]["profile"],
+            **({"exploration":exploration} if exploration is not None else {})}
 
 
 def bank_selection(questions, cap):
