@@ -183,15 +183,20 @@ def test_browse_then_choose_what_to_do_with_selected_dataset(studio_browser,tmp_
     other=tmp_path/"another source"/"Selected corpus"
     other.mkdir(parents=True)
     (other/"doc.txt").write_text("The selected document.")
-    first,_=studio.open_dataset(str(other))
     corpus=tmp_path/"Selected corpus"
     corpus.mkdir()
     (corpus/"doc.txt").write_text("The selected document.")
+    if choice=="resume":
+        for folder in (other,corpus):
+            (folder/"metadata.csv").write_text("path,label\ndoc.txt,Fable\n")
+    first,_=studio.open_dataset(str(other))
     old,_=studio.open_dataset(str(corpus))
     another=studio.new_run(old["id"])
     page.goto(f"{url}/?workspace={first['id']}")
     page.locator("#open-setup").click()
-    page.locator("#browse-dataset").click()
+    with page.expect_request(lambda r:r.url.endswith("/api/dataset/browse")) as initial:
+        page.locator("#browse-dataset").click()
+    assert initial.value.post_data_json=={"path":"~/Downloads"}
     page.locator("#picker-open-folder").wait_for()
     page.wait_for_function("!document.getElementById('picker-open-folder').disabled")
     page.locator("#picker-path").fill(str(corpus))
@@ -203,10 +208,18 @@ def test_browse_then_choose_what_to_do_with_selected_dataset(studio_browser,tmp_
     note=page.locator("#resume-note")
     assert note.evaluate(background)==page.locator(".setup-model-summary").evaluate(background)
     assert page.locator("#setup-dataset-count").text_content()=="1"
-    assert note.locator("dt").all_text_contents()==["Name:","Num documents:"]
+    visible_keys=note.locator("dt:visible").all_text_contents()
+    assert visible_keys==["Name:","Num documents:"]+(["Num classes:"] if choice=="resume" else [])
+    if choice=="resume":
+        assert page.locator("#setup-dataset-classes").text_content()=="1"
+        assert page.locator("#setup-dataset-classes").bounding_box()["y"]>page.locator("#setup-dataset-count").bounding_box()["y"]
     name,count=[page.locator("#"+id).bounding_box() for id in ("setup-dataset-name","setup-dataset-count")]
     assert count["y"]>=name["y"]+name["height"]
     assert count["x"]==pytest.approx(name["x"])
+    model_value=page.locator("#model-note dd").first.bounding_box()
+    assert model_value["x"]==pytest.approx(name["x"],abs=1)
+    assert note.locator("dt").first.evaluate("(el) => getComputedStyle(el).textAlign")=="right"
+    assert note.locator("dd").first.evaluate("(el) => getComputedStyle(el).textAlign")=="left"
     assert note.evaluate("""el => {
         const copy=el.firstElementChild.getBoundingClientRect(), box=el.getBoundingClientRect();
         return Math.abs(copy.x+copy.width/2-box.x-box.width/2)<1;

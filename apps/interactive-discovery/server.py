@@ -2,6 +2,7 @@
 import argparse
 import contextlib
 from dataclasses import dataclass, replace
+from functools import lru_cache
 import hashlib
 import io
 import json
@@ -39,6 +40,16 @@ from semantic_feature_discovery.models import summarize_score_cache
 
 STATIC = Path(__file__).resolve().parent/"static"
 ID = re.compile(r"^[a-f0-9]{32}$")
+
+
+def supplied_class_count(documents):
+    return len({label for doc in documents if (label:=doc.get("label"))})
+
+
+@lru_cache(maxsize=64)
+def saved_class_count(document_snapshot):
+    # Older workspaces lack the count. Their corpus snapshot is immutable.
+    return supplied_class_count(load_json(document_snapshot))
 
 
 @dataclass
@@ -228,7 +239,8 @@ class Studio:
             if existing:
                 # Prefer a completed analysis over an unprocessed/cancelled filter snapshot.
                 state=max(existing,key=lambda s:(bool(s["frames"]),s["created"]))
-                state.update(dataset_path=str(dataset),name=dataset.name,warnings=warnings[:30])
+                state.update(dataset_path=str(dataset),name=dataset.name,warnings=warnings[:30],
+                             class_count=supplied_class_count(docs))
                 write_json(store/state["id"]/"state.json",state)
                 return self.inspect(state["id"]),True
             return self.new(dataset.name,docs,warnings,store=store,dataset_path=str(dataset),
@@ -264,6 +276,10 @@ class Studio:
                "job":{"status":"idle","phase":""}}
         if source is not None:
             state["source"]=source.name
+            state["class_count"]=(source_state["class_count"] if "class_count" in source_state
+                                  else saved_class_count(source/"documents.json"))
+        else:
+            state["class_count"]=supplied_class_count(docs)
         if source_state and carry_manual_questions:
             last=source_state["frames"][-1] if source_state["frames"] else {}
             entries=[*last.get("bank",[]),*(source_state.get("review") or {}).get("questions",[]),
@@ -390,6 +406,8 @@ class Studio:
         with self.lock:
             s=self.state(key)
             active=key in self.jobs
+            if "class_count" not in s:
+                s["class_count"]=saved_class_count(self.path(key)/"documents.json")
         if active:
             s["job"]["elapsed"]=max(0.,time.time()-s["job"]["started"])
         if not active and s["job"]["status"] in {"running","cancelling"}:

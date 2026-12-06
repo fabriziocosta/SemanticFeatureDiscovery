@@ -176,6 +176,9 @@ async function loadWorkspaces(){
   note.hidden=!dataset;
   $('setup-dataset-name').textContent=dataset?.name??'';
   $('setup-dataset-count').textContent=dataset?.count.toLocaleString()??'';
+  const classes=dataset?.class_count??0;
+  $('setup-dataset-classes-label').hidden=$('setup-dataset-classes').hidden=classes===0;
+  $('setup-dataset-classes').textContent=classes?classes.toLocaleString():'';
   if(!dataset)return;
   let items;
   try{items=await get(api('related-runs',dataset.id));}
@@ -1020,10 +1023,9 @@ let pickerFolder=null, pickerToken=0;
 function openDatasetPicker(){
   selectionIntent++;
   pickerFolder=null;
-  const path=selectedDataset?.workspace.dataset_path??state?.dataset_path;
-  $('picker-path').value=path??'';
+  $('picker-path').value='~/Downloads';
   $('dataset-picker').showModal();
-  return browseDataset(path);
+  return browseDataset('~/Downloads',{fallbackToHome:true});
 }
 async function startNewRun(){
   const intent=++selectionIntent;
@@ -1061,7 +1063,7 @@ async function usePickedDataset(path){
     if(request===runListRequest)selector.disabled=previousDisabled;
   }
 }
-async function browseDataset(path){
+async function browseDataset(path,{fallbackToHome=false}={}){
   const token=++pickerToken;
   const status=$('picker-status'), files=$('picker-files');
   status.classList.remove('error');status.textContent='Reading folders…';
@@ -1086,6 +1088,7 @@ async function browseDataset(path){
     files.replaceChildren(...rows);files.scrollTop=0;
   }catch(e){
     if(token!==pickerToken||!$('dataset-picker').open)return;
+    if(fallbackToHome)return browseDataset(null);
     status.textContent=e.message;status.classList.add('error');
     $('picker-up').disabled=!pickerFolder?.parent;
     $('picker-open-folder').disabled=!$('picker-path').value.trim();
