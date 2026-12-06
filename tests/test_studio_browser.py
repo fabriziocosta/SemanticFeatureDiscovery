@@ -314,6 +314,10 @@ def test_progress_info_explains_live_round_phase_and_step(studio_browser,width):
         assert op["y"]==pytest.approx(pos["y"],abs=1)
         assert op["x"]>pos["x"]+pos["width"]
     info=page.get_by_role("button",name="Explain progress")
+    glyph=info.locator("svg text")
+    assert glyph.text_content()=="i"
+    assert glyph.evaluate("el => getComputedStyle(el).fontStyle")=="italic"
+    assert glyph.evaluate("el => getComputedStyle(el).fontFamily").startswith("Georgia")
     dismiss=page.get_by_role("button",name="Cancel run")
     i,x=info.bounding_box(),dismiss.bounding_box()
     assert i["x"]==pytest.approx(x["x"],abs=1)
