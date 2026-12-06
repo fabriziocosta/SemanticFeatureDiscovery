@@ -387,6 +387,9 @@ body:not(.has-workspace) .top{padding-block:clamp(1.05rem,2.5vw,1.45rem) .95rem}
   appearance:none;margin:0;padding:.35rem 1.45rem .35rem .5rem;
   background:white url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='m2 2 4 4 4-4' fill='none' stroke='%23526479' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right .5rem center
 }
+.setup-run{position:relative;font-size:inherit;font-weight:650}
+.setup-run::before{position:absolute;inset-inline-start:.55rem;top:50%;transform:translateY(-50%);margin:0;pointer-events:none}
+.setup-page .setup-run select{padding-inline-start:1.95rem}
 .setup-selectors label{min-width:0}
 .setup-selectors select{margin-top:.22rem}
 .credential-actions{display:flex;flex-wrap:wrap;gap:.45rem}

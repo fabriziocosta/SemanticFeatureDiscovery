@@ -172,7 +172,7 @@ async function loadWorkspaces(){
   const dataset=selectedDataset?.workspace??state;
   const selector=$('workspace'), note=$('resume-note');
   selector.disabled=true;
-  selector.replaceChildren(new Option(dataset?'Loading runs…':'Select a dataset first',''));
+  selector.replaceChildren(new Option(dataset?'Loading runs…':'2. New or Previous',''));
   note.hidden=!dataset;
   note.textContent=dataset?`Selected: ${dataset.name} · ${dataset.count.toLocaleString()} documents`:'';
   if(!dataset)return;
@@ -184,7 +184,7 @@ async function loadWorkspaces(){
     throw error;
   }
   if(request!==runListRequest)return;
-  selector.replaceChildren(new Option('Choose a run…',''),new Option('New run…',NEW_RUN));
+  selector.replaceChildren(new Option('2. New or Previous',''),new Option('New run…',NEW_RUN));
   for(const run of items){
     if(selectedDataset&&!selectedDataset.reused&&run.id===dataset.id)continue;
     selector.add(new Option(runLabel(run),run.id));

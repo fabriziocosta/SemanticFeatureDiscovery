@@ -90,6 +90,9 @@ def test_setup_selectors_match_browse(studio_browser,width):
     page.wait_for_function("document.getElementById('model-note').children.length > 0")
     boxes=lambda *ids: [page.locator("#"+name).bounding_box() for name in ids]
     browse,previous,location,tier=boxes("browse-dataset","workspace","run-location","tier")
+    assert page.get_by_role("button",name="1. Select Dataset").is_visible()
+    assert page.get_by_role("combobox",name="2. New or Previous").is_visible()
+    assert page.locator(".setup-run").evaluate("(el) => getComputedStyle(el,'::before').content") not in {"none",'""'}
     assert browse["height"]>=36
     assert all(box["height"]==pytest.approx(browse["height"]) for box in (previous,location,tier))
     assert browse["y"]==pytest.approx(previous["y"])
@@ -163,7 +166,7 @@ def test_run_menu_requires_dataset(studio_browser):
     studio.new("Saved corpus",[{"text":"One document"}],[])
     page.goto(url)
     assert page.locator("#workspace").is_disabled()
-    assert page.locator("#workspace option").all_text_contents()==["Select a dataset first"]
+    assert page.locator("#workspace option").all_text_contents()==["2. New or Previous"]
     assert page.locator("#browse-dataset").is_visible()
 
 
