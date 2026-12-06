@@ -33,7 +33,7 @@ from corpus import MAX_UPLOAD, preview, read_directory, read_tgz, read_zip
 from exploration import PATIENCE
 from engine import (
     DEFAULTS, MODEL_PRESETS, MODEL_WORKERS, TREE_METHODS, atomic_npz, bank_selection, blend, cluster, cluster_metrics, cluster_parameters, counted, decision_signature,
-    display_layout, evaluate, init_reference, layout, lexical_reference, load_json, make_reference, model_suite, propose,
+    display_layout, init_reference, layout, lexical_reference, load_json, make_reference, model_suite, propose,
     question_json, read_question, reference_signature, score, scoring_texts, validated, write_json,
 )
 from semantic_feature_discovery import ClusterSummarizer
@@ -76,7 +76,6 @@ class RoundInputs:
     """Previous frame and its arrays, loaded together from the same workspace."""
     path: Path
     frame: dict
-    lexical: sparse.spmatrix
     reference: np.ndarray
     display_reference: np.ndarray
     display: np.ndarray
@@ -569,7 +568,7 @@ class Studio:
                 raise ValueError("Another workspace is using the local worker. Wait or cancel it first.")
             s=self.state(key)
             changed_filters=(action=="advance" and "filters" in body and s.get("filters")
-                             and validated("filters",body["filters"])!=s["filters"])
+                             and validated("filters",body["filters"])!=validated("filters",s["filters"]))
             changed_reference=False
             if action=="advance" and s["frames"]:
                 defaults=s.get("options",{})
@@ -883,9 +882,8 @@ class Studio:
         docs,selection,summary=preview(docs,filters)
         if len(selection)<4:
             raise ValueError("At least four documents must remain after filtering.")
-        supervised=filters["mode"]=="supervised"
         progress(f"Building TF-IDF for {counted(len(selection),'included document')}")
-        x=init_reference(path,docs,selection,summary["train"],supervised,filters["seed"])
+        x=init_reference(path,docs,selection)
         signature=reference_signature(opts["analysis"],opts["discovery"])
         embedding_phase=f"Embedding {len(selection):,} documents for the baseline"
         progress(embedding_phase)
@@ -898,9 +896,7 @@ class Studio:
             progress=lambda done,total: progress(embedding_phase,done,total),
         )
         progress(f"Reducing the baseline for {counted(len(selection),'document')} with SVD")
-        train=set(summary["train"])
-        fit_rows=[j for j,i in enumerate(selection) if not supervised or i in train]
-        z=make_reference(x,signature["components_per_block"],filters["seed"],fit_rows,embedded)
+        z=make_reference(x,signature["components_per_block"],filters["seed"],np.arange(len(selection)),embedded)
         atomic_npz(path/"reference.npz",matrix=z)
         display=display_layout(z,opts["display"],filters["seed"],progress,cluster_options=opts["cluster"])
         file=f"frame-{uuid4().hex}.npz"
@@ -910,8 +906,6 @@ class Studio:
         frame={"number":0,"selected":selection,"file":file,"bank":[],"clustered":False,
                "seed":filters["seed"],"train":summary["train"],"test":summary["test"],
                "test_original":summary["test_original"],"metrics":{},"options":opts}
-        if supervised:
-            frame["metrics"]["evaluation"]=evaluate(x,empty,docs,frame,hybrid=z)
         publish(frames=[frame],filters=filters,summary=summary,options=opts,view=None,reference=signature)
 
     @staticmethod
@@ -920,7 +914,6 @@ class Studio:
             raise ValueError("Build the baseline map first.")
         prev=state["frames"][-1]
         seed=prev["seed"]
-        x=sparse.load_npz(path/"lexical.npz")
         with np.load(path/prev["file"]) as data:
             visual,analysis,features,old=(data[name] for name in ("display","analysis","features","clusters"))
         saved_reference=path/"reference.npz"
@@ -928,9 +921,10 @@ class Studio:
             with np.load(saved_reference) as data:
                 z=display_ref=data["matrix"]
         else:
+            x=sparse.load_npz(path/"lexical.npz")
             z=lexical_reference(x,opts["analysis"]["reference_components"],seed)
             display_ref=lexical_reference(x,DEFAULTS["analysis"]["reference_components"],seed)
-        return RoundInputs(path,prev,x,z,display_ref,visual,analysis,features,old)
+        return RoundInputs(path,prev,z,display_ref,visual,analysis,features,old)
 
     @staticmethod
     def _redraw_map(inputs, state, opts, phases, publish):
@@ -1005,7 +999,7 @@ class Studio:
                  f"Preparing the bank · {counted(question_count,'existing question')} · {counted(group_count,'cluster')}")
         phases.begin("questions",message)
         if not matching_review:
-            args=(inputs.path,prev,docs,opts,state["filters"]["mode"],state["audit"],
+            args=(inputs.path,prev,docs,opts,state["audit"],
                   phases.report,self.credentials.key,self.cache_path(state))
             choices={q["id"]:q for q in (review or {}).get("questions",[])
                      if q.get("origin") in {"manual question","manual edit","class question"}}
@@ -1042,8 +1036,9 @@ class Studio:
                 or (old_ids and not same_scorer)):
             return None
         phases.begin("save",f"Saving results for {counted(len(prev['selected']),'document')} · {counted(len(old_ids),'question')}")
+        metrics={k:v for k,v in prev["metrics"].items() if k!="evaluation"}
         frame={**prev,"number":prev["number"]+1,"options":opts,"bank":[by_id[i] for i in old_ids],
-               "candidate_review":review,"metrics":{**prev["metrics"],"exploration":audit}}
+               "candidate_review":review,"metrics":{**metrics,"exploration":audit}}
         frame.pop("source_file",None)
         publish(frames=state["frames"]+[frame],review=None,planning=None,options=opts,view=None)
         return frame
@@ -1073,9 +1068,6 @@ class Studio:
         phases.begin("map",f"Building the 2D view · {documents} · {clusters}")
         visual=display_layout(blend(inputs.display_reference,features,opts["analysis"]["alpha"]),opts["display"],seed,progress,labels=labels)
         phases.begin("save",f"Saving the round · {documents} · {clusters} · {question_count}")
-        if state["filters"]["mode"]=="supervised":
-            progress(f"Evaluating {counted(len(prev['test']),'held-out document')} with {question_count}")
-            metrics["evaluation"]=evaluate(inputs.lexical,features,docs,prev,hybrid=inputs.reference if state.get("reference",{}).get("kind")=="hybrid" else None)
         if "exploration" in review:
             metrics["exploration"]=review["exploration"]
         metrics["question_coverage"]=[{"id":q.id,"assessable_fraction":float((np.nan_to_num(features[:,2*j])>=.5).mean())}

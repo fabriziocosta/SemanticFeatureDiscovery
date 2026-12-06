@@ -465,6 +465,8 @@ def test_display_method_changes_only_map_settings(studio_browser):
     settings.locator("summary").click()
     method=settings.get_by_label("2D map method")
     assert method.input_value()=="imste"
+    assert page.get_by_label("Discovery mode").count()==0
+    assert "mode" not in page.evaluate("payload().filters")
     assert settings.get_by_label("Spanning trees").is_visible()
     assert settings.get_by_label("Neighbors",exact=True).is_hidden()
 

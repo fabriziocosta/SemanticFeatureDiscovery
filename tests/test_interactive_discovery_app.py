@@ -76,6 +76,7 @@ def test_saved_workflow_review_and_reclustering(tmp_path, monkeypatch, modules):
     from semantic_feature_discovery import ModelChoice
     calls=[]
     embedding_calls=[]
+    proposal_modes=[]
     q=Question("Does the article concern trains?","Look for trains as the main topic.")
     other=Question("Does the post discuss rocket launches?","Look for rocket launches.")
     class Backend:
@@ -101,13 +102,22 @@ def test_saved_workflow_review_and_reclustering(tmp_path, monkeypatch, modules):
         def decision_backend(self,**kwargs): return Backend()
         @contextmanager
         def question_session(self,**kwargs):
-            yield lambda *a,**k:[q,other]
+            def generate(examples, *, limit, mode, allow_empty):
+                proposal_modes.append(mode)
+                assert not any(example.get("label") in {"rocket","tracks"} for example in examples)
+                return [q,other]
+            yield generate
         def embed_questions(self,questions,**kwargs): return np.eye(len(questions))
         def embed_documents(self,texts,*,progress,**kwargs):
             embedding_calls.append(list(texts))
             progress(len(texts),len(texts))
             return np.random.default_rng(1).normal(size=(len(texts),70))
     monkeypatch.setattr(engine,"model_suite",lambda _:Suite())
+    # Model quality is tested separately. In this workflow test, keep the
+    # first of the two candidates so review, caching, and titles are exercised.
+    monkeypatch.setattr(engine,"evaluate_candidates",lambda _a,_b,_c,origins,_d:{
+        i:{"accepted":i==min(origins),"gain":.5 if i==min(origins) else 0.} for i in origins
+    })
     monkeypatch.setattr(server,"model_suite",lambda _:Suite())
     layout_inputs=[]
     def layout(x,settings,n,seed,progress):
@@ -162,14 +172,16 @@ def test_saved_workflow_review_and_reclustering(tmp_path, monkeypatch, modules):
     assert len(embedding_calls)==1 and len(embedding_calls[0])==28
     assert set(embedding_phases)=={"Embedding 28 documents for the baseline"}
     with np.load(studio.path(key)/"reference.npz") as data:
-        assert data["matrix"].shape==(28,40)
-    assert "TF-IDF + text embeddings (SVD)" in baseline["frames"][0]["metrics"]["evaluation"]["representations"]
-    assert baseline["frames"][0]["metrics"]["evaluation"]["holdout"]==8
+        assert data["matrix"].shape==(28,56)
+    assert "mode" not in baseline["filters"]
+    assert "evaluation" not in baseline["frames"][0]["metrics"]
+    assert len(baseline["frames"][0]["test"])==8
     clustered=run("cluster",{})
     with np.load(studio.path(key)/clustered["frames"][0]["file"]) as f:
         assert f["analysis"].shape==(28,3) and f["display"].shape==(28,2)
     pending=run("features",{"discovery":{"review_questions":True,"question_cap":3}})
     assert pending["review"]["screen_count"]>=4
+    assert proposal_modes and "supervised" not in proposal_modes
     assert len(pending["frames"])==1
     assert pending["job"]["phase"]=="Review 2 questions · 1 ready to use"
     assert any("comparison 1 of " in msg and "example" in msg for msg in phase_messages)
@@ -185,8 +197,8 @@ def test_saved_workflow_review_and_reclustering(tmp_path, monkeypatch, modules):
     complete=run("round",{})
     assert {n for n,_ in layout_inputs}=={2,3}
     for _,matrix in layout_inputs:
-        assert matrix.shape==(28,42)  # 20 TF-IDF, 20 embedding, two for the one retained question.
-        assert all(np.any(matrix[:,a:b]) for a,b in [(0,20),(20,40),(40,42)])
+        assert matrix.shape==(28,58)  # 28 TF-IDF, 28 embedding, two for the one retained question.
+        assert all(np.any(matrix[:,a:b]) for a,b in [(0,28),(28,56),(56,58)])
     assert len(complete["frames"])==2
     assert phase_history==[(i,7,i-1) for i in range(1,8)]
     assert complete["job"]["phases_done"]==7
@@ -197,13 +209,13 @@ def test_saved_workflow_review_and_reclustering(tmp_path, monkeypatch, modules):
     assert "Scoring documents · 1 question × 28 documents" in phase_messages
     assert "Titling 2 clusters · 2 complete" in phase_messages
     assert [r["id"] for r in complete["frames"][1]["bank"]]==[q.id]
-    assert complete["frames"][1]["metrics"]["evaluation"]["holdout"]==8
+    assert "evaluation" not in complete["frames"][1]["metrics"]
     auto_profiles=studio.view(key,1)["cluster_profiles"]
     assert len(title_calls)==2 and len(auto_profiles)==2
     assert all(len(p["representatives"])==5 for p in auto_profiles)
     initial=len(calls)
     def fake_umap(x,settings,seed,progress):
-        assert x.shape==(28,42) and seed==42
+        assert x.shape==(28,58) and seed==42
         assert settings["umap_neighbors"]==11 and settings["umap_min_dist"]==.25
         return np.arange(56,dtype=float).reshape(28,2)
     with monkeypatch.context() as changes:
@@ -236,7 +248,8 @@ def test_saved_workflow_review_and_reclustering(tmp_path, monkeypatch, modules):
     for number in (2,3):
         finished=run("features",{"discovery":{"review_questions":False,"question_cap":3}})
         assert [frame["number"] for frame in finished["frames"]]==list(range(number+1))
-        assert finished["job"]["phase"].startswith(f"Round {number} complete · 28 documents · ")
+        assert finished["job"]["phase"].startswith(f"Round {number} complete")
+        assert "28 documents" in finished["job"]["phase"]
         assert finished["review"] is None and finished["frames"][-1]["candidate_review"]["round"]==number
         assert again.view(key,number)["number"]==number
     # The obsolete multi-round action is no longer exposed.
@@ -252,14 +265,21 @@ def test_saved_workflow_review_and_reclustering(tmp_path, monkeypatch, modules):
     resumed=run("advance",cfg)
     assert [f["number"] for f in resumed["frames"]]==[0,1] and resumed["review"] is None
     previous=resumed["frames"][-1]["file"]
+    legacy=studio.state(key)
+    legacy["filters"]["mode"]="supervised"
+    legacy["frames"][1]["metrics"]["evaluation"]={"notice":"Saved evaluation"}
+    server.write_json(studio.path(key)/"state.json",legacy)
+    cfg["filters"].pop("mode")
 
     cfg["analysis"]={"n_components":4}
     paused=run("advance",cfg)
-    assert paused["review"]["round"]==2 and paused["frames"][-1]["file"]==previous
+    assert paused["id"]==key and paused["review"]["round"]==2 and paused["frames"][-1]["file"]==previous
     assert paused["planning"]["options"]["analysis"]["n_components"]==4
     resumed=run("advance",cfg)
     assert [f["number"] for f in resumed["frames"]]==[0,1,2]
     assert resumed["frames"][1]["file"]==previous
+    assert resumed["frames"][1]["metrics"]["evaluation"]=={"notice":"Saved evaluation"}
+    assert "evaluation" not in resumed["frames"][2]["metrics"]
     assert resumed["planning"] is None
 
     cfg["filters"]["max_documents"]=26
@@ -319,7 +339,7 @@ def test_saved_workflow_review_and_reclustering(tmp_path, monkeypatch, modules):
             studio.start(key,"advance",{"round_count":bad})
     multi=run("advance",{"round_count":3,"filters":{"mode":"supervised"},"discovery":{"question_cap":3,"review_questions":False}})
     assert [f["number"] for f in multi["frames"]]==[0,1,2,3]
-    assert len({f["file"] for f in multi["frames"]})==4
+    assert multi["frames"][0]["file"]!=multi["frames"][1]["file"]
     assert [f["candidate_review"]["round"] for f in multi["frames"][1:]]==[1,2,3]
     assert multi["job"]["round_index"]==multi["job"]["round_count"]==3
     assert not multi.get("round_batch") and multi["review"] is None

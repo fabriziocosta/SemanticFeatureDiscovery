@@ -70,8 +70,8 @@ def test_unsupervised_batch_preserves_map_and_stops_after_no_gain(tmp_path, modu
     monkeypatch.setattr(server,"display_layout",lambda x,*a,**k:layout(x,None,2,42,None))
     monkeypatch.setattr(server,"layout",layout)
     monkeypatch.setattr(server,"cluster",lambda x,opts,**kw:np.arange(len(x))%2)
-    def propose(path, frame, docs, opts, mode, audit, progress, credentials, cache):
-        return {"questions":[],"merges":[],"profile":opts["discovery"]["profile"],"mode":mode,
+    def propose(path, frame, docs, opts, audit, progress, credentials, cache):
+        return {"questions":[],"merges":[],"profile":opts["discovery"]["profile"],
                 "exploration":{"packets":[],"proposed":1,"validated":0}}
     from types import SimpleNamespace
     monkeypatch.setattr(server,"model_suite",lambda _:SimpleNamespace(

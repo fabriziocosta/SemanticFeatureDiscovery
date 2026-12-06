@@ -219,13 +219,6 @@ def preview(docs, filters):
         for label in labels:
             ids = [i for i in by_label[label] if i not in excluded]
             ids = list(rng.permutation(ids))
-            # Round-robin across imported splits to retain held-out coverage
-            # in the capped sample when there is room for both.
-            if filters["mode"] == "supervised":
-                a = [i for i in ids if by_id[i] in train_set]
-                b = [i for i in ids if by_id[i] in test_set]
-                if a and b and filters["per_class"] >= 2:
-                    ids = [a[0], b[0]] + [i for i in ids if i not in {a[0], b[0]}]
             excluded.update((str(i), "per-class limit") for i in ids[filters["per_class"]:])
     if filters["max_documents"]:
         buckets = [list(rng.permutation([i for i in by_label[k] if i not in excluded]))
@@ -236,26 +229,21 @@ def preview(docs, filters):
     included = [i for i,d in enumerate(docs) if d["id"] not in excluded]
     unusual, notice = {}, None
     if filters["outlier_percent"] and len(included) >= 4:
-        fit = [i for i in included if filters["mode"] != "supervised" or i in train_set]
-        if len(fit) >= 3:
-            try:
-                vec = TfidfVectorizer(max_features=20_000, sublinear_tf=True).fit([docs[i]["text"] for i in fit])
-                x = vec.transform([docs[i]["text"] for i in included])
-                ix = [j for j,i in enumerate(included) if i in set(fit)]
-                n = min(12, x.shape[1]-1, len(ix)-1)
-                if n < 1:
-                    raise ValueError("Not enough distinct words.")
-                z = TruncatedSVD(n_components=n, random_state=filters["seed"]).fit(x[ix]).transform(x)
-                dist = np.linalg.norm(z - np.median(z[ix], axis=0), axis=1)
-                threshold = np.percentile(dist[ix], 100-filters["outlier_percent"])
-                unusual = {docs[i]["id"]: float(d) for i,d in zip(included,dist) if d > threshold}
-                if filters["outliers_on"]:
-                    excluded.update((i, "unusual document") for i in unusual)
-                    included = [i for i in included if docs[i]["id"] not in excluded]
-            except ValueError:
-                notice = "Not enough usable text to estimate unusual-document distances."
-        else:
-            notice = "Not enough training documents for an outlier preview."
+        try:
+            x = TfidfVectorizer(max_features=20_000, sublinear_tf=True).fit_transform(
+                [docs[i]["text"] for i in included])
+            n = min(12, x.shape[1]-1, len(included)-1)
+            if n < 1:
+                raise ValueError("Not enough distinct words.")
+            z = TruncatedSVD(n_components=n, random_state=filters["seed"]).fit(x).transform(x)
+            dist = np.linalg.norm(z - np.median(z, axis=0), axis=1)
+            threshold = np.percentile(dist, 100-filters["outlier_percent"])
+            unusual = {docs[i]["id"]: float(d) for i,d in zip(included,dist) if d > threshold}
+            if filters["outliers_on"]:
+                excluded.update((i, "unusual document") for i in unusual)
+                included = [i for i in included if docs[i]["id"] not in excluded]
+        except ValueError:
+            notice = "Not enough usable text to estimate unusual-document distances."
     keep = set(included)
     counts = [{"label": k, "original": sum(d["label"]==k for d in docs),
                "included": sum(docs[i]["label"]==k for i in included)}

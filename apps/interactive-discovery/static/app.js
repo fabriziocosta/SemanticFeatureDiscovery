@@ -120,6 +120,7 @@ function copyForm(section, values){
 }
 function readForm(section) {
   return Object.fromEntries(Object.entries(config.defaults[section]).filter(([k])=>k!=='reference_kind').map(([k,v])=>{
+    if(section==='filters'&&k==='mode')return [k,state?.filters?.mode??v]; // Running pre-update server.
     const input=section==='filters'||['allow_hosted','review_questions','title_representatives'].includes(k)?$(k):$(`${section}-${k}`);
     if(section==='discovery'&&k==='profile')return [k,currentProvider()];
     if(section==='discovery'&&k==='tier')return [k,$('tier').value];
