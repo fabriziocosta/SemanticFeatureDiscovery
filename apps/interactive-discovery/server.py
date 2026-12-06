@@ -404,6 +404,10 @@ class Studio:
             self.redrawing.add(key)
         try:
             inputs=self._load_round_inputs(self.path(key),{**snapshot,"frames":[frame]},frame["options"])
+            # Redraws can overlap discovery. PyTorch MPS cannot safely synchronize
+            # concurrent IMSTE fits from different threads in this process.
+            if settings["method"]=="imste":
+                settings={**settings,"device":"cpu"}
             coordinates=display_layout(
                 blend(inputs.display_reference,inputs.features,frame["options"]["analysis"].get("alpha",.5)),
                 settings,inputs.seed,lambda *_: None,

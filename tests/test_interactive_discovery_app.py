@@ -1003,6 +1003,37 @@ def test_batch_cluster_increment_reports_infeasible_target(tmp_path,modules,monk
     assert job["phase"]=="Round 3 of 5 (target: 9 clusters): Only 7 documents are included."
 
 
+def test_imste_redraw_uses_cpu_without_changing_active_discovery(tmp_path,modules,monkeypatch):
+    _,engine,server,_=modules
+    studio=server.Studio(tmp_path/"runs")
+    state=studio.new("Redraw test",[
+        {"id":str(i),"text":f"Word token{i} exemplar","title":str(i),"words":3,"label":None}
+        for i in range(8)
+    ],[])
+    key=state["id"]
+    layout_devices=[]
+    class Embedder:
+        def __init__(self, *, device="auto", n_components, **options):
+            layout_devices.append(device)
+            assert n_components==2
+        def fit_transform(self,data):
+            return data[:,:2]
+    monkeypatch.setattr(engine,"IteratedMinimumSpanningTreeEmbedder",Embedder)
+    options={section:engine.validated(section) for section in ("analysis","cluster","discovery","display")}
+    studio._build_dataset_preview(studio.path(key),studio.docs(key),{},options,
+                                  server.RoundProgress(["baseline","map"],lambda *a,**kw:None),state.update)
+    state["job"]={"status":"running","phase":"Tuning the active round","started":time.time()}
+    engine.write_json(studio.path(key)/"state.json",state)
+    monkeypatch.setitem(studio.jobs,key,object())
+    snapshot=studio.state(key)
+    result=studio.redraw_preview(key,{"round":0,"display":{"method":"imste","num_tries":2}})
+    assert len(result["coordinates"])==8
+    assert layout_devices==["auto","cpu","cpu"]
+    assert studio.state(key)==snapshot
+    assert studio.inspect(key)["job"]["status"]=="running"
+    assert not studio.redrawing
+
+
 def test_umap_display_projects_without_using_imste_or_clusters(modules, monkeypatch):
     from types import SimpleNamespace
     import sys
