@@ -34,6 +34,7 @@ let selectionIntent=0, workspaceSession=0, refreshRequest=0;
 const isCurrentWorkspace=session=>session===workspaceSession;
 function activateWorkspace(next){
   clearTimeout(timer);
+  if($('job-details').open)$('job-details').close();
   workspaceSession++;
   key=next.id;state=next;
 }
@@ -296,8 +297,51 @@ function renderProgressTimes(prefix,job,visible){
   const remaining=phaseEta(job);
   $(`${prefix}-eta`).textContent=remaining>0?`Step ETA ~${elapsedLabel(Math.ceil(remaining))}`:'ETA not yet available';
 }
+const jobStageDescriptions={
+  baseline:['Baseline','Filter the dataset and build its starting representation before using semantic questions.'],
+  prepare:['Prepare analysis','Build or reuse the analysis embedding and groups used for question discovery.'],
+  questions:['Discover questions','Propose questions from comparisons, check them on separate examples, and prepare the question bank.'],
+  score:['Score documents','Apply the selected questions to the included documents. Reuse saved answers when available.'],
+  cluster:['Update clusters','Place documents in the analysis space and group nearby documents.'],
+  map:['Draw the map','Build the 2D display without changing the analysis clusters.'],
+  save:['Save results','Save the current map and question bank, and evaluate held-out labels when available.'],
+  titles:['Name clusters','Summarize each cluster and propose a distinct title from its questions and example documents.']
+};
+const jobActions={
+  baseline:'Build baseline',display:'Redraw map',cluster:'Cluster documents',
+  features:'Discover features',round:'Finish round',advance:'Discovery run',titles:'Name clusters'
+};
+let jobDetails=null;
+function renderJobDetails(){
+  if(!jobDetails)return;
+  const {job,busy,starting}=jobDetails;
+  const batch=state?.review?state.round_batch:null;
+  const total=job.round_count??batch?.count;
+  const index=job.round_index??(batch?.completed??0)+1;
+  const result=job.status==='failed'?'Failed':job.status==='cancelled'?'Cancelled':
+    state?.review&&!busy?'Paused for question review':busy?(job.status==='cancelling'?'Cancelling':'In progress'):'Finished';
+  const round=job.discovery_round>0?` · Round ${job.discovery_round}`:'';
+  const batchLabel=total>1?` · ${index} of ${total} in this batch`:'';
+  const outer=[`${jobActions[job.action]??'Studio job'}${round}${batchLabel}`,
+    total>1?`${result}. Each round can update the questions, clusters, and map.`:`${result}.`];
+  const step=jobStageDescriptions[job.phase_key];
+  const phaseCount=job.phase_index>0&&job.phase_count>0?`Phase ${job.phase_index} of ${job.phase_count}`:null;
+  const middle=[step?`${phaseCount??'Phase'} · ${step[0]}`:phaseCount??'Phase',
+    step?.[1]??(starting?'Studio is starting this job.':'The phase groups related work within the current job.')];
+  const measured=busy&&job.total>0&&Number.isFinite(job.done);
+  const detail=measured?`${Math.floor(job.done).toLocaleString()} of ${job.total.toLocaleString()} complete.`:
+    busy?'This step has no measured completion count yet.':state?.review?'Choose Finish round when you’re ready to continue.':'';
+  const inner=[busy?'Current step':'Last update',[job.phase,detail].filter(Boolean).join(' · ')];
+  $('job-details-list').replaceChildren(...[outer,middle,inner].map(([title,description])=>{
+    const row=el('li');
+    row.append(el('h3',title),el('p',description));
+    return row;
+  }));
+}
 function renderJob(job,starting=false){
   const busy=starting||['running','cancelling'].includes(job.status);
+  jobDetails={job,busy,starting};
+  if($('job-details').open)renderJobDetails();
   const step=job.status==='cancelling'?'Cancelling…':job.phase??'';
   const phase=busy&&job.round_count>1&&step?`Round ${job.round_index} of ${job.round_count} · ${step}`:step;
   const elapsed=!busy&&job.elapsed?` · ${elapsedLabel(job.elapsed)} elapsed`:'';
@@ -309,6 +353,7 @@ function renderJob(job,starting=false){
   const count=overall?`${job.phase_index} of ${job.phase_count}`:'';
   $('phase').textContent=overall?`${phase} · Step ${count}`:phase+elapsed;
   $('phase').hidden=!phase;
+  $('job-info').hidden=!phase;
   $('phase').classList.toggle('error',job.status==='failed');
   $('job').hidden=!busy&&!phase&&!showRounds;
   $('job-rounds').hidden=!showRounds;
@@ -1136,6 +1181,10 @@ async function init(){
     if(!['profile','tier','allow_hosted','review_questions','title_representatives'].includes(k))$(`${section}-fields`).append(field(section,k,v));
   $('cluster-algorithm').addEventListener('change',syncClusterMethod);
   syncClusterMethod();
+  action('job-info',()=>{
+    renderJobDetails();
+    $('job-details').showModal();
+  });
   action('browse-dataset',()=>openDatasetPicker());
   action('picker-home',()=>browseDataset(null));
   action('picker-downloads',()=>browseDataset('~/Downloads'));

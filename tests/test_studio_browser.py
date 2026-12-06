@@ -273,3 +273,36 @@ def test_document_reader_groups_metadata_without_changing_document_text(studio_b
     page.evaluate("clearDocument()")
     assert page.locator("#doc-meta").is_hidden()
     assert page.locator("#reader-empty").is_visible()
+
+
+@pytest.mark.parametrize("width",[390,1440])
+def test_progress_info_explains_live_round_phase_and_step(studio_browser,width):
+    page,studio,url=studio_browser
+    run=studio.new("Test corpus",[{"text":"A short document."}],[])
+    page.set_viewport_size({"width":width,"height":900})
+    page.goto(f"{url}/?workspace={run['id']}")
+    page.wait_for_function("document.getElementById('top-summary').textContent === '1 documents'")
+    job=dict(status="running",action="advance",discovery_round=6,round_count=3,round_index=2,
+             phase_key="score",phase_index=4,phase_count=8,phases_done=3,done=24,total=313,
+             phase="Scoring documents · 8 questions × 313 documents")
+    page.evaluate("job => renderJob(job)",job)
+    info=page.get_by_role("button",name="Explain progress")
+    dismiss=page.get_by_role("button",name="Cancel run")
+    i,x=info.bounding_box(),dismiss.bounding_box()
+    assert i["x"]==pytest.approx(x["x"],abs=1)
+    assert i["y"]<x["y"]
+    assert i["x"]+i["width"]<=width
+    info.click()
+    dialog=page.get_by_role("dialog",name="Progress explained")
+    assert dialog.is_visible()
+    assert dialog.locator("h3").all_text_contents()==[
+        "Discovery run · Round 6 · 2 of 3 in this batch","Phase 4 of 8 · Score documents","Current step"
+    ]
+    assert "24 of 313 complete" in dialog.inner_text()
+    box=dialog.bounding_box()
+    assert box["x"]+box["width"]/2==pytest.approx(width/2,abs=1)
+    page.evaluate("job => renderJob(job)",{**job,"done":48})
+    assert "48 of 313 complete" in dialog.inner_text()
+    page.keyboard.press("Escape")
+    assert dialog.is_hidden()
+    assert info.evaluate("el => document.activeElement === el")

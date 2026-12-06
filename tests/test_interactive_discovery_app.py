@@ -182,6 +182,8 @@ def test_saved_workflow_review_and_reclustering(tmp_path, monkeypatch, modules):
     assert len(complete["frames"])==2
     assert phase_history==[(i,7,i-1) for i in range(1,8)]
     assert complete["job"]["phases_done"]==7
+    assert complete["job"]["phase_key"]=="titles"
+    assert complete["job"]["discovery_round"]==1
     assert complete["job"]["phase"]=="Round 1 complete · 28 documents · 2 clusters · 1 question"
     assert "Scoring documents · 1 question × 28 documents" in phase_messages
     assert "Titling 2 clusters · 2 complete" in phase_messages

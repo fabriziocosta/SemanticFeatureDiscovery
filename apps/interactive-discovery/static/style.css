@@ -82,9 +82,23 @@ main{padding:clamp(.65rem,1.5vw,1.5rem)}
 .job-bars{position:relative}
 #phase{margin:0;font-size:.79rem;color:var(--shade);font-variant-numeric:tabular-nums}
 #titles{display:block;margin:.35rem auto 0}
-#cancel{position:absolute;inset-inline-start:calc(100% + .35rem);top:50%;transform:translateY(-50%);display:grid;place-items:center;width:2.5rem;height:2.5rem;padding:0;border:0;background:transparent;color:var(--shade);line-height:1}
-#cancel svg{display:block;width:1.45rem;height:1.45rem}
-#cancel:hover:not(:disabled){color:var(--accent)}
+.job-comment{position:relative;min-height:2.5rem;display:grid;align-items:center}
+.job-control{
+  position:absolute;inset-inline-start:calc(100% + .35rem);top:50%;transform:translateY(-50%);
+  display:grid;place-items:center;width:2.5rem;height:2.5rem;padding:0;border:0;background:transparent;color:var(--shade);line-height:1
+}
+.job-control svg{display:block;width:1.45rem;height:1.45rem}
+.job-control:hover:not(:disabled){color:var(--accent)}
+#job-details{color:var(--ink);max-height:85dvh;overflow:auto}
+.job-details-head{display:flex;align-items:center;justify-content:space-between;gap:.6rem}
+.job-details-head h2{margin:0;font:750 1.05rem/1.3 system-ui,sans-serif}
+#job-details-list{margin:.85rem 0 0;padding:0;list-style:none}
+#job-details-list li{border-left:2px solid var(--line);padding:.1rem .65rem .55rem;margin-top:.3rem;overflow-wrap:anywhere}
+#job-details-list li+li{margin-inline-start:.65rem}
+#job-details-list li:nth-child(3){margin-inline-start:1.3rem}
+#job-details-list li:last-child{border-left-color:var(--accent);background:#f3f6fa}
+#job-details-list h3{margin:0;font-size:.9rem}
+#job-details-list p{margin:.15rem 0 0;color:var(--shade);font-size:.8rem}
 .question .question-row{display:grid;grid-template-columns:.7rem minmax(0,1fr) max-content;align-items:start;gap:.4rem}
 .question-row::before{content:"";width:.4rem;height:.4rem;border-right:1px solid currentColor;border-bottom:1px solid currentColor;transform:rotate(-45deg);margin:.45rem 0 0 .08rem}
 .question details[open]>.question-row::before{transform:rotate(45deg)}

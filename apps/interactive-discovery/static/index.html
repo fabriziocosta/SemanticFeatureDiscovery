@@ -16,7 +16,12 @@
     <div class="status-center">
     <div id="job" hidden>
       <div class="job-status">
-        <p id="phase" role="status"></p>
+        <div class="job-comment">
+          <p id="phase" role="status"></p>
+          <button id="job-info" class="job-control" type="button" aria-label="Explain progress" title="Explain progress" aria-haspopup="dialog" aria-controls="job-details" hidden>
+            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/></svg>
+          </button>
+        </div>
         <div class="progress-times" id="job-times" hidden><span id="job-elapsed"></span><span id="job-eta"></span></div>
         <div class="job-bars">
           <div id="job-rounds" hidden>
@@ -26,7 +31,7 @@
             <div id="job-overall-progress" class="progress-track" role="progressbar" aria-label="Overall phase progress" aria-valuemin="0" aria-valuemax="100"><span></span></div>
           </div>
           <div id="job-progress" class="progress-track" role="progressbar" aria-label="Current step progress" aria-valuemin="0" aria-valuemax="100" hidden><span></span></div>
-          <button id="cancel" type="button" aria-label="Cancel run" title="Cancel run" hidden><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="M5 5l14 14M19 5L5 19" fill="none" stroke="currentColor" stroke-width="3"/></svg></button>
+          <button id="cancel" class="job-control" type="button" aria-label="Cancel run" title="Cancel run" hidden><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="M5 5l14 14M19 5L5 19" fill="none" stroke="currentColor" stroke-width="3"/></svg></button>
         </div>
       </div>
       <button id="titles" data-icon="arrow-clockwise" type="button" hidden>Retry titles</button>
@@ -211,6 +216,13 @@
     </aside>
   </section>
 </main>
+<dialog id="job-details" aria-labelledby="job-details-title">
+  <div class="job-details-head">
+    <h2 id="job-details-title">Progress explained</h2>
+    <form method="dialog"><button type="submit" autofocus>Close</button></form>
+  </div>
+  <ol id="job-details-list"></ol>
+</dialog>
 <dialog id="dataset-picker" aria-labelledby="dataset-picker-title">
   <h2 id="dataset-picker-title" data-icon="folder2-open">Choose a dataset</h2>
   <form id="picker-path-form">

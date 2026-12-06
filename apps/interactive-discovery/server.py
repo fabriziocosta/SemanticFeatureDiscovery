@@ -63,7 +63,7 @@ class RoundProgress:
     report: Callable[..., None]
 
     def begin(self, stage, message):
-        self.report(message, overall=(self.stages.index(stage)+1, len(self.stages)))
+        self.report(message, overall=(self.stages.index(stage)+1, len(self.stages)), stage=stage)
 
     def pause_at(self, stage):
         self.stages=self.stages[:self.stages.index(stage)+1]
@@ -588,6 +588,8 @@ class Studio:
             stop=threading.Event()
             self.jobs[key]=stop
             s["job"]={"status":"running","action":action,"phase":"Starting","started":time.time()}
+            if action in {"advance","features","round"}:
+                s["job"]["discovery_round"]=s["frames"][-1]["number"]+1 if s["frames"] else 1
             if count>1:
                 s["job"].update(round_index=completed+1,round_count=count)
             write_json(path/"state.json",s)
@@ -610,7 +612,7 @@ class Studio:
         last=0.
         step=None
         step_start=first_done=0
-        def progress(phase,done=None,total=None, *, overall=None):
+        def progress(phase,done=None,total=None, *, overall=None, stage=None):
             nonlocal last,step,step_start,first_done
             if stop.is_set():
                 raise Cancelled()
@@ -630,7 +632,7 @@ class Studio:
                                 elapsed=time.time()-s["job"]["started"])
                 if overall is not None:
                     index,count=overall
-                    s["job"].update(phase_index=index,phase_count=count,phases_done=index-1)
+                    s["job"].update(phase_index=index,phase_count=count,phases_done=index-1,phase_key=stage)
                 write_json(path/"state.json",s)
         def publish(**patch):
             with self.lock:
@@ -645,8 +647,10 @@ class Studio:
                 if count>1:
                     with self.lock:
                         s=self.state(key)
-                        s["job"].update(round_index=index+1,phase="Starting round",done=None,total=None,eta=None,
-                                        phase_index=0,phase_count=0,phases_done=0)
+                        number=s["frames"][-1]["number"]+1 if s["frames"] else 1
+                        s["job"].update(round_index=index+1,discovery_round=number,phase="Starting round",
+                                        done=None,total=None,eta=None,
+                                        phase_index=0,phase_count=0,phases_done=0,phase_key=None)
                         write_json(path/"state.json",s)
                 message=self._perform(key,action,body,progress,publish)
                 if action=="advance" and self.state(key)["review"]:
