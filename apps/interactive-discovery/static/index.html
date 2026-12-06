@@ -209,6 +209,7 @@
       </details>
       <details id="clustering-panel"><summary data-icon="diagram-3">Clustering</summary>
         <div class="form-grid" id="cluster-fields"></div>
+        <p class="hint" id="cluster-increment-help">Adds this many clusters after each round in a batch. The first round uses the number above. Set 0 to keep it fixed.</p>
         <p class="hint" id="mst-help" hidden>MST cut prefers long edges while keeping the requested count and minimum documents per cluster. Every document is assigned. Set the minimum to 1 for no size constraint. Click Next to apply.</p>
         <p class="hint" id="density-tree-help" hidden>Each document links to its nearest denser neighbor. Density sums the inverse distances to all other documents. Studio prefers cutting long links, subject to the requested count and minimum size. Exact pairwise distances can take longer on large datasets.</p>
       </details>

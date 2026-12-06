@@ -10,7 +10,7 @@ const palettes = {
 };
 const labels = {n_msts:'Spanning trees',gravity_strength:'Gravity strength',mean_shift_iterations:'Mean-shift iterations',
  n_epochs:'Optimisation epochs',num_tries:'Num tries',n_components:'IMSTE output dimensions',mst_neighbors:'MST neighbors',reference_components:'SVD components per block',reference_kind:'Baseline representation',alpha:'Question weight (α)',
- algorithm:'Method',n_clusters:'Number of clusters',mst_min_size:'Minimum cluster size',min_cluster_size:'Min cluster size',min_samples:'Min samples',cluster_selection_method:'Selection method',workers:'Workers',
+ algorithm:'Method',n_clusters:'Number of clusters',n_clusters_increment:'Cluster increment',mst_min_size:'Minimum cluster size',min_cluster_size:'Min cluster size',min_samples:'Min samples',cluster_selection_method:'Selection method',workers:'Workers',
  question_cap:'Question cap',packets:'Comparison packets',questions_per_packet:'Questions per packet',
  merge_threshold:'Merge cosine threshold'};
 let config, credentials, key, state, viewNumber=null, compareNumber=null, readerDocument=null, hoverToken=0, timer=null, editId=null;
@@ -63,6 +63,7 @@ function field(section,k,value){
   if(choices[k]) for(const [value,name] of choices[k])input.add(new Option(name,value));
   else{input.type='number';input.step=Number.isInteger(value)&&!['gravity_strength','merge_threshold'].includes(k)?'1':'.01';}
   if(['n_clusters','mst_min_size'].includes(k)){input.min=1;input.max=25000;input.required=true;}
+  if(k==='n_clusters_increment'){input.min=0;input.max=25000;input.required=true;input.setAttribute('aria-describedby','cluster-increment-help');}
   if(k==='alpha'){input.min=0;input.max=1;input.step=.01;input.required=true;input.setAttribute('aria-describedby','alpha-help');}
   if(k==='num_tries'){input.min=1;input.max=100;input.required=true;}
   input.value=value;node.append(input);return node;
@@ -76,10 +77,15 @@ function applyDocumentLimit(){
 }
 function syncClusterMethod(){
   const method=$('cluster-algorithm').value, tree=method!=='hdbscan';
-  for(const [k,show] of [['n_clusters',tree],['mst_min_size',tree],['min_cluster_size',!tree],['min_samples',!tree],['cluster_selection_method',!tree]]){
+  const locked=Boolean(state?.review&&state.round_batch?.cluster_schedule);
+  $('cluster-algorithm').disabled=locked;
+  for(const [k,show] of [['n_clusters',tree],['mst_min_size',tree],['n_clusters_increment',tree],['min_cluster_size',!tree],['min_samples',!tree],['cluster_selection_method',!tree]]){
     const input=$(`cluster-${k}`);
-    input.disabled=input.parentElement.hidden=!show;
+    if(!input)continue; // Static assets can update before the worker restarts.
+    input.parentElement.hidden=!show;
+    input.disabled=locked||!show;
   }
+  $('cluster-increment-help').hidden=!tree||!$('cluster-n_clusters_increment');
   $('mst-help').hidden=method!=='mst';
   $('density-tree-help').hidden=method!=='density_tree';
 }
@@ -398,6 +404,7 @@ function renderState(){
   $('top-summary').textContent=`${state.count.toLocaleString()} documents${latest?` · ${latest.selected.length.toLocaleString()} included · round ${latest.number}`:''}`;
   const busy=startingJob||['running','cancelling'].includes(state.job.status);
   if(!startingJob)renderJob(state.job);
+  syncClusterMethod();
   $('seed-question').hidden=Boolean(latest);
   $('seed-class-questions').hidden=Boolean(latest);
   const classQuestionsAvailable=(state.class_count??0)>=2||$('folder_labels').checked;
@@ -1030,6 +1037,8 @@ async function start(name,extra={}){
     const input=$('round-count');
     if(!input.checkValidity()||!input.value)throw Error('Choose between 1 and 20 rounds.');
     body.round_count=input.valueAsNumber;
+    const increment=$('cluster-n_clusters_increment');
+    if(increment&&!increment.disabled&&!increment.reportValidity())throw Error('Enter a non-negative whole-number cluster increment.');
   }
   if(name==='titles'){
     const input=$('title_representatives'), viewed=state.frames.find(f=>f.number===viewNumber);

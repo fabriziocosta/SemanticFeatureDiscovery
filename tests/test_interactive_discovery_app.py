@@ -842,3 +842,75 @@ def test_class_questions_use_training_contrasts_and_preserve_maps(tmp_path,modul
     result=run()
     assert result["job"]["phase"]=="Added 0 class questions · 0 of 2 classes represented"
     assert len(result["audit"])==2
+
+
+@pytest.mark.parametrize("method,increment,review,expected",[
+    ("density_tree",2,False,[5,7,9,11,13]),
+    ("mst",2,True,[5,7,9,11,13]),
+    ("density_tree",0,False,[5,5,5,5,5]),
+    ("hdbscan",2,False,[5,5,5,5,5]),
+])
+def test_cluster_increment_in_batch_and_review_resume(tmp_path,modules,monkeypatch,method,increment,review,expected):
+    _,engine,server,_=modules
+    studio=server.Studio(tmp_path)
+    key=studio.new("test corpus",[{"text":"Example"}],[])["id"]
+    calls=[]
+    completed=[]
+    def perform(key,action,body,progress,publish):
+        opts=engine.validated("cluster",body.get("cluster"))
+        target=opts["n_clusters"]
+        calls.append(target)
+        if review and studio.state(key)["review"] is None:
+            publish(review={"questions":[],"merges":[]})
+        else:
+            completed.append(target)
+            publish(review=None)
+        return "Done"
+    monkeypatch.setattr(studio,"_perform",perform)
+    cfg={"algorithm":method,"n_clusters":5,"n_clusters_increment":increment}
+    def run(body):
+        studio.start(key,"advance",body)
+        for _ in range(100):
+            snapshot=studio.state(key)
+            if snapshot["job"]["status"]!="running":
+                assert snapshot["job"]["status"]=="complete",snapshot["job"]
+                return snapshot
+            time.sleep(.01)
+        pytest.fail("Batch did not settle.")
+    snapshot=run({"round_count":5,"cluster":cfg})
+    if review:
+        for j,target in enumerate(expected):
+            assert snapshot["review"] is not None
+            assert snapshot["round_batch"]["completed"]==j
+            assert snapshot["round_batch"]["cluster_schedule"]["n_clusters"]==5
+            assert calls[-1]==target
+            snapshot=run({})  # Resume without sending the count or cluster schedule.
+        assert calls==[target for target in expected for _ in range(2)]
+    else:
+        assert calls==expected
+    assert completed==expected
+    assert studio.state(key)["job"]["status"]=="complete"
+    assert not studio.state(key).get("round_batch")
+
+
+def test_batch_cluster_increment_reports_infeasible_target(tmp_path,modules,monkeypatch):
+    _,_,server,_=modules
+    studio=server.Studio(tmp_path)
+    key=studio.new("test corpus",[{"text":"Example"}],[])["id"]
+    targets=[]
+    def perform(key,action,body,progress,publish):
+        target=body["cluster"]["n_clusters"]
+        if target>7:
+            raise ValueError("Only 7 documents are included.")
+        targets.append(target)
+        return "Done"
+    monkeypatch.setattr(studio,"_perform",perform)
+    studio.start(key,"advance",{"round_count":5,"cluster":{"n_clusters":5,"n_clusters_increment":2}})
+    for _ in range(100):
+        job=studio.state(key)["job"]
+        if job["status"]!="running":
+            break
+        time.sleep(.01)
+    assert targets==[5,7]
+    assert job["status"]=="failed"
+    assert job["phase"]=="Round 3 of 5 (target: 9 clusters): Only 7 documents are included."

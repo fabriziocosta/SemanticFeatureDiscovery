@@ -31,7 +31,7 @@ from credentials import CredentialStore
 from corpus import MAX_UPLOAD, preview, read_directory, read_tgz, read_zip
 from exploration import PATIENCE
 from engine import (
-    DEFAULTS, MODEL_PRESETS, MODEL_WORKERS, atomic_npz, bank_selection, blend, cluster, cluster_metrics, cluster_parameters, counted, decision_signature,
+    DEFAULTS, MODEL_PRESETS, MODEL_WORKERS, TREE_METHODS, atomic_npz, bank_selection, blend, cluster, cluster_metrics, cluster_parameters, counted, decision_signature,
     display_layout, evaluate, init_reference, layout, lexical_reference, load_json, make_reference, model_suite, propose,
     question_json, read_question, reference_signature, score, scoring_texts, validated, write_json,
 )
@@ -582,10 +582,21 @@ class Studio:
                 key=s["id"]
                 path=self.path(key)
             completed=0
+            schedule=None
             if action=="advance":
                 pending=s.pop("round_batch",None)
                 if pending and s["review"]:
                     count,completed=pending["count"],pending["completed"]
+                    schedule=pending.get("cluster_schedule")
+                if count>1 and schedule is None:
+                    opts=validated("cluster",body.get("cluster",s.get("options",{}).get("cluster")))
+                    if opts["algorithm"] in TREE_METHODS and opts["n_clusters_increment"]:
+                        schedule=opts
+                if schedule:
+                    final=schedule["n_clusters"]+(count-1)*schedule["n_clusters_increment"]
+                    if final>25_000:
+                        raise ValueError(f"The last round targets {final:,} clusters. "
+                                         "Choose a smaller starting count, increment, or number of rounds.")
             stop=threading.Event()
             self.jobs[key]=stop
             s["job"]={"status":"running","action":action,"phase":"Starting","started":time.time()}
@@ -594,7 +605,7 @@ class Studio:
             if count>1:
                 s["job"].update(round_index=completed+1,round_count=count)
             write_json(path/"state.json",s)
-            thread=threading.Thread(target=self._worker,args=(key,action,body,stop,count,completed),daemon=True)
+            thread=threading.Thread(target=self._worker,args=(key,action,body,stop,count,completed,schedule),daemon=True)
             thread.start()
         return s
 
@@ -608,7 +619,7 @@ class Studio:
             s["job"]["status"]="cancelling"
             write_json(path/"state.json",s)
 
-    def _worker(self,key,action,body,stop,count=1,completed=0):
+    def _worker(self,key,action,body,stop,count=1,completed=0,schedule=None):
         path=self.path(key)
         last=0.
         step=None
@@ -645,18 +656,29 @@ class Studio:
         try:
             message=None
             for index in range(completed,count):
+                target=None if schedule is None else schedule["n_clusters"]+index*schedule["n_clusters_increment"]
+                round_body=body if target is None else {**body,"cluster":{**schedule,"n_clusters":target}}
                 if count>1:
                     with self.lock:
                         s=self.state(key)
                         number=s["frames"][-1]["number"]+1 if s["frames"] else 1
-                        s["job"].update(round_index=index+1,discovery_round=number,phase="Starting round",
+                        opening="Starting round" if target is None else f"Target: {counted(target,'cluster')}"
+                        s["job"].update(round_index=index+1,discovery_round=number,phase=opening,
                                         done=None,total=None,eta=None,
                                         phase_index=0,phase_count=0,phases_done=0,phase_key=None)
                         write_json(path/"state.json",s)
-                message=self._perform(key,action,body,progress,publish)
+                try:
+                    message=self._perform(key,action,round_body,progress,publish)
+                except ValueError as exc:
+                    if target is None:
+                        raise
+                    raise ValueError(f"Round {index+1} of {count} (target: {counted(target,'cluster')}): {exc}") from exc
                 if action=="advance" and self.state(key)["review"]:
                     if count>1:
-                        publish(round_batch={"count":count,"completed":index})
+                        batch={"count":count,"completed":index}
+                        if schedule is not None:
+                            batch["cluster_schedule"]=schedule
+                        publish(round_batch=batch)
                     break
                 if self.state(key)["frames"]:
                     completed_frame=self.state(key)["frames"][-1]
@@ -995,12 +1017,13 @@ class Studio:
         kept=sum(bool(q.get("validation",{}).get("accepted")) and q["id"] not in old_set
                  for q in questions)
         # Manual decisions and settings changes reset the patience window.
-        reset=prev["options"]!=opts or review.get("profile")!=saved["options"]["discovery"]["profile"]
+        reset=saved["options"]!=opts or review.get("profile")!=saved["options"]["discovery"]["profile"]
         quiet=0 if kept or reset or set(by_id)!=old_set else min(PATIENCE,older.get("quiet_rounds",0)+1)
         audit.update(kept=kept,quiet_rounds=quiet)
         old_profile=prev["options"]["discovery"]["profile"]
         same_scorer=prev.get("scorer",scorer if old_profile!="openai" else None)==scorer
-        if set(by_id)!=old_set or prev["options"]!=opts or (old_ids and not same_scorer):
+        if (set(by_id)!=old_set or saved["options"]!=opts or prev["file"]!=saved["file"]
+                or (old_ids and not same_scorer)):
             return None
         phases.begin("save",f"Saving results for {counted(len(prev['selected']),'document')} · {counted(len(old_ids),'question')}")
         frame={**prev,"number":prev["number"]+1,"options":opts,"bank":[by_id[i] for i in old_ids],

@@ -348,3 +348,34 @@ def test_document_length_histogram_has_quantitative_axes(studio_browser):
     assert page.locator("#histogram > span").nth(8).get_attribute("title")=="16–17 words: 3 documents"
     page.evaluate("renderLengthHistogram([])")
     assert chart.get_attribute("hidden") is not None
+
+
+def test_cluster_increment_is_only_available_for_fixed_count_methods(studio_browser):
+    page,studio,url=studio_browser
+    run=studio.new("Test corpus",[{"text":"A short document."}],[])
+    page.goto(f"{url}/?workspace={run['id']}")
+    page.wait_for_function("document.getElementById('top-summary').textContent === '1 documents'")
+    field=page.locator("#cluster-n_clusters_increment")
+    assert field.input_value()=="0"
+    page.evaluate("document.getElementById('clustering-panel').open = true")
+    method=page.locator("#cluster-algorithm")
+    method.select_option("hdbscan",force=True)
+    assert field.is_disabled()
+    assert field.evaluate("el => el.parentElement.hidden")
+    method.select_option("mst",force=True)
+    assert not field.is_disabled()
+
+
+def test_new_setup_starts_with_previous_server_config(studio_browser):
+    page,_,url=studio_browser
+    def old_config(route):
+        response=route.fetch()
+        config=response.json()
+        config["defaults"]["cluster"].pop("n_clusters_increment",None)
+        route.fulfill(response=response,json=config)
+    page.route("**/api/config",old_config)
+    page.goto(url)
+    page.wait_for_function("document.getElementById('model-note').children.length > 0")
+    assert page.locator("#browse-dataset").is_enabled()
+    assert page.locator("#cluster-increment-help").is_hidden()
+    assert page.locator("#notice").is_hidden()
