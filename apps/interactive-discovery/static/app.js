@@ -222,6 +222,7 @@ async function selectWorkspace(id, initial=null, intent=++selectionIntent){
   showWorkspace();
   $('dataset').textContent=`${state.name} · ${state.count} documents`;
   $('preview-result').replaceChildren();$('questions').replaceChildren();
+  renderLengthHistogram([]);
   $('bank-card').open=!state.frames.length||Boolean(state.review);
   if(state.summary)renderPreview(state.summary);
   initControls(state);await loadWorkspaces();
@@ -254,13 +255,25 @@ function renderPreview(p){
     dst.append(counts);
   }
   list('Unusual examples',p.unusual.map(c=>`${c.id} · distance ${c.distance.toFixed(2)}`));
-  const bins = Array(16).fill(0);
-  let max=Math.max(1,...p.lengths);
-  p.lengths.forEach(n=>bins[Math.min(15,Math.floor(n/max*16))]++);
-  const peak=Math.max(1,...bins);
-  $('histogram').replaceChildren(...bins.map((n,i)=>{const bar=el('span');bar.style.height=`${n/peak*100}%`;
-      bar.title=`${Math.floor(i*max/16)}–${Math.ceil((i+1)*max/16)} words: ${n} documents`;return bar;}));
+  renderLengthHistogram(p.lengths);
 }
+function renderLengthHistogram(lengths){
+  const bins=Array(16).fill(0);
+  const max=lengths.reduce((peak,n)=>Math.max(peak,n),0);
+  const width=Math.max(1,Math.ceil((max+1)/bins.length));
+  for(const n of lengths)bins[Math.floor(n/width)]++;
+  const peak=Math.max(...bins);
+  $('length-chart').hidden=!lengths.length;
+  $('histogram-peak').textContent=peak.toLocaleString();
+  $('histogram-mid').textContent=(width*bins.length/2).toLocaleString();
+  $('histogram-max').textContent=(width*bins.length).toLocaleString();
+  $('histogram').replaceChildren(...bins.map((n,i)=>{
+    const bar=el('span');bar.style.height=`${peak?n/peak*100:0}%`;
+    bar.title=`${(i*width).toLocaleString()}–${((i+1)*width-1).toLocaleString()} words: ${n.toLocaleString()} ${n===1?'document':'documents'}`;
+    return bar;
+  }));
+}
+
 function paintProgress(bar,job){
   const measured=job.total>0&&job.done!=null;
   const percent=measured?Math.min(100,Math.max(0,Math.round(100*job.done/job.total))):0;

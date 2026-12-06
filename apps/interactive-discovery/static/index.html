@@ -162,7 +162,14 @@
       <details class="settings-group disclosure-card" id="corpus-settings" open>
         <summary class="section-heading" id="corpus-display-heading" data-icon="database">Data</summary>
         <div class="settings-card-body">
-        <div id="dataset" class="hint"></div><div id="histogram" aria-label="Document length histogram"></div>
+        <div id="dataset" class="hint"></div>
+        <figure id="length-chart" aria-label="Document length histogram" hidden>
+          <div class="histogram-y-title">Documents</div>
+          <div class="histogram-y-ticks" aria-hidden="true"><span id="histogram-peak"></span><span>0</span></div>
+          <div id="histogram" aria-label="Document counts by length"></div>
+          <div class="histogram-x-ticks" aria-hidden="true"><span>0</span><span id="histogram-mid"></span><span id="histogram-max"></span></div>
+          <figcaption>Words per document</figcaption>
+        </figure>
         <div class="form-grid" id="filters">
           <label>Min words<input type="number" id="min_words" min="0"></label>
           <label>Max words<input type="number" id="max_words" min="0"></label>

@@ -11,7 +11,14 @@ button,select,input,textarea{font:inherit;color:inherit}button,.actions a{border
 .studio{display:grid;gap:.9rem;align-items:start}.controls{display:grid;gap:.6rem}.settings-group{min-width:0;padding:0 0 .65rem;overflow:hidden}.controls details{padding:.5rem .2rem;border-bottom:1px solid var(--line)}summary{cursor:pointer;font-size:.88rem;font-weight:780;margin:.25rem 0 .65rem}
 .form-grid{display:grid;grid-template-columns:1fr 1fr;gap:.5rem;margin:.4rem 0}.check{grid-column:1/-1;display:flex;align-items:center;gap:.5rem}.check input{width:auto}label{display:block;font-size:.78rem;font-weight:700}input:not([type=checkbox]),select,textarea{width:100%;padding:.4rem .48rem;margin-top:.22rem;border:1px solid var(--line);border-radius:.125rem;background:white;min-height:2rem}.controls>.actions{padding:.5rem .2rem}.hint{font-size:.79rem;line-height:1.4}.hint li{margin:.2rem 0}.hint details{border:none}
 .results{display:grid;gap:.9rem;min-width:0}.card-head{display:flex;justify-content:space-between;align-items:center;gap:.7rem;flex-wrap:wrap;padding:.8rem 1rem;border-bottom:1px solid var(--line)}h2{margin:.15rem 0;font-family:Georgia,serif;font-size:1.55rem;font-weight:500}.eyebrow{margin:0}.maps{gap:.5rem;padding:.55rem;min-width:0}.plot:empty::before{content:"Click Next to build the baseline and begin.";display:grid;place-items:center;height:100%;color:var(--shade)}#document{min-width:210px;width:28%;max-height:455px;overflow:auto;border:1px solid var(--line);border-radius:.2rem;padding:.6rem}#doc-text{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;line-height:1.45}.metrics,#job{padding:.45rem 1rem}.metrics table{width:100%;border-collapse:collapse}td,th{text-align:left;border-bottom:1px solid var(--line);padding:.35rem}.bank-card>.hint,.bank-card>details,#questions{margin:.8rem 1rem}.question{border:0;border-radius:.225rem;padding:.65rem;margin:.55rem 0}.question h3{margin:.2rem 0;font-size:1rem}.question small{color:var(--shade)}
-#histogram{display:flex;gap:3px;align-items:end;height:42px;margin:.35rem 0}#histogram span{background:#86a0b8;flex:1;min-height:1px;border-radius:2px 2px 0 0}
+#length-chart{display:grid;grid-template-columns:auto minmax(0,1fr);gap:.08rem .3rem;margin:.35rem 0 .5rem;color:var(--shade);font-size:.65rem;font-variant-numeric:tabular-nums}
+.histogram-y-title{grid-column:1/-1}
+.histogram-y-ticks{display:flex;flex-direction:column;justify-content:space-between;text-align:right;line-height:1}
+#histogram{display:flex;gap:2px;align-items:end;height:42px;border-bottom:1px solid var(--line);border-left:1px solid var(--line)}
+#histogram span{background:#86a0b8;flex:1;min-height:0;border-radius:2px 2px 0 0}
+.histogram-x-ticks,#length-chart figcaption{grid-column:2}
+.histogram-x-ticks{display:flex;justify-content:space-between}
+#length-chart figcaption{text-align:center}
 dialog{border:1px solid var(--line);background:var(--card);border-radius:.3rem;width:min(540px,94vw);padding:1rem}dialog::backdrop{background:#21354b78}textarea{min-height:5rem;margin-bottom:.65rem}
 .estimate{padding:.6rem 1rem 0}
 /* Compact studio layout, guided by the screenshot-based design study. */
