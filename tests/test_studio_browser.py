@@ -158,19 +158,44 @@ def test_previous_runs_are_dated_and_new_run_starts_clean(studio_browser):
     page.wait_for_function("(id) => key === id && !document.getElementById('studio').hidden",arg=old["id"])
 
 
-def test_new_run_without_remembered_dataset_opens_picker(studio_browser,tmp_path):
+def test_run_menu_requires_dataset(studio_browser):
     page,studio,url=studio_browser
-    corpus=tmp_path/"corpus"
-    corpus.mkdir()
-    (corpus/"doc.txt").write_text("A fresh corpus.")
-    old,_=studio.open_dataset(str(corpus))
+    studio.new("Saved corpus",[{"text":"One document"}],[])
     page.goto(url)
-    page.locator("#workspace").select_option("new-run")
-    page.wait_for_function("document.getElementById('dataset-picker').open && !document.getElementById('picker-open-folder').disabled")
+    assert page.locator("#workspace").is_disabled()
+    assert page.locator("#workspace option").all_text_contents()==["Select a dataset first"]
+    assert page.locator("#browse-dataset").is_visible()
+
+
+@pytest.mark.parametrize("choice",["fresh","resume"])
+def test_browse_then_choose_what_to_do_with_selected_dataset(studio_browser,tmp_path,choice):
+    page,studio,url=studio_browser
+    other=tmp_path/"another source"/"Selected corpus"
+    other.mkdir(parents=True)
+    (other/"doc.txt").write_text("The selected document.")
+    first,_=studio.open_dataset(str(other))
+    corpus=tmp_path/"Selected corpus"
+    corpus.mkdir()
+    (corpus/"doc.txt").write_text("The selected document.")
+    old,_=studio.open_dataset(str(corpus))
+    another=studio.new_run(old["id"])
+    page.goto(f"{url}/?workspace={first['id']}")
+    page.locator("#open-setup").click()
+    page.locator("#browse-dataset").click()
+    page.locator("#picker-open-folder").wait_for()
+    page.wait_for_function("!document.getElementById('picker-open-folder').disabled")
     page.locator("#picker-path").fill(str(corpus))
     page.locator("#picker-open-folder").click()
+    page.wait_for_function("document.getElementById('resume-note').textContent.startsWith('Selected: Selected corpus')")
+    assert page.locator("#setup").is_visible()
+    assert page.locator("#studio").is_hidden()
+    page.wait_for_function("!document.getElementById('workspace').disabled")
+    options=page.locator("#workspace option").evaluate_all("(options) => options.map(o => o.value)")
+    assert options==["","new-run",another["id"],old["id"]]
+    page.locator("#workspace").select_option("new-run" if choice=="fresh" else old["id"])
     page.wait_for_function("!document.getElementById('studio').hidden")
-    fresh_id=page.evaluate("key")
-    assert fresh_id!=old["id"]
-    assert studio.docs(fresh_id)==studio.docs(old["id"])
-    assert studio.state(fresh_id)["dataset_fingerprint"]==old["dataset_fingerprint"]
+    active_id=page.evaluate("key")
+    assert active_id!=first["id"]
+    assert (active_id!=old["id"])==(choice=="fresh")
+    assert studio.docs(active_id)==studio.docs(old["id"])
+    assert studio.state(old["id"])==old

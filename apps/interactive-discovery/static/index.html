@@ -74,14 +74,13 @@
         <div class="settings-card-body">
           <div class="setup-dataset">
             <button type="button" id="browse-dataset" data-icon="folder2-open" aria-haspopup="dialog">Browse…</button>
-            <label><span class="visually-hidden">Previous runs</span><select id="workspace"><option value="">Previous runs…</option></select></label>
+            <label><span class="visually-hidden">Previous runs</span><select id="workspace" disabled><option value="">Select a dataset first</option></select></label>
           </div>
-          <p class="hint">Open a text folder or an archive, or pick up a previous run.</p>
+          <p class="hint">Select a dataset, then start a new run or resume a saved one.</p>
           <p id="resume-note" class="setup-resume-note hint" hidden></p>
         </div>
       </section>
     </div>
-    <div class="setup-footer"><button id="resume-workspace" type="button" class="primary" data-icon="play" hidden>Resume workspace</button></div>
   </section>
   <section class="studio" id="studio" hidden>
     <div class="results">
@@ -208,7 +207,7 @@
   <div class="actions picker-navigation"><button type="button" id="picker-home" data-icon="house">Home</button><button type="button" id="picker-downloads" data-icon="download">Downloads</button><button type="button" id="picker-up" data-icon="arrow-up" disabled>Up one folder</button></div>
   <p class="hint" role="status" id="picker-status"></p>
   <ul id="picker-files" aria-label="Folders and dataset archives"></ul>
-  <div class="actions picker-footer"><button id="picker-cancel" data-icon="x-lg" type="button">Cancel</button><button type="button" class="primary" id="picker-open-folder" data-icon="folder-check" disabled>Open dataset</button></div>
+  <div class="actions picker-footer"><button id="picker-cancel" data-icon="x-lg" type="button">Cancel</button><button type="button" class="primary" id="picker-open-folder" data-icon="folder-check" disabled>Select dataset</button></div>
 </dialog>
 <dialog id="editor" aria-labelledby="edit-heading">
   <form id="edit-form">

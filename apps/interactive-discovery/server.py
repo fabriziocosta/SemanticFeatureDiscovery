@@ -190,9 +190,7 @@ class Studio:
         return {"path":str(folder),"parent":str(folder.parent) if folder.parent!=folder else None,
                 "entries":entries[:1000],"truncated":len(entries)>1000}
 
-    def open_dataset(self, raw, *, fresh=False):
-        if type(fresh) is not bool:
-            raise ValueError("Fresh run must be true or false.")
+    def open_dataset(self, raw):
         if not isinstance(raw,str) or not raw.strip():
             raise ValueError("Enter the path to a local folder, ZIP or TGZ.")
         raw=raw.strip()
@@ -220,7 +218,7 @@ class Studio:
             if store not in locations:
                 write_json(index,[str(p) for p in [*locations,store]])
             existing=[]
-            for p in (() if fresh else self._workspaces(store)):
+            for p in self._workspaces(store):
                 try:
                     state=self.state(p.name)
                 except (ValueError,KeyError,TypeError):
@@ -280,14 +278,23 @@ class Studio:
         write_json(path/"state.json",state)
         return state
 
-    def listing(self):
+    @staticmethod
+    def dataset_identity(state):
+        if fingerprint:=state.get("dataset_fingerprint"):
+            return ("dataset",fingerprint)
+        return ("legacy",state.get("cache_id",state["id"]))
+
+    def listing(self, related_to=None):
         with self.lock:
             out=[]
-            for store in self.stores():
+            stores=self.stores() if related_to is None else [self.path(related_to).parent]
+            identity=None if related_to is None else self.dataset_identity(self.state(related_to))
+            for store in stores:
                 for p in self._workspaces(store):
                     try:
                         s=self.state(p.name)
-                        out.append({k:s[k] for k in ("id","name","created","count")})
+                        if identity is None or self.dataset_identity(s)==identity:
+                            out.append({k:s[k] for k in ("id","name","created","count")})
                     except (OSError,TypeError,KeyError,ValueError):
                         continue
             return sorted(out,key=lambda d:-d["created"])
@@ -1071,8 +1078,7 @@ class Handler(BaseHTTPRequestHandler):
                     raise PermissionError("Open the picker from the local app.")
                 self.json(self.studio.browse_dataset(self.body().get("path")));return
             if method=="POST" and route=="/api/dataset":
-                b=self.body()
-                state,reused=self.studio.open_dataset(b.get("path"),fresh=b.get("fresh",False))
+                state,reused=self.studio.open_dataset(self.body().get("path"))
                 self.json({"workspace":state,"reused":reused},200 if reused else 201);return
             match=re.fullmatch(r"/api/workspaces/([a-f0-9]{32})(?:/([a-z-]+))?",route)
             if not match:
@@ -1081,6 +1087,8 @@ class Handler(BaseHTTPRequestHandler):
             if method=="GET":
                 if action is None:
                     self.json(self.studio.inspect(key));return
+                if action=="related-runs":
+                    self.json(self.studio.listing(related_to=key));return
                 if action=="view":
                     self.json(self.studio.view(key,int(options["round"][0]) if "round" in options else None));return
                 if action=="doc":

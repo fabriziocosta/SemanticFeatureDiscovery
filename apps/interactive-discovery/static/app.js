@@ -14,7 +14,7 @@ const labels = {n_msts:'Spanning trees',gravity_strength:'Gravity strength',mean
  question_cap:'Question cap',packets:'Comparison packets',questions_per_packet:'Questions per packet',
  merge_threshold:'Merge cosine threshold'};
 let config, credentials, key, state, viewNumber=null, compareNumber=null, readerDocument=null, hoverToken=0, timer=null, editId=null;
-let preferredPreset=false, savedWorkspace=null, workspaceScroll=0, editorVersion=0;
+let preferredPreset=false, selectedDataset=null, editorVersion=0;
 let readerScores=[], readerPoint=null, readerPinned=false, pointClickVersion=0;
 const clusterByRound=new Map();
 const el = (tag, text, icon) => { const n=document.createElement(tag); if(text!==undefined)n.textContent=text; if(icon)n.dataset.icon=icon; return n; };
@@ -36,7 +36,6 @@ function activateWorkspace(next){
   clearTimeout(timer);
   workspaceSession++;
   key=next.id;state=next;
-  localStorage.setItem('sfd-workspace',key);
 }
 async function workspaceResult(path,data,session=workspaceSession){
   try{
@@ -150,17 +149,15 @@ function changeModel(resetConsent){
   syncModel({credentialsChanged:resetConsent});
 }
 function showSetup(){
-  if(!$('studio').hidden)workspaceScroll=window.scrollY;
   $('studio').hidden=true;
   $('setup').hidden=false;$('open-setup').hidden=true;$('top-summary').hidden=true;
   document.body.classList.remove('has-workspace');
   window.scrollTo(0,0);$('setup').focus({preventScroll:true});
 }
-function showWorkspace({resume=false}={}){
+function showWorkspace(){
   $('setup').hidden=true;$('studio').hidden=false;$('open-setup').hidden=false;$('top-summary').hidden=false;
   document.body.classList.add('has-workspace');
-  window.scrollTo(0,resume?workspaceScroll:0);
-  if(resume)$('open-setup').focus({preventScroll:true});
+  window.scrollTo(0,0);
 }
 const NEW_RUN='new-run';
 const runTimestamp=new Intl.DateTimeFormat(undefined,{
@@ -169,16 +166,30 @@ const runTimestamp=new Intl.DateTimeFormat(undefined,{
 function runLabel(run){
   return `${runTimestamp.format(new Date(run.created*1000))} · ${run.name} · ${run.count.toLocaleString()}`;
 }
+let runListRequest=0;
 async function loadWorkspaces(){
-  const items=await get('/api/workspaces');
-  $('workspace').replaceChildren(new Option('Previous runs…',''),new Option('New run…',NEW_RUN));
-  for(const s of items)$('workspace').add(new Option(runLabel(s),s.id));
-  $('workspace').value='';
-  const remembered=key??localStorage.getItem('sfd-workspace');
-  savedWorkspace=items.find(s=>s.id===remembered)??null;
-  $('resume-workspace').hidden=!savedWorkspace;
-  $('resume-note').hidden=!savedWorkspace;
-  $('resume-note').textContent=savedWorkspace?`Last opened: ${runLabel(savedWorkspace)}`:'';
+  const request=++runListRequest;
+  const dataset=selectedDataset?.workspace??state;
+  const selector=$('workspace'), note=$('resume-note');
+  selector.disabled=true;
+  selector.replaceChildren(new Option(dataset?'Loading runs…':'Select a dataset first',''));
+  note.hidden=!dataset;
+  note.textContent=dataset?`Selected: ${dataset.name} · ${dataset.count.toLocaleString()} documents`:'';
+  if(!dataset)return;
+  let items;
+  try{items=await get(api('related-runs',dataset.id));}
+  catch(error){
+    if(request!==runListRequest)return;
+    selector.options[0].text='Could not load runs';
+    throw error;
+  }
+  if(request!==runListRequest)return;
+  selector.replaceChildren(new Option('Choose a run…',''),new Option('New run…',NEW_RUN));
+  for(const run of items){
+    if(selectedDataset&&!selectedDataset.reused&&run.id===dataset.id)continue;
+    selector.add(new Option(runLabel(run),run.id));
+  }
+  selector.disabled=false;
 }
 function initControls(s){
   const saved=s.options?.discovery??config.defaults.discovery;
@@ -199,6 +210,7 @@ async function selectWorkspace(id, initial=null, intent=++selectionIntent){
   try{next=initial??await get(api('',id));}
   catch(error){if(intent===selectionIntent)throw error;return false;}
   if(intent!==selectionIntent)return false;
+  selectedDataset=null;
   activateWorkspace(next);
   const session=workspaceSession;
   resetWorkspaceViews();
@@ -1002,43 +1014,50 @@ function credentialFields(){
   $('key-service-row').hidden=local||$('key-source').value!=='keychain';
   $('key-remember').disabled=local||!credentials[provider].keychain_available;
 }
-let pickerFolder=null, pickerToken=0, pickerFreshRun=false;
-function openDatasetPicker({fresh=false}={}){
+let pickerFolder=null, pickerToken=0;
+function openDatasetPicker(){
+  selectionIntent++;
   pickerFolder=null;
-  pickerFreshRun=fresh;
-  const path=key?state?.dataset_path:null;
+  const path=selectedDataset?.workspace.dataset_path??state?.dataset_path;
   $('picker-path').value=path??'';
   $('dataset-picker').showModal();
   return browseDataset(path);
 }
 async function startNewRun(){
   const intent=++selectionIntent;
-  const source=key??savedWorkspace?.id;
-  if(!source)return openDatasetPicker({fresh:true});
-  const selector=$('workspace');
+  const picked=selectedDataset;
+  const source=picked?.workspace.id??key;
+  if(!source)return;
+  const selector=$('workspace'), request=runListRequest;
   selector.disabled=true;
   try{
-    const workspace=await get(api('new-run',source),{});
+    const workspace=picked&&!picked.reused?picked.workspace:await get(api('new-run',source),{});
     if(await selectWorkspace(workspace.id,workspace,intent))
       notify('New run ready. Click Next to begin.');
   }catch(error){if(intent===selectionIntent)throw error;}
-  finally{selector.disabled=false;}
+  finally{if(request===runListRequest)selector.disabled=false;}
 }
 async function usePickedDataset(path){
   path=path?.trim();
   const browse=$('browse-dataset');
   if(!path||browse.disabled)return;
-  const fresh=pickerFreshRun;
   $('dataset-picker').close();
   browse.disabled=true;
+  const selector=$('workspace'), previousDisabled=selector.disabled, request=runListRequest;
+  selector.disabled=true;
   const intent=++selectionIntent;
   try{
     notify('Checking the dataset and its saved results…',false,{setupProgress:true});
-    const {workspace,reused}=await get('/api/dataset',{path,fresh});
-    if(!await selectWorkspace(workspace.id,workspace,intent))return;
-    const message=reused?'Opened existing dataset workspace.':'Opened dataset. Advance a round to begin.';
-    notify([message,...workspace.warnings].join(' · '));
-  }catch(error){if(intent===selectionIntent)throw error;}finally{browse.disabled=false;}
+    const {workspace,reused}=await get('/api/dataset',{path});
+    if(intent!==selectionIntent)return;
+    selectedDataset={workspace,reused};
+    notify('');
+    await loadWorkspaces();
+  }catch(error){if(intent===selectionIntent)throw error;}
+  finally{
+    browse.disabled=false;
+    if(request===runListRequest)selector.disabled=previousDisabled;
+  }
 }
 async function browseDataset(path){
   const token=++pickerToken;
@@ -1128,10 +1147,6 @@ async function init(){
     (selected===NEW_RUN?startNewRun():selectWorkspace(selected)).catch(e=>notify(e.message,true));
   };
   action('open-setup',showSetup);
-  action('resume-workspace',()=>{
-    if(key===savedWorkspace?.id){selectionIntent++;showWorkspace({resume:true});return;}
-    return selectWorkspace(savedWorkspace?.id);
-  });
   $('run-location').onchange=()=>changeModel(true);
   $('online-provider').onchange=()=>changeModel(true);
   $('tier').onchange=()=>changeModel(false);
@@ -1213,9 +1228,8 @@ async function init(){
     }catch(e){if(opening===editorVersion)editorNote(e.message,true);}
     finally{if(opening===editorVersion){$('edit-save').disabled=false;$('edit-rewrite').disabled=false;}}
   };
-  await loadWorkspaces();
   const saved=new URLSearchParams(location.search).get('workspace');
-  if(saved&&[...$('workspace').options].some(o=>o.value===saved))await selectWorkspace(saved);
-  else notify('');
+  if(saved&&/^[a-f0-9]{32}$/.test(saved))await selectWorkspace(saved);
+  else await loadWorkspaces();
 }
 init().catch(e=>notify(e.message,true));

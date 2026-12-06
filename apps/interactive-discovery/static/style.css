@@ -372,6 +372,7 @@ body:not(.has-workspace) .app-status:not(:has(#notice:is(.error,.setup-progress)
 .question-evidence h4{margin:0 0 .3rem;font-size:.8rem}
 
 /* The landing screen owns dataset loading and model setup, not the map. */
+body:not(.has-workspace) .top{padding-block:clamp(1.05rem,2.5vw,1.45rem) .95rem}
 .setup-page{--setup-control-height:2.3rem;width:min(100%,880px);margin:.8rem auto 0}
 .setup-page:focus:not(:focus-visible){outline:none}
 .setup-cards{display:grid;grid-template-columns:minmax(0,1fr);gap:.75rem}
@@ -379,7 +380,7 @@ body:not(.has-workspace) .app-status:not(:has(#notice:is(.error,.setup-progress)
 .setup-cards>.settings-group>.section-heading{color:var(--accent)}
 .setup-cards .settings-card-body{padding-top:.65rem}
 .setup-dataset,.setup-selectors{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.5rem;align-items:end}
-.setup-page :is(select,#browse-dataset,#api-key,.credential-actions button,#resume-workspace){
+.setup-page :is(select,#browse-dataset,#api-key,.credential-actions button){
   display:block;height:var(--setup-control-height);min-height:var(--setup-control-height);border-radius:.2rem
 }
 .setup-page select{
@@ -396,7 +397,6 @@ body:not(.has-workspace) .app-status:not(:has(#notice:is(.error,.setup-progress)
 .setup-cards #api-credentials{border-top:1px solid var(--line);padding-top:.6rem;margin:.75rem 0 0}
 .setup-cards #api-credentials summary{margin:0 0 .45rem}
 .hosted-permission{margin-top:.75rem}
-.setup-footer{display:flex;justify-content:flex-end;margin-top:.85rem}
 .setup-resume-note{margin-bottom:0;overflow-wrap:anywhere}
 #open-setup{grid-column:3;grid-row:1;justify-self:end;align-self:center;display:grid;place-items:center;width:2.5rem;height:2.5rem;background:transparent;border-color:transparent;color:var(--accent)}
 #open-setup::before{margin:0;font-size:1.15rem}
