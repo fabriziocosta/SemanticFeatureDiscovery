@@ -345,14 +345,14 @@ function jobStepPlan(job){
   }
   return Array.from({length:job.phase_count??0},(_,i)=>i+1===job.phase_index?job.phase_key:null);
 }
-function jobSequence(kind, labels, current, completed){
+function jobSequence(kind, labels, current, completed, firstNumber=1){
   const list=el('ol');
   list.className=`job-sequence job-sequence-${kind.toLowerCase()}`;
   list.setAttribute('role','list');
   list.setAttribute('aria-label',kind==='Round'?'Rounds':'Steps');
   for(const [i,description] of labels.entries()){
     const item=el('li');
-    item.append(el('span',`${kind} ${i+1}`));
+    item.append(el('span',`${kind} ${firstNumber+i}`));
     if(description)item.append(el('strong',description));
     if(i<completed)item.classList.add('is-complete');
     if(i+1===current)item.setAttribute('aria-current','step');
@@ -401,7 +401,8 @@ function renderJobDetails(){
   const round=job.discovery_round>0?` · Round ${job.discovery_round}`:'';
   const batchLabel=total>1?` · ${index} of ${total} in this batch`:'';
   const hasRounds=total>0||job.discovery_round>0||['advance','features','round'].includes(job.action);
-  const rounds=hasRounds?jobSequence('Round',Array(total||1).fill(null),index,index-1):null;
+  const firstRound=job.discovery_round>=index?job.discovery_round-index+1:1;
+  const rounds=hasRounds?jobSequence('Round',Array(total||1).fill(null),index,index-1,firstRound):null;
   const outer=jobDetailSection(`${jobActions[job.action]??'Studio job'}${round}${batchLabel}`,
     hasRounds?`${result}. Each round can update the questions, clusters, and map.`:`${result}.`,rounds,
     [hasRounds?'Batch ETA':'Job ETA',estimatedFinish(job,'batch')]);
