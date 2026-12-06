@@ -683,7 +683,7 @@ function pinReader(pinned){
 function clearDocument(){
   pinReader(false);
   readerDocument=null;readerPoint=null;readerScores=[];hoverToken++;
-  $('doc-meta').hidden=true;$('doc-cluster-info').hidden=true;$('doc-cluster').textContent='';
+  $('doc-meta').hidden=true;$('doc-cluster').textContent='';
   $('doc-title').textContent='';$('doc-title').removeAttribute('title');
   $('doc-text').textContent='';
   $('doc-features').replaceChildren();
@@ -731,7 +731,8 @@ function renderDocumentScores(){
 }
 function renderReaderCluster(){
   const name=readerPoint&&clusterByRound.get(readerPoint.num)?.get(readerPoint.row);
-  $('doc-cluster').textContent=name||'';$('doc-cluster-info').hidden=!name;
+  const number=/^Cluster (\d+)$/.exec(name??'');
+  $('doc-cluster').textContent=number?.[1]??(name||'Not assigned');
 }
 async function loadDocument(row,num){
   const selection=`${key}/${num}/${row}`;
@@ -744,10 +745,11 @@ async function loadDocument(row,num){
   if(token!==hoverToken)return;
   $('reader-empty').hidden=true;
   readerPoint={row,num};renderReaderCluster();
-  $('doc-title').textContent=item.id||item.title;
-  $('doc-title').title=item.title||item.id||'';
+  const documentId=item.id||item.title||'';
+  $('doc-title').textContent=documentId.split('/').at(-1);
+  $('doc-title').title=documentId;
   $('doc-text').textContent=item.text;
-  $('doc-word-count').textContent=`${item.words.toLocaleString()} ${item.words===1?'word':'words'}`;
+  $('doc-word-count').textContent=item.words.toLocaleString();
   $('doc-meta').hidden=false;
   readerScores=item.features??[];renderDocumentScores();
   $('reader-document-scroll').scrollTop=0;

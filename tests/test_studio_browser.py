@@ -259,7 +259,7 @@ def test_document_reader_groups_metadata_without_changing_document_text(studio_b
     page.locator("#studio").wait_for()
     assert page.locator("#doc-meta").is_hidden()
     page.route("**/doc?*",lambda route:route.fulfill(json={
-        "id":"228-the-fishermen.txt","title":"The Fishermen","words":128,"text":"The Fishermen\n\nA short document."
+        "id":"train/fables/228-the-fishermen.txt","title":"The Fishermen","words":128,"text":"The Fishermen\n\nA short document."
     }))
     page.evaluate("""async () => {
         clusterByRound.set(1,new Map([[0,'Fables of Fishermen and Moral Lessons']]));
@@ -268,7 +268,15 @@ def test_document_reader_groups_metadata_without_changing_document_text(studio_b
     assert page.locator("#doc-meta").is_visible()
     assert page.locator("#doc-cluster").text_content()=="Fables of Fishermen and Moral Lessons"
     assert page.locator("#doc-title").text_content()=="228-the-fishermen.txt"
-    assert page.locator("#doc-word-count").text_content()=="128 words"
+    assert page.locator("#doc-word-count").text_content()=="128"
+    assert page.locator("#doc-title").get_attribute("title")=="train/fables/228-the-fishermen.txt"
+    assert page.locator("#doc-meta dt").all_text_contents()==["Cluster:","ID:","# words:"]
+    assert page.locator("#doc-meta dt").first.evaluate("el => getComputedStyle(el).textAlign")=="right"
+    assert page.locator("#doc-meta dd").first.evaluate("el => getComputedStyle(el).fontWeight")=="350"
+    label=page.locator("#doc-meta dt").first.bounding_box()
+    value=page.locator("#doc-title").bounding_box()
+    assert label["width"]<value["width"]
+    assert value["x"]>label["x"]+label["width"]
     assert page.locator("#doc-text").text_content()=="The Fishermen\n\nA short document."
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
     page.evaluate("clearDocument()")
