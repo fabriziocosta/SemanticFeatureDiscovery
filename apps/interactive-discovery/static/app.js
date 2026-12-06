@@ -343,7 +343,6 @@ function renderJob(job,starting=false){
   jobDetails={job,busy,starting};
   if($('job-details').open)renderJobDetails();
   const step=job.status==='cancelling'?'Cancelling…':job.phase??'';
-  const phase=busy&&job.round_count>1&&step?`Round ${job.round_index} of ${job.round_count} · ${step}`:step;
   const elapsed=!busy&&job.elapsed?` · ${elapsedLabel(job.elapsed)} elapsed`:'';
   const overall=busy&&job.phase_count>1;
   const pausedBatch=!busy&&state?.review?state.round_batch:null;
@@ -351,7 +350,9 @@ function renderJob(job,starting=false){
   const showRounds=roundTotal>1;
   const roundsDone=busy?(job.round_index??1)-1:pausedBatch?.completed??0;
   const count=overall?`${job.phase_index} of ${job.phase_count}`:'';
-  $('phase').textContent=overall?`${phase} · Step ${count}`:phase+elapsed;
+  const batchPosition=busy&&job.round_count>1?`Round ${job.round_index} of ${job.round_count}`:'';
+  const phase=[batchPosition,overall?`Step ${count}`:'',step].filter(Boolean).join(' · ');
+  $('phase').textContent=phase+elapsed;
   $('phase').hidden=!phase;
   $('job-info').hidden=!phase;
   $('phase').classList.toggle('error',job.status==='failed');

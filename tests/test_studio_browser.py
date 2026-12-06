@@ -144,7 +144,7 @@ def test_previous_runs_are_dated_and_new_run_starts_clean(studio_browser):
         status:'running',phase:'Scoring documents · 8 questions × 313 documents',
         phase_count:8,phase_index:3,phases_done:2,done:24,total:313
     })""")
-    assert page.locator("#phase").text_content()=="Scoring documents · 8 questions × 313 documents · Step 3 of 8"
+    assert page.locator("#phase").text_content()=="Step 3 of 8 · Scoring documents · 8 questions × 313 documents"
     page.evaluate("""() => {
         renderJob({status:'complete',phase:'Round 5 complete',elapsed:267});
         notify('Opened existing dataset workspace.');
@@ -286,6 +286,7 @@ def test_progress_info_explains_live_round_phase_and_step(studio_browser,width):
              phase_key="score",phase_index=4,phase_count=8,phases_done=3,done=24,total=313,
              phase="Scoring documents · 8 questions × 313 documents")
     page.evaluate("job => renderJob(job)",job)
+    assert page.locator("#phase").text_content()=="Round 2 of 3 · Step 4 of 8 · Scoring documents · 8 questions × 313 documents"
     info=page.get_by_role("button",name="Explain progress")
     dismiss=page.get_by_role("button",name="Cancel run")
     i,x=info.bounding_box(),dismiss.bounding_box()
