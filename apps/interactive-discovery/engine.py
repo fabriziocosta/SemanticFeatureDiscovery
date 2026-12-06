@@ -476,7 +476,7 @@ def _initial_question_bank(retained, audit, choices):
     return bank,dropped
 
 
-def _generate_question_candidates(plan, texts, limit, bank, dropped, services, progress):
+def _generate_question_candidates(plan, texts, limit, bank, dropped, services, progress, on_drafts):
     """Return draft questions and the packet(s) that produced each new ID."""
     working=dict(bank)
     origins={}
@@ -487,6 +487,7 @@ def _generate_question_candidates(plan, texts, limit, bank, dropped, services, p
                      f"· {counted(len(packet['examples']),'example')} · {counted(len(origins),'new question')} so far",
                      j,len(plan.packets))
             examples=[dict(e,text=texts[int(e["id"].split("-")[-1])][:1600]) for e in packet["examples"]]
+            seen_before=len(origins)
             for question in generate(examples,limit=limit,mode=packet["mode"],allow_empty=True):
                 if question.id in dropped or question.id in bank:
                     continue
@@ -494,6 +495,8 @@ def _generate_question_candidates(plan, texts, limit, bank, dropped, services, p
                                                               origin=packet["mode"]))
                 if j not in origins.setdefault(question.id,[]):
                     origins[question.id].append(j)
+            if on_drafts is not None and len(origins)>seen_before:
+                on_drafts(list(working.values()))
     progress(f"Proposed {counted(len(origins),'new question')} from {comparisons}",
              len(plan.packets),len(plan.packets))
     return list(working.values()),origins
@@ -569,7 +572,7 @@ def _propose_validated_merges(pool, screened, dropped, plan, texts, threshold, s
     return merges,replacements
 
 
-def propose(path, current, docs, opts, audit, progress, credentials, cache_path, *, choices=None):
+def propose(path, current, docs, opts, audit, progress, credentials, cache_path, *, choices=None, on_drafts=None):
     """Build the next reviewable bank without publishing or changing a saved map."""
     settings=opts["discovery"]
     choices=choices or {}
@@ -590,7 +593,7 @@ def propose(path, current, docs, opts, audit, progress, credentials, cache_path,
 
     texts=scoring_texts([docs[i] for i in current["selected"]])
     services=QuestionServices.from_options(settings,credentials,cache_path)
-    pool,origins=_generate_question_candidates(plan,texts,settings["questions_per_packet"],bank,dropped,services,progress)
+    pool,origins=_generate_question_candidates(plan,texts,settings["questions_per_packet"],bank,dropped,services,progress,on_drafts)
     screened,exploration=_screen_question_candidates(pool,origins,bank,plan,texts,services,progress)
     merges,replacements=_propose_validated_merges(pool,screened,dropped,plan,texts,
         settings["merge_threshold"],services,path/"model_cache",progress)

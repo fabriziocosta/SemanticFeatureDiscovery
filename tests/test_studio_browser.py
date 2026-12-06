@@ -271,7 +271,7 @@ def test_document_reader_groups_metadata_without_changing_document_text(studio_b
     assert page.locator("#doc-title").text_content()=="228-the-fishermen.txt"
     assert page.locator("#doc-word-count").text_content()=="128"
     assert page.locator("#doc-title").get_attribute("title")=="train/fables/228-the-fishermen.txt"
-    assert page.locator("#doc-meta dt:visible").all_text_contents()==["Cluster:","Label:","ID:","# words:"]
+    assert page.locator("#doc-meta dt:visible").all_text_contents()==["Cluster:","Label:","File:","Words:"]
     assert page.locator("#doc-label").text_content()=="Fables"
     assert page.locator("#doc-meta dt").first.evaluate("el => getComputedStyle(el).textAlign")=="right"
     assert page.locator("#doc-meta dd").first.evaluate("el => getComputedStyle(el).fontWeight")=="350"
@@ -485,3 +485,53 @@ def test_display_method_changes_only_map_settings(studio_browser):
     assert settings.get_by_label("Neighbors",exact=True).is_hidden()
     method.select_option("umap")
     assert settings.get_by_label("Neighbors",exact=True).input_value()=="23"
+
+
+def test_in_progress_questions_clusters_and_redraw(studio_browser):
+    page,studio,url=studio_browser
+    run=studio.new("Live corpus",[{"text":"A short document."}],[])
+    page.route("**/cluster-preview",lambda route:route.fulfill(json={
+        "file":"live-profiles.json","number":1,"document_round":0,"stage":"map",
+        "cluster_profiles":[{"cluster":0,"size":1,"representatives":[],"questions":[]}]
+    }))
+    submitted=[]
+    def redraw(route):
+        submitted.append(route.request.post_data_json)
+        route.fulfill(json={"number":0,"source_file":"saved.npz","coordinates":[[3,7]]})
+    page.route("**/redraw-preview",redraw)
+    page.route("**/view?*",lambda route:route.fulfill(json={
+        "points":[{"row":0,"id":"story.txt","x":0,"y":0,"cluster":0}],
+        "number":0,"clustered":True,"metrics":{},"bank":[],"cluster_profiles":[]
+    }))
+    page.goto(f"{url}/?workspace={run['id']}")
+    page.wait_for_function("document.getElementById('top-summary').textContent === '1 documents'")
+    page.evaluate("""() => {
+        state.frames=[{number:0,file:'saved.npz',selected:[0],bank:[]}];
+        state.job={status:'running',action:'advance',phase:'Screening candidates'};
+        state.question_preview={round:1,questions:[{id:'draft',text:'Is it a fable?',decision_rule:'Look for a moral.'}]};
+        state.cluster_preview={file:'live-profiles.json',number:1,stage:'map'};
+        window.draw=(id,frame)=>{document.getElementById(id).dataset.lastX=frame.points[0].x};
+        renderState();
+    }""")
+    page.get_by_text("Is it a fable?",exact=True).click()
+    assert page.get_by_text("Look for a moral.").is_visible()
+    page.evaluate("""() => {
+        state.job.phase='Scoring documents';
+        state.question_preview=null;
+        state.review={round:1,questions:[{id:'draft',text:'Is it a fable?',decision_rule:'Look for a moral.',status:'ready'}]};
+        renderState();
+    }""")
+    assert page.get_by_text("Look for a moral.").is_visible()
+    assert page.get_by_role("switch",name="Use this question").is_disabled()
+    assert page.get_by_role("button",name="Edit question").is_disabled()
+    page.locator("#cluster-titles summary").first.click()
+    assert page.get_by_text("Cluster 1",exact=True).is_visible()
+    assert page.locator("#cluster-note").is_visible()
+    page.locator("#display-settings summary").click()
+    page.get_by_label("2D map method").select_option("umap")
+    page.get_by_label("Neighbors",exact=True).fill("21")
+    page.get_by_role("button",name="Redraw map").click()
+    page.wait_for_function("document.getElementById('plot').dataset.lastX === '3'")
+    page.wait_for_function("document.getElementById('redraw-note').textContent.includes('Discovery is unchanged')")
+    assert submitted[0]["round"]==0 and submitted[0]["display"]["umap_neighbors"]==21
+    assert page.evaluate("state.job.phase")=="Scoring documents"

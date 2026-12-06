@@ -112,6 +112,7 @@ class Studio:
         self.root=Path(root).resolve()
         self.root.mkdir(parents=True,exist_ok=True)
         self.jobs={}
+        self.redrawing=set()
         self.credentials=CredentialStore(self.root)
         self.lock=threading.RLock()
 
@@ -373,6 +374,47 @@ class Studio:
                 return r
         raise FileNotFoundError("Round not found.")
 
+    @staticmethod
+    def _write_cluster_profiles(path, rows, docs, labels, analysis, features, bank, discovery):
+        count=discovery["title_representatives"]
+        builder=ClusterSummarizer(representatives=count)
+        profiles=builder.summarize(labels,features,bank,[docs[i] for i in rows],
+                                   rows=rows,geometry=None if bank else analysis)
+        file=f"profiles-{uuid4().hex}.json"
+        write_json(path/file,{"profiles":profiles})
+        return {"file":file,"representatives":count}
+
+    def redraw_preview(self,key,body):
+        """Redraw a saved frame without changing the worker or any artifacts."""
+        if type(body.get("round")) is not int:
+            raise ValueError("Choose a saved round to redraw.")
+        settings=validated("display",body.get("display"))
+        with self.lock:
+            if key in self.redrawing:
+                raise ValueError("A map redraw is already in progress.")
+            snapshot=self.state(key)
+            frame=self._frame(snapshot,body["round"])
+            self.redrawing.add(key)
+        try:
+            inputs=self._load_round_inputs(self.path(key),{**snapshot,"frames":[frame]},frame["options"])
+            coordinates=display_layout(
+                blend(inputs.display_reference,inputs.features,frame["options"]["analysis"].get("alpha",.5)),
+                settings,inputs.seed,lambda *_: None,
+                labels=inputs.cluster_labels if frame["clustered"] else None,
+                cluster_options=frame["options"]["cluster"])
+            return {"number":frame["number"],"source_file":frame["file"],"coordinates":coordinates.tolist()}
+        finally:
+            with self.lock:
+                self.redrawing.discard(key)
+
+    def cluster_preview(self,key):
+        state=self.state(key)
+        item=state.get("cluster_preview") if state["job"]["status"] in {"running","cancelling"} else None
+        if not item:
+            return None
+        profiles=load_json(self.path(key)/item["file"])["profiles"]
+        return {**item,"cluster_profiles":profiles}
+
     def view(self,key,num=None):
         state=self.state(key)
         frame=self._frame(state,num)
@@ -383,13 +425,14 @@ class Studio:
                 points=np.load(self.path(key)/state["view"]["file"])
             points=points.tolist()
             clusters=data["clusters"].tolist()
+        profiles=frame.get("titles") or frame.get("profiles")
         return {"points": [{"row":i,"id":docs[i]["id"],"title":docs[i]["title"],"label":docs[i]["label"],
                             "words":docs[i].get("words"),"cluster":clusters[j],"x":points[j][0],"y":points[j][1]}
                            for j,i in enumerate(frame["selected"])],
                 "number":frame["number"],"clustered":frame["clustered"],"metrics":frame["metrics"],
                 "bank":frame["bank"],
-                "cluster_profiles":(load_json(self.path(key)/frame["titles"]["file"])["profiles"]
-                                    if frame.get("titles") else [])}
+                "cluster_profiles":(load_json(self.path(key)/profiles["file"])["profiles"]
+                                    if profiles else [])}
 
     def document(self,key,i,num=None):
         docs=self.docs(key)
@@ -424,8 +467,8 @@ class Studio:
 
     def delete(self,key):
         with self.lock:
-            if key in self.jobs:
-                raise ValueError("Cancel the running work before deleting this workspace.")
+            if key in self.jobs or key in self.redrawing:
+                raise ValueError("Wait for the redraw or cancel the running work before deleting this workspace.")
             state=self.state(key)
             cache=self.cache_path(state)
             path=self.path(key)
@@ -603,6 +646,8 @@ class Studio:
                                          "Choose a smaller starting count, increment, or number of rounds.")
             stop=threading.Event()
             self.jobs[key]=stop
+            s.pop("question_preview",None)
+            s.pop("cluster_preview",None)
             s["job"]={"status":"running","action":action,"phase":"Starting","started":time.time()}
             if action in {"advance","features","round"}:
                 s["job"]["discovery_round"]=s["frames"][-1]["number"]+1 if s["frames"] else 1
@@ -717,6 +762,8 @@ class Studio:
         finally:
             with self.lock:
                 s=self.state(key)
+                s.pop("question_preview",None)
+                s.pop("cluster_preview",None)
                 s["job"].update(status=status,phase=msg,elapsed=time.time()-s["job"]["started"])
                 if status=="complete" and "phase_count" in s["job"]:
                     s["job"]["phases_done"]=s["job"]["phase_count"]
@@ -747,8 +794,12 @@ class Studio:
         scoring=scoring_texts(selected)
         prompt_docs={i:dict(text=t) for i,t in zip(rows,scoring,strict=True)}
         progress(f"Summarizing {counted(len(frame['bank']),'question')} across {counted(len(rows),'document')}")
-        with np.load(path/frame["file"]) as matrix:
-            profiles=summarizer.summarize(matrix["clusters"],matrix["features"],frame["bank"],selected,rows=rows)
+        draft=frame.get("profiles")
+        if draft and draft["representatives"]==summarizer.representatives:
+            profiles=load_json(path/draft["file"])["profiles"]
+        else:
+            with np.load(path/frame["file"]) as matrix:
+                profiles=summarizer.summarize(matrix["clusters"],matrix["features"],frame["bank"],selected,rows=rows)
         if not profiles:
             raise ValueError("This round has no assigned clusters to title.")
         with suite.cluster_title_session(api_key=self.credentials.key(suite.question.provider)) as generate:
@@ -794,6 +845,7 @@ class Studio:
                 phases.report(f"Writing questions for class {j+1:,} of {count:,} · {counted(len(entries),'draft')} kept",j,count)
                 target={example["id"] for example in examples if example["role"]=="target"}
                 contrast={example["id"] for example in examples if example["role"]=="contrast"}
+                before=len(entries)
                 for q in generate(examples,limit=limit,mode="class_profile",allow_empty=True)[:limit]:
                     identity=question_identity(q.text)
                     if not identity or identity in seen or not q.yes_ids or not q.no_ids:
@@ -804,6 +856,9 @@ class Studio:
                     represented.add(name)
                     entries.append(question_json(q,status="ready",priority=2,pinned=False,
                                                  origin="class question",target_class=name,utility=0.))
+                if len(entries)>before:
+                    publish(question_preview={"round":review["round"] if review else frame.get("number",0)+1,
+                                              "questions":entries})
         phases.report(f"Generated {counted(len(entries),'distinct draft')} from {counted(count,'class','classes')}",count,count)
         if entries:
             added={"review":{**review,"questions":bank+entries}} if review else {
@@ -844,7 +899,7 @@ class Studio:
 
         phase="cluster" if action=="cluster" else "prepare"
         phases.begin(phase,f"Preparing analysis for {counted(len(inputs.frame['selected']),'document')}")
-        inputs=self._prepare_analysis(inputs,state,action,options,phases,publish)
+        inputs=self._prepare_analysis(inputs,state,docs,action,options,phases,publish)
         if action=="cluster":
             return (f"Clustered {counted(len(inputs.frame['selected']),'document')} "
                     f"· {counted(inputs.frame['metrics']['clusters'],'cluster')}")
@@ -943,7 +998,7 @@ class Studio:
         return f"2D view updated · {documents}"
 
     @staticmethod
-    def _prepare_analysis(inputs, state, action, opts, phases, publish):
+    def _prepare_analysis(inputs, state, docs, action, opts, phases, publish):
         prev=inputs.frame
         changed=(opts["analysis"]!=prev["options"]["analysis"] or
                  cluster_parameters(opts["cluster"])!=cluster_parameters(prev["options"]["cluster"]))
@@ -957,6 +1012,9 @@ class Studio:
         if (action=="advance" and planned and planned.get("source_file")==prev["file"]
                 and planned["options"]["analysis"]==opts["analysis"]
                 and cluster_parameters(planned["options"]["cluster"])==cluster_parameters(opts["cluster"])):
+            if planned.get("profiles"):
+                publish(cluster_preview={**planned["profiles"],"number":prev["number"]+1,
+                        "document_round":prev["number"],"stage":"proposal"})
             with np.load(inputs.path/planned["file"]) as data:
                 return replace(inputs,frame=planned,analysis=data["analysis"],cluster_labels=data["clusters"])
 
@@ -968,7 +1026,9 @@ class Studio:
         labels=cluster(analysis,opts["cluster"],progress=progress)
         file=f"frame-{uuid4().hex}.npz"
         atomic_npz(inputs.path/file,display=inputs.display,analysis=analysis,features=inputs.features,clusters=labels)
-        frame={**prev,"file":file,"clustered":True,"options":opts,
+        profiles=Studio._write_cluster_profiles(inputs.path,prev["selected"],docs,labels,analysis,
+                                                inputs.features,prev["bank"],opts["discovery"])
+        frame={**prev,"file":file,"clustered":True,"options":opts,"profiles":profiles,
                "metrics":{**prev["metrics"],**cluster_metrics(labels,inputs.cluster_labels)}}
         frame.pop("titles",None)
         frame.pop("title_failed",None)
@@ -977,7 +1037,9 @@ class Studio:
         else:
             # Stage new cluster settings without overwriting a completed map.
             frame["source_file"]=prev["file"]
-            publish(planning=frame,options=opts,review=None)
+            publish(planning=frame,options=opts,review=None,
+                    cluster_preview={**profiles,"number":prev["number"]+1,
+                                     "document_round":prev["number"],"stage":"proposal"})
         return replace(inputs,frame=frame,analysis=analysis,cluster_labels=labels)
 
     def _prepare_review(self, state, inputs, docs, action, opts, phases, publish):
@@ -1004,9 +1066,11 @@ class Studio:
             choices={q["id"]:q for q in (review or {}).get("questions",[])
                      if q.get("origin") in {"manual question","manual edit","class question"}}
             choices.update(state.get("next_questions",{}))
-            review=propose(*args,choices=choices) if choices else propose(*args)
+            def show_drafts(questions):
+                publish(question_preview={"round":prev["number"]+1,"questions":questions})
+            review=propose(*args,choices=choices,on_drafts=show_drafts)
             review["context"]=context
-            publish(review=review,options=opts,next_questions={})
+            publish(review=review,question_preview=None,options=opts,next_questions={})
             if discovery["review_questions"]:
                 phases.pause_at("questions")
                 phases.begin("questions",f"Reviewing {counted(len(review['questions']),'question')}")
@@ -1040,7 +1104,7 @@ class Studio:
         frame={**prev,"number":prev["number"]+1,"options":opts,"bank":[by_id[i] for i in old_ids],
                "candidate_review":review,"metrics":{**metrics,"exploration":audit}}
         frame.pop("source_file",None)
-        publish(frames=state["frames"]+[frame],review=None,planning=None,options=opts,view=None)
+        publish(frames=state["frames"]+[frame],review=None,planning=None,cluster_preview=None,options=opts,view=None)
         return frame
 
     def _score_and_save_round(self, state, inputs, docs, opts, review, questions, scorer, phases, publish):
@@ -1065,6 +1129,10 @@ class Studio:
         labels=cluster(analysis,opts["cluster"],progress=progress)
         metrics=cluster_metrics(labels,inputs.cluster_labels)
         clusters=counted(metrics["clusters"],"cluster")
+        profiles=self._write_cluster_profiles(inputs.path,prev["selected"],docs,labels,analysis,
+                                              features,questions,discovery)
+        publish(cluster_preview={**profiles,"number":prev["number"]+1,
+                                 "document_round":prev["number"],"stage":"map"})
         phases.begin("map",f"Building the 2D view · {documents} · {clusters}")
         visual=display_layout(blend(inputs.display_reference,features,opts["analysis"]["alpha"]),opts["display"],seed,progress,labels=labels)
         phases.begin("save",f"Saving the round · {documents} · {clusters} · {question_count}")
@@ -1073,20 +1141,20 @@ class Studio:
         metrics["question_coverage"]=[{"id":q.id,"assessable_fraction":float((np.nan_to_num(features[:,2*j])>=.5).mean())}
                                       for j,q in enumerate(bank)]
         return self._persist_scored_round(state,inputs,opts,review,questions,scorer,publish,
-                                          visual,analysis,features,labels,metrics)
+                                          visual,analysis,features,labels,metrics,profiles)
 
     @staticmethod
     def _persist_scored_round(state, inputs, opts, review, questions, scorer, publish,
-                              visual, analysis, features, labels, metrics):
+                              visual, analysis, features, labels, metrics, profiles):
         prev=inputs.frame
         file=f"frame-{uuid4().hex}.npz"
         atomic_npz(inputs.path/file,display=visual,analysis=analysis,features=features,clusters=labels)
         frame={**prev,"file":file,"clustered":True,"number":prev["number"]+1,"options":opts,
-              "metrics":metrics,"bank":questions,"candidate_review":review,"scorer":scorer}
+              "metrics":metrics,"bank":questions,"candidate_review":review,"scorer":scorer,"profiles":profiles}
         frame.pop("source_file",None)
         frame.pop("titles",None)
         frame.pop("title_failed",None)
-        publish(frames=state["frames"]+[frame],review=None,planning=None,options=opts,view=None)
+        publish(frames=state["frames"]+[frame],review=None,planning=None,cluster_preview=None,options=opts,view=None)
         return frame
 
     @staticmethod
@@ -1121,6 +1189,8 @@ class Studio:
                 [{k:d[k] for k in ("id","title","label","words")} for d in self.docs(key)],ensure_ascii=False))
             for f in s["frames"]:
                 archive.write(path/f["file"],f"round-{f['number']:02d}.npz")
+                if f.get("profiles"):
+                    archive.write(path/f["profiles"]["file"],f"cluster-profiles-{f['number']:02d}.json")
                 if f.get("titles"):
                     archive.write(path/f["titles"]["file"],f"cluster-titles-{f['number']:02d}.json")
             if s.get("view"):
@@ -1193,7 +1263,7 @@ class Handler(BaseHTTPRequestHandler):
                     self.send(200,(STATIC/file).read_bytes(),mime+"; charset=utf-8")
                 return
             if method=="GET" and route=="/api/config":
-                self.json({"defaults":DEFAULTS,"profiles":{p:t["fast"] for p,t in MODEL_PRESETS.items()},
+                self.json({"concurrent_redraw":True,"defaults":DEFAULTS,"profiles":{p:t["fast"] for p,t in MODEL_PRESETS.items()},
                            "presets":MODEL_PRESETS,"workers":MODEL_WORKERS});return
             if route=="/api/credentials":
                 if method=="GET":
@@ -1221,6 +1291,8 @@ class Handler(BaseHTTPRequestHandler):
                     self.json(self.studio.listing(related_to=key));return
                 if action=="view":
                     self.json(self.studio.view(key,int(options["round"][0]) if "round" in options else None));return
+                if action=="cluster-preview":
+                    self.json(self.studio.cluster_preview(key));return
                 if action=="doc":
                     self.json(self.studio.document(key,int(options.get("row",["-1"])[0]),
                                                    int(options["round"][0]) if "round" in options else None));return
@@ -1230,6 +1302,8 @@ class Handler(BaseHTTPRequestHandler):
                 b=self.body()
                 if action=="new-run":
                     self.json(self.studio.new_run(key),201);return
+                if action=="redraw-preview":
+                    self.json(self.studio.redraw_preview(key,b));return
                 if action=="preview":
                     self.json(self.studio.preview(key,b));return
                 if action=="review":

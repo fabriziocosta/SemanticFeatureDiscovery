@@ -147,6 +147,11 @@ def test_saved_workflow_review_and_reclustering(tmp_path, monkeypatch, modules):
             phase_messages.append(job["phase"])
             if job["phase"].startswith("Embedding "):
                 embedding_phases.append(job["phase"])
+            if value.get("question_preview"):
+                assert value["question_preview"]["questions"]
+                phase_messages.append("Drafts available before screening")
+            if value.get("cluster_preview",{}) and value["cluster_preview"]["stage"]=="map":
+                phase_messages.append("Clusters available before map")
             position=(job["phase_index"],job["phase_count"],job["phases_done"])
             if not phase_history or phase_history[-1]!=position:
                 phase_history.append(position)
@@ -181,6 +186,8 @@ def test_saved_workflow_review_and_reclustering(tmp_path, monkeypatch, modules):
         assert f["analysis"].shape==(28,3) and f["display"].shape==(28,2)
     pending=run("features",{"discovery":{"review_questions":True,"question_cap":3}})
     assert pending["review"]["screen_count"]>=4
+    assert "Drafts available before screening" in phase_messages
+    assert studio.view(key,0)["cluster_profiles"]
     assert proposal_modes and "supervised" not in proposal_modes
     assert len(pending["frames"])==1
     assert pending["job"]["phase"]=="Review 2 questions · 1 ready to use"
@@ -207,6 +214,8 @@ def test_saved_workflow_review_and_reclustering(tmp_path, monkeypatch, modules):
     assert complete["job"]["discovery_round"]==1
     assert complete["job"]["phase"]=="Round 1 complete · 28 documents · 2 clusters · 1 question"
     assert "Scoring documents · 1 question × 28 documents" in phase_messages
+    assert "Clusters available before map" in phase_messages
+    assert not complete.get("cluster_preview") and not complete.get("question_preview")
     assert "Titling 2 clusters · 2 complete" in phase_messages
     assert [r["id"] for r in complete["frames"][1]["bank"]]==[q.id]
     assert "evaluation" not in complete["frames"][1]["metrics"]
@@ -220,7 +229,13 @@ def test_saved_workflow_review_and_reclustering(tmp_path, monkeypatch, modules):
         return np.arange(56,dtype=float).reshape(28,2)
     with monkeypatch.context() as changes:
         changes.setattr(engine,"umap_display_layout",fake_umap)
-        redraw=run("display",{"display":{"method":"umap","umap_neighbors":11,"umap_min_dist":.25}})
+        display={"method":"umap","umap_neighbors":11,"umap_min_dist":.25}
+        before=studio.state(key)
+        scratch=studio.redraw_preview(key,{"round":1,"display":display})
+        assert scratch["source_file"]==before["frames"][-1]["file"]
+        assert scratch["coordinates"]==np.arange(56,dtype=float).reshape(28,2).tolist()
+        assert studio.state(key)==before
+        redraw=run("display",{"display":display})
     assert len(calls)==initial and redraw["view"]["number"]==1
     assert redraw["options"]["display"]["method"]=="umap"
     assert redraw["frames"]==complete["frames"]

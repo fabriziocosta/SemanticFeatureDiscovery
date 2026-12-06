@@ -119,7 +119,7 @@
       </section>
       <details class="bank-card" id="cluster-titles" hidden>
         <summary class="section-heading"><h2 data-icon="boxes">Clusters</h2><span class="hint" id="cluster-summary"></span></summary>
-        <div id="cluster-profiles"></div>
+        <p class="hint" id="cluster-note" hidden></p><div id="cluster-profiles"></div>
       </details>
       <details class="bank-card" id="bank-card">
         <summary class="section-heading"><h2 data-icon="question-circle">Questions</h2><span class="hint" id="bank-summary"></span></summary>
@@ -136,8 +136,8 @@
             <dl class="setup-key-values">
               <dt>Cluster:</dt><dd id="doc-cluster"></dd>
               <dt id="doc-label-key" hidden>Label:</dt><dd id="doc-label" hidden></dd>
-              <dt>ID:</dt><dd id="doc-title"></dd>
-              <dt># words:</dt><dd id="doc-word-count"></dd>
+              <dt>File:</dt><dd id="doc-title"></dd>
+              <dt>Words:</dt><dd id="doc-word-count"></dd>
             </dl>
           </div>
           <pre id="doc-text"></pre>
@@ -196,7 +196,7 @@
           <div class="form-grid" id="display-fields"></div>
           <p class="hint" id="imste-help">Self-tuning favors cluster separability (60%) and map occupancy (40%). Use 1 try for a manual layout.</p>
           <p class="hint" id="umap-help" hidden>Fewer neighbors emphasize local structure. A lower minimum distance allows tighter groups. This changes the map, not the clusters.</p>
-          <button id="display" data-icon="arrows-angle-expand">Redraw map</button>
+          <button id="display" data-icon="arrows-angle-expand">Redraw map</button><p id="redraw-note" class="hint" role="status" hidden></p>
         </div>
       </details>
       <section class="settings-group" aria-labelledby="discovery-settings-heading"><h2 class="section-heading" id="discovery-settings-heading" data-icon="sliders">Settings</h2>

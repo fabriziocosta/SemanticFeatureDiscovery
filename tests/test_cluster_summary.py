@@ -83,3 +83,12 @@ def test_title_round_allows_explicit_abstention_for_single_cluster():
     builder.title_profiles(profiles,{0:docs[0]},abstain,lambda *_:None)
     assert profiles[0]["title"]==""
     assert profiles[0]["title_status"]=="not_distinct"
+
+
+def test_questionless_profile_uses_analysis_geometry():
+    docs=[{"text":str(i),"title":str(i)} for i in range(3)]
+    profile,=ClusterSummarizer(representatives=1).summarize(
+        [0,0,0],np.empty((3,0)),[],docs,rows=[3,5,9],
+        geometry=[[0,0],[10,0],[6,0]])
+    assert profile["size"]==3 and profile["questions"]==[]
+    assert profile["representatives"][0]["row"]==9

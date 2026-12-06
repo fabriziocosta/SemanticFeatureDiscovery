@@ -54,7 +54,7 @@ class ClusterSummarizer:
                             missing=n-available, assessability=assessability, direction=direction))
         return out
 
-    def summarize(self, labels, features, questions, documents, *, rows=None):
+    def summarize(self, labels, features, questions, documents, *, rows=None, geometry=None):
         """Return JSON-ready profiles. Noise (negative cluster IDs) is not titled."""
         labels = np.asarray(labels)
         matrix = np.asarray(features, dtype=float)
@@ -63,8 +63,11 @@ class ClusterSummarizer:
         rows = list(range(len(documents))) if rows is None else list(rows)
         if (labels.ndim != 1 or len(labels) != len(documents) or len(rows) != len(documents)
                 or len(set(rows)) != len(rows) or matrix.shape != (len(documents), 2*len(texts))
-                or not texts):
+                or (not texts and geometry is None)):
             raise ValueError("Align the labels, documents, rows and paired question features.")
+        centers=np.asarray(geometry,dtype=float) if geometry is not None else None
+        if centers is not None and (centers.ndim!=2 or len(centers)!=len(rows) or not np.isfinite(centers).all()):
+            raise ValueError("Align the cluster geometry with the document rows.")
         if labels.dtype.kind not in "iu":
             raise ValueError("Cluster labels must be integers.")
         # Clamp only numeric roundoff. Missing pairs contribute nothing to the histograms.
@@ -89,6 +92,9 @@ class ClusterSummarizer:
             compared = observed.sum(axis=1)
             distances = np.divide(np.square(differences).sum(axis=1),compared,
                                   out=np.full(len(members),np.inf),where=compared>0)
+            if centers is not None:
+                local=centers[members]
+                distances=np.square(local-local.mean(axis=0)).sum(axis=1)
             exemplars, seen = [], set()
             for i in members[np.argsort(distances,kind="stable")]:
                 doc = documents[i]

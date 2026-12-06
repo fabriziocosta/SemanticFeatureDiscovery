@@ -479,10 +479,12 @@ function renderJob(job,starting=false){
   if(busy)paintProgress($('job-progress'),job);
 }
 let startingJob=false;
+let redrawPending=false, redrawPreview=null;
+const jobBusy=()=>startingJob||['running','cancelling'].includes(state.job.status);
 function renderState(){
   const latest=state.frames.at(-1);
   $('top-summary').textContent=`${state.count.toLocaleString()} documents${latest?` · ${latest.selected.length.toLocaleString()} included · round ${latest.number}`:''}`;
-  const busy=startingJob||['running','cancelling'].includes(state.job.status);
+  const busy=jobBusy();
   if(!startingJob)renderJob(state.job);
   syncClusterMethod();
   $('seed-question').hidden=Boolean(latest);
@@ -492,8 +494,9 @@ function renderState(){
     $(id).disabled=busy||savingQuestion||!classQuestionsAvailable;
     $(id).title=classQuestionsAvailable?'':'Requires at least two labeled classes';
   }
-  for(const id of ['advance','display','preview','reset','estimate','add-question','seed-question'])
-    $(id).disabled=busy || (id==='advance'&&savingQuestion) || (id==='display'&&!latest) || (id==='estimate'&&!state.review) || (['add-question','seed-question'].includes(id)&&savingQuestion);
+  for(const id of ['advance','preview','reset','estimate','add-question','seed-question'])
+    $(id).disabled=busy || (id==='advance'&&savingQuestion) || (id==='estimate'&&!state.review) || (['add-question','seed-question'].includes(id)&&savingQuestion);
+  $('display').disabled=!latest||redrawPending||(busy&&!config.concurrent_redraw);
   $('frame').replaceChildren(...state.frames.map(f=>new Option(f.number===0?'Baseline':`Round ${f.number}`,f.number)));
   if(latest){ if(viewNumber===null||!state.frames.some(f=>f.number===viewNumber))viewNumber=latest.number;
     $('frame').value=viewNumber; }
@@ -510,7 +513,8 @@ function renderState(){
   $('round-count').disabled=busy||Boolean(state.review&&state.round_batch);
   $('advance').textContent=state.review?'Finish round':'Next';
   $('advance').dataset.icon=state.review?'check2-circle':'play';
-  if(!busy)renderBank(false); else $('questions').querySelectorAll('button,input').forEach(b=>{b.disabled=true;});
+  renderBank(busy);
+  syncClusterPreview().catch(error=>notify(error.message,true));
 }
 let savingQuestion=false;
 let evidenceDocuments=null;
@@ -520,26 +524,34 @@ function labelEvidenceLink(link){
   link.textContent=id??'Document';
   link.title=id??'Open source document';
 }
+let bankRenderKey;
 function renderBank(busy){
 
   const frame=state.frames.find(f=>f.number===viewNumber)??state.frames.at(-1);
   const atLatest=frame===state.frames.at(-1);
-  const review=atLatest?state.review:null, dst=$('questions');
+  const drafts=atLatest&&busy?state.question_preview:null;
+  const review=atLatest&&!drafts?state.review:null, dst=$('questions');
   const used=new Set((frame?.bank??[]).map(q=>q.id)), frameRows=new Set(frame?.selected??[]);
-  const original=review?.questions??frame?.candidate_review?.questions??frame?.bank??[];
+  const original=drafts?.questions??review?.questions??frame?.candidate_review?.questions??frame?.bank??[];
   const merges=review?.merges??frame?.candidate_review?.merges??[];
   const mergeByReplacement=new Map(merges.map(m=>[m.replacement,m]));
-  const editable=atLatest;
+  const editable=atLatest&&!drafts;
   const queued=editable&&!review?(state.next_questions??{}):{};
+  const renderKey=JSON.stringify([key,frame?.file,busy,review?.round,drafts?.round,review?.notice,
+    state.round_batch,original,merges,queued,[...used],$('discovery-question_cap').value]);
+  if(bankRenderKey===renderKey)return;
+  bankRenderKey=renderKey;
   const byId=new Map(original.map(q=>[q.id,q]));
-  if(!review)for(const q of frame?.bank??[])if(!byId.has(q.id))byId.set(q.id,q);
+  if(!review&&!drafts)for(const q of frame?.bank??[])if(!byId.has(q.id))byId.set(q.id,q);
   for(const [id,q] of Object.entries(queued))byId.set(id,q);
   const bank=[...byId.values()].sort((a,b)=>(Number(b.utility)||0)-(Number(a.utility)||0));
   let included=used;
-  const card=$('bank-card'), reviewScope=review?`${key}/${review.round}`:'';
+  const card=$('bank-card'), reviewScope=review||drafts?`${key}/${(review??drafts).round}`:'';
   if(reviewScope&&card.dataset.reviewScope!==reviewScope)card.open=true;
   card.dataset.reviewScope=reviewScope;
-  if(review){
+  if(drafts){
+    $('bank-summary').textContent=`${bank.length} questions so far`;
+  }else if(review){
     const capInput=$('discovery-question_cap');
     const cap=Math.max(1,Math.min(100,Math.floor(capInput.valueAsNumber||config.defaults.discovery.question_cap)));
     const pinned=bank.filter(q=>q.pinned&&q.status!=='removed');
@@ -560,7 +572,10 @@ function renderBank(busy){
   const open=new Set([...dst.querySelectorAll('details[data-question][open]')].map(d=>d.dataset.question));
   $('estimate').hidden=!review;
   if(!review)$('estimate-result').textContent='';
-  $('review-note').textContent=review?
+  $('review-note').textContent=drafts?
+    `Round ${drafts.round} · Draft questions are available as they come in. The list can change before the bank is finalized.`:
+    review&&busy?`Round ${review.round} · ${bank.length} questions. Inspect the bank while this round runs.`:
+    review?
     `${review.notice?review.notice+' ':''}Round ${review.round} · ${bank.length} candidates. Review the questions, then use Finish round above the map.${state.round_batch?` Round ${state.round_batch.completed+1} of ${state.round_batch.count} in this run.`:''}`:
     (bank.length?`${frame?`Round ${frame.number} · ${used.size} used. `:''}${editable?'Changes apply to the next round.':'This round is read-only.'}`:
     'Add your own questions now, or use Next to build the map and generate questions.');
@@ -614,7 +629,7 @@ function renderBank(busy){
           const link=el('button',undefined,'file-earmark-text');
           link.type='button';link.dataset.evidenceRow=row;
           labelEvidenceLink(link);
-          link.onclick=()=>revealDocument(row,frame.number);
+          link.onclick=()=>revealDocument(row,frame?.number);
           const item=el('li');item.append(link);links.append(item);
         }
         if(links.childElementCount){
@@ -654,9 +669,10 @@ function renderBank(busy){
   const excluded=bank.filter(q=>!included.has(q.id)&&!waitingIds.has(q.id));
   const rows=[];
   for(const [kind,title,icon,questions] of [
-    ['used',review?'Selected questions':'Used questions','check2-circle',shown],
+    ['draft','Questions so far','question-circle',drafts?bank:[]],
+    ['used',review?'Selected questions':'Used questions','check2-circle',drafts?[]:shown],
     ['queued','For the next round','clock-history',waiting],
-    ['excluded','Excluded questions','slash-circle',excluded],
+    ['excluded','Excluded questions','slash-circle',drafts?[]:excluded],
   ]){
     if(!questions.length)continue;
     const section=el('section'), header=el('div'), heading=el('h3',title,icon);
@@ -1000,12 +1016,39 @@ function renderMetrics(m={}){
   }
   $('map-metrics').hidden=!dst.childElementCount;
 }
+let savedClusterView=null, liveClusterFile=null;
+async function syncClusterPreview(){
+  const preview=jobBusy()&&viewNumber===state.frames.at(-1)?.number?state.cluster_preview:null;
+  if(!preview){
+    if(liveClusterFile){liveClusterFile=null;renderClusterProfiles(savedClusterView);}
+    return;
+  }
+  if(liveClusterFile===preview.file)return;
+  const session=workspaceSession;
+  liveClusterFile=preview.file;
+  try{
+    const result=await workspaceResult('cluster-preview',undefined,session);
+    if(!result||!isCurrentWorkspace(session)||state.cluster_preview?.file!==result.file||
+       liveClusterFile!==result.file||viewNumber!==state.frames.at(-1)?.number)return;
+    renderClusterProfiles(result);
+  }catch(error){
+    if(isCurrentWorkspace(session)&&liveClusterFile===preview.file){
+      liveClusterFile=null;
+      throw error;
+    }
+  }
+}
 function renderClusterProfiles(frame){
   const target=$('cluster-profiles'), scope=`${key}/${frame?.number??''}`;
   const open=target.dataset.scope===scope
     ?new Set([...target.querySelectorAll('details[open]')].map(d=>d.dataset.cluster)):new Set();
   target.dataset.scope=scope;
   const profiles=frame?.cluster_profiles??[];
+  const note=$('cluster-note');
+  note.hidden=!frame?.stage||!profiles.length;
+  note.textContent=frame?.stage==='proposal'?
+    `Round ${frame.number} · Working clusters for question discovery.`:
+    frame?.stage==='map'?`Round ${frame.number} · Clusters are ready; the map is still being drawn.`:'';
   $('cluster-titles').hidden=!profiles.length;
   $('cluster-summary').textContent=profiles.length?`${profiles.length.toLocaleString()} ${profiles.length===1?'cluster':'clusters'}`:'';
   target.replaceChildren(...profiles.map(profile=>{
@@ -1020,7 +1063,7 @@ function renderClusterProfiles(frame){
       for(const example of profile.representatives){
         const row=el('li'), button=el('button',example.title||example.id);
         button.type='button';button.dataset.icon='file-earmark-text';button.onclick=()=>{
-          revealDocument(example.row,frame.number);
+          revealDocument(example.row,frame.document_round??frame.number);
         };
         row.append(button);docs.append(row);
       }
@@ -1052,6 +1095,7 @@ function resetWorkspaceViews(){
   clusterByRound.clear();
   evidenceDocuments=null;
   viewNumber=null;compareNumber=null;
+  redrawPreview=null;redrawPending=false;showRedrawNote('');
   clearMaps();
 }
 function clearMaps(){
@@ -1062,6 +1106,7 @@ function clearMaps(){
     mapLegend(id,[],null,'');
   }
   $('comparison').hidden=$('comparison-pane').hidden=true;
+  savedClusterView=null;liveClusterFile=null;
   renderMetrics();renderClusterProfiles();
 }
 async function renderMaps(){
@@ -1069,7 +1114,14 @@ async function renderMaps(){
   const workspace=key, session=workspaceSession, request=++mapRequestId;
   const current=()=>request===mapRequestId&&isCurrentWorkspace(session);
   const loadMap=async round=>{
-    try{return await workspaceResult(`view?round=${round}`,undefined,session);}
+    try{
+      const view=await workspaceResult(`view?round=${round}`,undefined,session);
+      const source=state.frames.find(item=>item.number===round);
+      if(view&&redrawPreview&&redrawPreview.number===round&&redrawPreview.source_file===source?.file){
+        view.points=view.points.map((point,i)=>({...point,x:redrawPreview.coordinates[i][0],y:redrawPreview.coordinates[i][1]}));
+      }
+      return view;
+    }
     catch(error){if(current())throw error;}
   };
   const frame=await loadMap(viewNumber);
@@ -1079,7 +1131,8 @@ async function renderMaps(){
   const showCompare=compareNumber!==null&&compareNumber!==viewNumber;
   $('comparison').hidden=$('comparison-pane').hidden=!showCompare;
   draw('plot',frame,showCompare,current);
-  renderMetrics(frame.metrics);renderClusterProfiles(frame);
+  renderMetrics(frame.metrics);savedClusterView=frame;liveClusterFile=null;renderClusterProfiles(frame);
+  await syncClusterPreview();
   if(showCompare){
     const compare=await loadMap(compareNumber);
     if(compare&&current())draw('comparison',compare,true,current);
@@ -1106,6 +1159,7 @@ async function refresh(redraw=false){
   const latest=state.frames.at(-1);
   const mapChanged=redraw||latest?.file!==previous?.file||latest?.number!==previous?.number||state.view?.file!==lastView;
   if(mapChanged){
+    if(redrawPreview&&latest?.file!==redrawPreview.source_file){redrawPreview=null;showRedrawNote('');}
     viewNumber=latest?.number??null;if(compareNumber===viewNumber)compareNumber=null;
   }
   if(mapChanged||titleFiles()!==previousTitles)await renderMaps();
@@ -1114,12 +1168,44 @@ async function refresh(redraw=false){
   if(['running','cancelling'].includes(state.job.status))
     timer=setTimeout(()=>{if(current())refresh().catch(e=>{if(isCurrentWorkspace(session))notify(e.message,true);});},1000);
 }
+function showRedrawNote(message){
+  $('redraw-note').textContent=message;
+  $('redraw-note').hidden=!message;
+}
+function validDisplay(){
+  return [...$('display-fields').querySelectorAll('label:not([hidden]) input')].every(field=>field.reportValidity());
+}
+async function redrawMap(){
+  if(!key||redrawPending||!validDisplay())return;
+  redrawPreview=null;
+  if(!jobBusy()){showRedrawNote('');return start('display');}
+  const frame=state.frames.find(item=>item.number===viewNumber)??state.frames.at(-1);
+  if(!frame||!config.concurrent_redraw)return;
+  const session=workspaceSession;
+  redrawPending=true;
+  renderState();
+  showRedrawNote(`Drawing from ${frame.number?`round ${frame.number}`:'the baseline'} while discovery continues…`);
+  try{
+    const result=await workspaceResult('redraw-preview',{display:readForm('display'),round:frame.number},session);
+    if(!result||!isCurrentWorkspace(session))return;
+    const viewed=state.frames.find(item=>item.number===viewNumber);
+    if(viewed?.number!==result.number||viewed.file!==result.source_file){
+      showRedrawNote('A newer map is available. Redraw again to use it.');
+      return;
+    }
+    redrawPreview=result;
+    await renderMaps();
+    if(isCurrentWorkspace(session))showRedrawNote('Map redrawn. Discovery is unchanged.');
+  }catch(error){
+    if(isCurrentWorkspace(session)){showRedrawNote('');throw error;}
+  }finally{
+    if(isCurrentWorkspace(session)){redrawPending=false;renderState();}
+  }
+}
 async function start(name,extra={}){
   if(!key||startingJob||['running','cancelling'].includes(state.job.status))return;
   const old=key, session=workspaceSession, body={...payload(),...extra};
-  if(['advance','display'].includes(name))for(const field of $('display-fields').querySelectorAll('label:not([hidden]) input')){
-    if(!field.reportValidity())return;
-  }
+  if(['advance','display'].includes(name)&&!validDisplay())return;
   if(name==='advance'){
     if(!$('analysis-alpha').checkValidity())throw Error('Choose a question weight between 0 and 1.');
     const input=$('round-count');
@@ -1381,7 +1467,8 @@ async function init(){
   };
   action('preview',previewFilters);
   action('reset',()=>{copyForm('filters',config.defaults.filters);return previewFilters();});
-  for(const cmd of ['advance','display','titles'])action(cmd,()=>start(cmd));
+  for(const cmd of ['advance','titles'])action(cmd,()=>start(cmd));
+  action('display',redrawMap);
   action('cancel',async()=>{if(await workspaceResult('cancel',{}))await refresh(false);});
   const outline=localStorage.getItem('sfd-marker-outline');
   if(['none','white','black'].includes(outline))$('marker-outline').value=outline;
