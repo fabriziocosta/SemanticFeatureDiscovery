@@ -34,6 +34,7 @@ from tree_clusters import InfeasibleTreeCut, cut_tree, density_tree, euclidean_t
 PROFILES = read_profiles(Path(__file__).resolve().parents[2] / "notebooks/00_configure_experiment.ipynb")
 # Tier changes deliberately leave the embedding model fixed. Otherwise a
 # switch between Fast and Accurate would discard the current baseline.
+ONLINE_DECISION = PROFILES["openrouter"]["decision"]
 MODEL_PRESETS = {
     provider: {"fast": dict(models), "accurate": {**models, **{
         "ollama": {"question": "gemma4:12b-mlx", "decision": "kev:9b-nvfp4"},
@@ -42,6 +43,17 @@ MODEL_PRESETS = {
     }[provider]}}
     for provider, models in PROFILES.items()
 }
+for profile in ("openai","openrouter"):
+    for models in MODEL_PRESETS[profile].values():
+        models["decision"]=ONLINE_DECISION
+
+
+def decision_signature(options):
+    profile=options["profile"]
+    return {"provider":"ollama" if profile=="ollama" else "openrouter",
+            "model":MODEL_PRESETS[profile][options.get("tier","fast")]["decision"]}
+
+
 MODEL_WORKERS = {"ollama": {"fast": 4, "accurate": 1},
                  "openai": {"fast": 6, "accurate": 6},
                  "openrouter": {"fast": 6, "accurate": 6}}
@@ -102,7 +114,9 @@ def model_suite(options):
     if profile!="ollama" and not options["allow_hosted"]:
         raise ValueError("Enable hosted model calls for this run first.")
     models = MODEL_PRESETS[profile][options.get("tier", "fast")]
-    return ModelSuite(**{role:ModelChoice(profile,model) for role,model in models.items()})
+    return ModelSuite(question=ModelChoice(profile,models["question"]),
+                      embedding=ModelChoice(profile,models["embedding"]),
+                      decision=ModelChoice(**decision_signature(options)))
 
 
 def write_json(path, value):
@@ -462,6 +476,8 @@ def propose(path, current, docs, opts, mode, audit, progress, credentials, cache
         return manual_fallback("No eligible comparison packets with enough documents to validate both sides. Try fewer clusters or a larger sample.")
     suite=model_suite(opts["discovery"])
     key=credentials(suite.question.provider)
+    decision_key=credentials(suite.decision.provider) if suite.decision.provider!=suite.question.provider else key
+    embedding_key=credentials(suite.embedding.provider) if suite.embedding.provider!=suite.question.provider else key
     origins={}
     with suite.question_session(api_key=key) as generate:
         for j,packet in enumerate(plans):
@@ -487,7 +503,7 @@ def propose(path, current, docs, opts, mode, audit, progress, credentials, cache
         screen,hold=screen[screen_mask],hold[hold_mask]
         planned=[(p,a[screen_mask],h[hold_mask]) for p,a,h in planned]
     scores=score(suite,[texts[i] for i in screen],questions,cache_path,workers,progress,
-                 "Screening candidates",key=key) if pool and (use_labels or origins) else None
+                 "Screening candidates",key=decision_key) if pool and (use_labels or origins) else None
     exploration=None
     if use_labels:
         ranks=dict(rank_supervised_questions(scores,groups[screen],**rank_opts))
@@ -499,7 +515,7 @@ def propose(path, current, docs, opts, mode, audit, progress, credentials, cache
         reports={}
         if origins:
             held=score(suite,[texts[i] for i in hold],questions,cache_path,workers,
-                       progress,"Validating new distinctions",key=key)
+                       progress,"Validating new distinctions",key=decision_key)
             reports=evaluate_candidates(scores,held,planned,
                 {i:origins[q["id"]] for i,q in enumerate(pool) if q["id"] in origins},
                 [i for i,q in enumerate(pool) if q["id"] in existing])
@@ -520,7 +536,7 @@ def propose(path, current, docs, opts, mode, audit, progress, credentials, cache
         question_bank=[read_question(q) for q in pool]
         proof=QuestionMergeSettings(suite.embedding.provider,suite.embedding.model,
                                     cosine_threshold=opts["discovery"]["merge_threshold"])
-        vectors=suite.embed_questions(question_bank,cache_dir=path/"model_cache",api_key=key)
+        vectors=suite.embed_questions(question_bank,cache_dir=path/"model_cache",api_key=embedding_key)
         comparisons=[(p["mode"],s,h) for p,s,h in planned] if not use_labels else [("classes",groups[screen],groups[hold])]
         eligible=[i for i,q in enumerate(pool) if use_labels or (q["status"]=="ready" and not q.get("pinned"))]
         groups_to_merge=tight_groups(vectors[eligible],proof.cosine_threshold) if len(eligible)>1 else []
@@ -529,7 +545,7 @@ def propose(path, current, docs, opts, mode, audit, progress, credentials, cache
             if any(pool[i].get("pinned") for i in ids):
                 continue
             old=[question_bank[i] for i in ids]
-            held=score(suite,[texts[i] for i in hold],old,cache_path,workers,progress,"Checking overlap",key=key)
+            held=score(suite,[texts[i] for i in hold],old,cache_path,workers,progress,"Checking overlap",key=decision_key)
             alternatives=[]
             for k,i in enumerate(ids):
                 report=validate_replacement(scores[:,ids,:],held,scores[:,i:i+1,:],
@@ -542,8 +558,8 @@ def propose(path, current, docs, opts, mode, audit, progress, credentials, cache
             else:
                 candidate=suite.rewrite_questions(old,cache_dir=path/"model_cache",api_key=key)
                 if candidate is not None and candidate.id not in bank and candidate.id not in dropped:
-                    cs=score(suite,[texts[i] for i in screen],[candidate],cache_path,workers,progress,"Scoring rewrite",key=key)
-                    ch=score(suite,[texts[i] for i in hold],[candidate],cache_path,workers,progress,"Validating rewrite",key=key)
+                    cs=score(suite,[texts[i] for i in screen],[candidate],cache_path,workers,progress,"Scoring rewrite",key=decision_key)
+                    ch=score(suite,[texts[i] for i in hold],[candidate],cache_path,workers,progress,"Validating rewrite",key=decision_key)
                     report=validate_replacement(scores[:,ids,:],held,cs,ch,comparisons,proof)
                     if report["accepted"]:
                         q=question_json(candidate,status="excluded",priority=0,pinned=False,

@@ -85,6 +85,9 @@ function payload(){return Object.fromEntries(Object.keys(config.defaults).map(s=
 function currentProvider(){
   return $('run-location').value==='local'?'ollama':$('online-provider').value;
 }
+function credentialProvider(){
+  return currentProvider()==='openai'?$('credential-provider').value:currentProvider();
+}
 function modelSelection(){
   return {profile:currentProvider(),tier:$('tier').value};
 }
@@ -92,14 +95,18 @@ function syncModel({credentialsChanged=false}={}){
   const {profile,tier}=modelSelection(), online=profile!=='ollama', m=config.presets[profile][tier];
   for(const id of ['online-provider-row','api-credentials','hosted-permission'])$(id).hidden=!online;
   $('allow_hosted').disabled=!online;
+  $('online-consent-text').textContent=profile==='openai'
+    ? 'Allow text to go to OpenAI for writing and embeddings, and OpenRouter for Jev decisions'
+    : 'Allow text to go to OpenRouter for writing, embeddings and Jev decisions';
+  $('credential-provider-row').hidden=profile!=='openai';
   if(!online)$('allow_hosted').checked=false;
   $('model-note').replaceChildren(...[['Questions',m.question],['Decisions',m.decision],['Embeddings',m.embedding]]
     .flatMap(([role,model])=>[el('dt',role),el('dd',model)]));
   $('preset-help').textContent=online
-    ? (tier==='fast'?'Faster question generation. Standard decision model.':'A stronger question generator. Same decision and embedding models.')
+    ? (tier==='fast'?'Faster question generation. Jev scores every answer.':'A stronger question generator. Jev still scores every answer.')
     : (tier==='fast'?'Smaller local models for quick iterations.':'Larger local models. Uses more memory and takes longer.');
   $('active-model-note').textContent=`${online?(profile==='openai'?'OpenAI':'OpenRouter'):'Ollama'} · ${tier==='fast'?'Fast':'Accurate'} · ${m.decision}`;
-  if(credentialsChanged)renderCredentials();
+  if(credentialsChanged){$('credential-provider').value='openrouter';renderCredentials();}
 }
 function setModelPreset(provider,tier,{preserveConsent=false}={}){
   const before=currentProvider();
@@ -890,7 +897,7 @@ async function start(name){
   await refresh(name!=='titles');
 }
 function renderCredentials(){
-  const p=currentProvider(), state=credentials[p];
+  const p=credentialProvider(), state=credentials[p];
   const local=p==='ollama';
   $('key-source-row').hidden=local;
   $('api-key').value='';
@@ -914,7 +921,7 @@ function renderCredentials(){
   credentialFields();
 }
 function credentialFields(){
-  const provider=currentProvider(), local=provider==='ollama';
+  const provider=credentialProvider(), local=provider==='ollama';
   $('key-manual-row').hidden=local||$('key-source').value!=='manual';
   $('key-service-row').hidden=local||$('key-source').value!=='keychain';
   $('key-remember').disabled=local||!credentials[provider].keychain_available;
@@ -1075,21 +1082,22 @@ async function init(){
     renderMaps().catch(e=>notify(e.message,true));
   };
   $('key-source').onchange=credentialFields;
+  $('credential-provider').onchange=renderCredentials;
   let preset=null;
   try{preset=JSON.parse(localStorage.getItem('sfd-model-preset'));}catch{}
   if(preset&&Object.hasOwn(config.presets,preset.profile)&&Object.hasOwn(config.presets[preset.profile],preset.tier)){
     preferredPreset=true;setModelPreset(preset.profile,preset.tier);
   }else syncModel({credentialsChanged:true});
   action('key-save',async()=>{
-    const provider=currentProvider();
+    const provider=credentialProvider();
     if(provider==='ollama')return;
     const entered=$('api-key').value;$('api-key').value='';
     credentials=await get('/api/credentials',{provider,source:$('key-source').value,
       service:$('key-service').value,key:entered,remember:$('key-remember').checked});
-    if(currentProvider()===provider){renderCredentials();notify('Credential source saved.');}
+    if(credentialProvider()===provider){renderCredentials();notify('Credential source saved.');}
   });
   action('key-clear',async()=>{
-    const provider=currentProvider();
+    const provider=credentialProvider();
     if(provider==='ollama')return;
     credentials=await get('/api/credentials',{provider,source:'environment',clear:true});
     renderCredentials();notify('Session key cleared.');

@@ -684,7 +684,10 @@ def test_studio_tiers_keep_embeddings_and_honor_hosted_consent(modules):
             engine.model_suite(engine.validated("discovery",settings))
         online=engine.model_suite(engine.validated("discovery",{**settings,"allow_hosted":True}))
         assert online.question_model.endswith("gpt-6.2-sol")
-        assert online.decision_model==engine.PROFILES[provider]["decision"]
+        assert online.decision.provider=="openrouter"
+        assert online.decision_model==engine.PROFILES["openrouter"]["decision"]
+        assert engine.model_suite(engine.validated("discovery",{**settings,"tier":"fast","allow_hosted":True})).decision_model==online.decision_model
+        assert online.question.provider==online.embedding.provider==provider
 
 
 def test_alpha_controls_squared_norm_not_block_dimensions(modules):

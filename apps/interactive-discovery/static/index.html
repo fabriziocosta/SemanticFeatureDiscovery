@@ -58,13 +58,14 @@
         <div class="setup-selectors">
           <label>Run models<select id="run-location"><option value="local">Local (Ollama)</option><option value="online">Online</option></select></label>
           <label>Model preset<select id="tier"><option value="fast">Fast</option><option value="accurate">Accurate</option></select></label>
-          <label id="online-provider-row" hidden>Online provider<select id="online-provider"><option value="openai">OpenAI</option><option value="openrouter">OpenRouter</option></select></label>
+          <label id="online-provider-row" hidden>Writing &amp; embeddings<select id="online-provider"><option value="openai">OpenAI</option><option value="openrouter">OpenRouter</option></select></label>
         </div>
         <p class="hint" id="preset-help"></p><p class="hint">Settings apply to the next model call. Changing online provider can require a new baseline.</p>
         <dl class="setup-models" id="model-note"></dl>
         <details id="api-credentials" hidden>
           <summary data-icon="key">API credentials</summary>
           <div class="credential-card">
+            <label id="credential-provider-row" hidden>Credentials for<select id="credential-provider"><option value="openrouter">OpenRouter (Jev)</option><option value="openai">OpenAI (writing and embeddings)</option></select></label>
             <label id="key-source-row">Key source<select id="key-source"><option value="environment">Environment variable</option><option value="keychain">macOS Keychain</option><option value="manual">Enter for this session</option></select></label>
             <label class="credential-extra" id="key-service-row" hidden>Keychain service<select id="key-service"></select></label>
             <div class="credential-extra" id="key-manual-row" hidden>
@@ -78,7 +79,7 @@
             </div>
           </div>
         </details>
-        <label class="check hosted-permission" id="hosted-permission" hidden><input type="checkbox" id="allow_hosted"> Allow this session to send text to the selected online provider</label>
+        <label class="check hosted-permission" id="hosted-permission" hidden><input type="checkbox" id="allow_hosted"> <span id="online-consent-text">Allow online model calls</span></label>
       </section>
     </div>
     <div class="setup-footer"><button id="resume-workspace" type="button" class="primary" data-icon="play" hidden>Resume workspace</button></div>

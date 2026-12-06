@@ -27,7 +27,7 @@ from credentials import CredentialStore
 from corpus import MAX_UPLOAD, preview, read_directory, read_tgz, read_zip
 from exploration import PATIENCE
 from engine import (
-    DEFAULTS, PROFILES, MODEL_PRESETS, MODEL_WORKERS, atomic_npz, bank_selection, blend, cluster, cluster_metrics, cluster_parameters,
+    DEFAULTS, MODEL_PRESETS, MODEL_WORKERS, atomic_npz, bank_selection, blend, cluster, cluster_metrics, cluster_parameters, decision_signature,
     display_layout, evaluate, init_reference, layout, lexical_reference, load_json, make_reference, model_suite, propose,
     question_json, read_question, reference_signature, score, scoring_texts, validated, write_json,
 )
@@ -775,11 +775,13 @@ class Studio:
             raise ValueError("Run clustering with the current analysis settings first.")
         review=state["review"]
         discovery=opts["discovery"]
-        context={"file":prev["file"],**{k:discovery[k] for k in
+        scorer=decision_signature(discovery)
+        context={"file":prev["file"],"scorer":scorer,**{k:discovery[k] for k in
                  ("profile","tier","question_cap","packets","questions_per_packet","merge_threshold")}}
         matching_review=(review is not None and review.get("profile")==discovery["profile"]
                          and review.get("tier","fast")==discovery["tier"]
-                         and {"tier":"fast",**review.get("context",context)}==context)
+                         and (discovery["profile"]!="openai" or (review.get("context") or {}).get("scorer")==scorer)
+                         and {"tier":"fast","scorer":scorer,**review.get("context",context)}==context)
         if action=="round" and not matching_review:
             raise ValueError("Choose Next to prepare questions with the current settings.")
         begin("questions","Reusing reviewed questions" if matching_review else "Preparing the question bank")
@@ -809,7 +811,9 @@ class Studio:
             discovery_audit.update(kept=kept,quiet_rounds=quiet)
             old_ids=[q["id"] for q in prev["bank"]]
             by_id={q["id"]:q for q in questions}
-            if set(by_id)==set(old_ids) and prev["options"]==opts:
+            old_profile=prev["options"]["discovery"]["profile"]
+            same_scorer=prev.get("scorer",scorer if old_profile!="openai" else None)==scorer
+            if set(by_id)==set(old_ids) and prev["options"]==opts and (same_scorer or not old_ids):
                 # No new semantic bank: save the exploration audit, not a
                 # gratuitously recomputed and retitled copy of the same map.
                 begin("save","Saving discovery results")
@@ -846,7 +850,7 @@ class Studio:
         file=f"frame-{uuid4().hex}.npz"
         atomic_npz(path/file,display=visual,analysis=analysis,features=features,clusters=labels)
         prev={**prev,"file":file,"clustered":True,"number":prev["number"]+1,"options":opts,
-              "metrics":metrics,"bank":questions,"candidate_review":review}
+              "metrics":metrics,"bank":questions,"candidate_review":review,"scorer":scorer}
         prev.pop("source_file",None)
         prev.pop("titles",None)
         prev.pop("title_failed",None)
@@ -948,7 +952,8 @@ class Handler(BaseHTTPRequestHandler):
                     self.send(200,(STATIC/file).read_bytes(),mime+"; charset=utf-8")
                 return
             if method=="GET" and route=="/api/config":
-                self.json({"defaults":DEFAULTS,"profiles":PROFILES,"presets":MODEL_PRESETS,"workers":MODEL_WORKERS});return
+                self.json({"defaults":DEFAULTS,"profiles":{p:t["fast"] for p,t in MODEL_PRESETS.items()},
+                           "presets":MODEL_PRESETS,"workers":MODEL_WORKERS});return
             if route=="/api/credentials":
                 if method=="GET":
                     self.json(self.studio.credentials.public());return
