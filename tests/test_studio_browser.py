@@ -348,6 +348,18 @@ def test_progress_info_explains_live_round_phase_and_step(studio_browser,width):
                                            "phase":"Updating clusters","phases_done":4})
     assert rounds.locator("[aria-current=step]").text_content()=="Round 7"
     assert steps.locator("[aria-current=step] strong").text_content()=="Update clusters"
+    close=dialog.get_by_role("button",name="Close")
+    assert close.get_attribute("data-icon")=="x-lg"
+    assert close.evaluate("el => getComputedStyle(el, '::before').content !== 'none'")
+    dialog.get_by_role("heading",name="Steps").click()
+    assert dialog.is_visible()
+    page.mouse.click(1,1)
+    assert dialog.is_hidden()
+    assert info.evaluate("el => document.activeElement === el")
+    info.click()
+    close.click()
+    assert dialog.is_hidden()
+    info.click()
     page.keyboard.press("Escape")
     assert dialog.is_hidden()
     assert info.evaluate("el => document.activeElement === el")

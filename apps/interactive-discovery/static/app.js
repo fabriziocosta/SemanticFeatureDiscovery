@@ -1282,9 +1282,22 @@ async function init(){
     if(!['profile','tier','allow_hosted','review_questions','title_representatives','reference_kind'].includes(k))$(`${section}-fields`).append(field(section,k,v));
   $('cluster-algorithm').addEventListener('change',syncClusterMethod);
   syncClusterMethod();
+  const progressDialog=$('job-details');
+  const onProgressBackdrop=event=>{
+    if(event.target!==progressDialog)return false;
+    const {left,right,top,bottom}=progressDialog.getBoundingClientRect();
+    return event.clientX<left||event.clientX>=right||event.clientY<top||event.clientY>=bottom;
+  };
+  let pressedProgressBackdrop=false;
+  progressDialog.addEventListener('pointerdown',event=>{pressedProgressBackdrop=onProgressBackdrop(event);});
+  progressDialog.addEventListener('click',event=>{
+    if(pressedProgressBackdrop&&onProgressBackdrop(event))progressDialog.close();
+    pressedProgressBackdrop=false;
+  });
   action('job-info',()=>{
+    pressedProgressBackdrop=false;
     renderJobDetails();
-    $('job-details').showModal();
+    progressDialog.showModal();
   });
   action('browse-dataset',()=>openDatasetPicker());
   action('picker-home',()=>browseDataset(null));
