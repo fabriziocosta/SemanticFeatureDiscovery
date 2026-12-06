@@ -667,7 +667,7 @@ def test_hybrid_reference_uses_two_equal_blocks_and_no_holdout_fit(modules):
     np.testing.assert_allclose(full[train],changed[train],atol=1e-7)
 
 
-def test_studio_tiers_keep_embeddings_and_honor_hosted_consent(modules):
+def test_studio_tiers_choose_embeddings_and_honor_hosted_consent(modules):
     _, engine, _, _=modules
     analysis=engine.validated("analysis")
     fast=engine.validated("discovery")
@@ -677,7 +677,11 @@ def test_studio_tiers_keep_embeddings_and_honor_hosted_consent(modules):
     assert engine.model_suite(fast).decision_model=="kev:0.8b-mxfp8"
     strong=engine.model_suite(accurate)
     assert (strong.question_model,strong.decision_model)==("gemma4:12b-mlx","kev:9b-nvfp4")
-    assert engine.reference_signature(analysis, fast)==engine.reference_signature(analysis,accurate)
+    assert strong.embedding_model=="embeddinggemma-2:740m"
+    assert engine.reference_signature(analysis, fast)["model"]=="qwen3-embedding:0.6b"
+    assert engine.reference_signature(analysis, accurate)["model"]==strong.embedding_model
+    lexical={**analysis,"reference_kind":"lexical"}
+    assert engine.reference_signature(lexical, fast)==engine.reference_signature(lexical, accurate)
     for provider in ("openai","openrouter"):
         settings={"profile":provider,"tier":"accurate"}
         with pytest.raises(ValueError,match="hosted"):

@@ -32,12 +32,10 @@ from exploration import exploratory_reserve, plan_exploration, evaluate_candidat
 from tree_clusters import InfeasibleTreeCut, cut_tree, density_tree, euclidean_tree
 
 PROFILES = read_profiles(Path(__file__).resolve().parents[2] / "notebooks/00_configure_experiment.ipynb")
-# Tier changes deliberately leave the embedding model fixed. Otherwise a
-# switch between Fast and Accurate would discard the current baseline.
 ONLINE_DECISION = PROFILES["openrouter"]["decision"]
 MODEL_PRESETS = {
     provider: {"fast": dict(models), "accurate": {**models, **{
-        "ollama": {"question": "gemma4:12b-mlx", "decision": "kev:9b-nvfp4"},
+        "ollama": {"question": "gemma4:12b-mlx", "decision": "kev:9b-nvfp4", "embedding": "embeddinggemma-2:740m"},
         "openai": {"question": "gpt-6.2-sol"},
         "openrouter": {"question": "openai/gpt-6.2-sol"},
     }[provider]}}

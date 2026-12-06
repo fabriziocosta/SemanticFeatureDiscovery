@@ -79,3 +79,31 @@ def test_late_workspace_response_cannot_steal_current_state(studio_browser,scena
     assert (result["key"],result["count"])==expected
     assert result["id"]==result["key"]
     assert "999" not in result["label"]
+
+
+@pytest.mark.parametrize("width",[390,740,1440])
+def test_setup_selectors_match_browse(studio_browser,width):
+    page,_,url=studio_browser
+    page.set_viewport_size({"width":width,"height":900})
+    page.goto(url)
+    page.wait_for_function("document.getElementById('model-note').children.length > 0")
+    boxes=lambda *ids: [page.locator("#"+name).bounding_box() for name in ids]
+    browse,previous,location,tier=boxes("browse-dataset","workspace","run-location","tier")
+    assert browse["height"]>=36
+    assert all(box["height"]==pytest.approx(browse["height"]) for box in (previous,location,tier))
+    assert browse["y"]==pytest.approx(previous["y"])
+    assert location["y"]==pytest.approx(tier["y"])
+    assert location["y"]>browse["y"]+browse["height"]
+    assert location["x"]==pytest.approx(browse["x"])
+    assert tier["x"]==pytest.approx(previous["x"])
+    assert location["width"]==pytest.approx(browse["width"])
+    assert tier["width"]==pytest.approx(previous["width"])
+    page.locator("#tier").select_option("accurate")
+    assert "embeddinggemma-2:740m" in page.locator("#model-note").inner_text()
+    page.locator("#run-location").select_option("online")
+    page.locator("#api-credentials summary").click()
+    provider,key_source=boxes("online-provider","key-source")
+    assert provider["height"]==pytest.approx(browse["height"])
+    assert key_source["height"]==pytest.approx(browse["height"])
+    assert provider["y"]>boxes("tier")[0]["y"]+tier["height"]
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
