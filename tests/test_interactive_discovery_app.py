@@ -202,8 +202,18 @@ def test_saved_workflow_review_and_reclustering(tmp_path, monkeypatch, modules):
     assert len(title_calls)==2 and len(auto_profiles)==2
     assert all(len(p["representatives"])==5 for p in auto_profiles)
     initial=len(calls)
-    redraw=run("display",{"display":{"n_epochs":5}})
+    def fake_umap(x,settings,seed,progress):
+        assert x.shape==(28,42) and seed==42
+        assert settings["umap_neighbors"]==11 and settings["umap_min_dist"]==.25
+        return np.arange(56,dtype=float).reshape(28,2)
+    with monkeypatch.context() as changes:
+        changes.setattr(engine,"umap_display_layout",fake_umap)
+        redraw=run("display",{"display":{"method":"umap","umap_neighbors":11,"umap_min_dist":.25}})
     assert len(calls)==initial and redraw["view"]["number"]==1
+    assert redraw["options"]["display"]["method"]=="umap"
+    assert redraw["frames"]==complete["frames"]
+    np.testing.assert_array_equal(np.load(studio.path(key)/redraw["view"]["file"]),
+                                  np.arange(56,dtype=float).reshape(28,2))
     assert phase_history==[(1,2,0),(2,2,1)]
     assert len(embedding_calls)==1
     again=server.Studio(settings)
@@ -529,7 +539,8 @@ def test_one_display_try_uses_manual_settings(modules, monkeypatch):
     assert engine.display_layout(None, settings, 42, None) == "manual layout"
     assert calls == [(None, settings, 2, 42, None)]
     assert engine.validated("display", {"n_epochs": 5})["num_tries"] == 20
-    assert engine.validated("display") == dict(n_msts=5, gravity_strength=0., mean_shift_iterations=0, n_epochs=60, num_tries=20)
+    defaults=engine.validated("display")
+    assert [defaults[k] for k in ("method","n_msts","gravity_strength","mean_shift_iterations","n_epochs","num_tries")]==["imste",5,0.,0,60,20]
     assert engine.validated("display", {"n_msts": 3, "num_tries": 10})["num_tries"] == 10
     assert engine.DEFAULTS["analysis"]["n_msts"] == 3
     assert "num_tries" not in engine.DEFAULTS["analysis"]
@@ -943,3 +954,34 @@ def test_batch_cluster_increment_reports_infeasible_target(tmp_path,modules,monk
     assert targets==[5,7]
     assert job["status"]=="failed"
     assert job["phase"]=="Round 3 of 5 (target: 9 clusters): Only 7 documents are included."
+
+
+def test_umap_display_projects_without_using_imste_or_clusters(modules, monkeypatch):
+    from types import SimpleNamespace
+    import sys
+
+    _, engine, _, _ = modules
+    data=np.arange(18,dtype=float).reshape(6,3)
+    coordinates=data[:,:2].copy()
+    def umap(**options):
+        assert options==dict(n_components=2,n_neighbors=5,min_dist=.25,metric="cosine",
+                             random_state=42,n_jobs=1)
+        def fit_transform(x):
+            assert x is data
+            return coordinates
+        return SimpleNamespace(fit_transform=fit_transform)
+
+    monkeypatch.setitem(sys.modules,"umap",SimpleNamespace(UMAP=umap))
+    monkeypatch.setattr(engine,"layout",lambda *a:pytest.fail("UMAP must not call IMSTE"))
+    monkeypatch.setattr(engine,"cluster",lambda *a,**kw:pytest.fail("UMAP display must not cluster"))
+    updates=[]
+    settings=engine.validated("display",dict(method="umap",umap_neighbors=15,
+                                            umap_min_dist=.25,umap_metric="cosine"))
+    np.testing.assert_array_equal(engine.display_layout(data,settings,42,lambda *a:updates.append(a),
+                                  cluster_options=engine.validated("cluster")),coordinates)
+    assert "UMAP" in updates[0][0] and updates[-1][1:]==(1,1)
+    for key,value in [("umap_neighbors",1),("umap_min_dist",1.1),("umap_metric","invalid")]:
+        with pytest.raises(ValueError,match=key):
+            engine.validated("display",{key:value})
+    with pytest.raises(ValueError,match="Invalid analysis"):
+        engine.validated("analysis",{"method":"umap"})

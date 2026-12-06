@@ -8,7 +8,7 @@ const palettes = {
  plasma:['#0d0887','#9c179e','#ed7953','#fbd524','#5302a3','#cc4778','#fdb32f','#7e03a8','#db5c68','#f89540','#f0f921','#b12a90'],
  turbo:['#30123b','#3f9bfd','#77fe69','#fac626','#c92903','#4962dc','#18d5cc','#b6f536','#f36b19','#7a0403','#4657c9','#c8ef34']
 };
-const labels = {n_msts:'Spanning trees',gravity_strength:'Gravity strength',mean_shift_iterations:'Mean-shift iterations',
+const labels = {method:'2D map method',umap_neighbors:'Neighbors',umap_min_dist:'Minimum distance',umap_metric:'Metric',n_msts:'Spanning trees',gravity_strength:'Gravity strength',mean_shift_iterations:'Mean-shift iterations',
  n_epochs:'Optimisation epochs',num_tries:'Num tries',n_components:'IMSTE output dimensions',mst_neighbors:'MST neighbors',reference_components:'SVD components per block',alpha:'Question weight (α)',
  algorithm:'Method',n_clusters:'Number of clusters',n_clusters_increment:'Cluster increment',mst_min_size:'Minimum cluster size',min_cluster_size:'Min cluster size',min_samples:'Min samples',cluster_selection_method:'Selection method',workers:'Workers',
  question_cap:'Question cap',packets:'Comparison packets',questions_per_packet:'Questions per packet',
@@ -56,7 +56,7 @@ function notify(text,error=false,{setupProgress=false}={}){
 function action(id,fn){$(id).addEventListener('click',()=>Promise.resolve().then(fn).catch(e=>notify(e.message,true)));}
 function field(section,k,value){
   const node=el('label',labels[k]??k);
-  const choices={cluster_selection_method:[['eom','eom'],['leaf','leaf']],algorithm:[['hdbscan','HDBSCAN'],['mst','MST cut'],['density_tree','Density tree']]};
+  const choices={method:[['imste','IMSTE'],['umap','UMAP']],umap_metric:[['euclidean','Euclidean'],['cosine','Cosine'],['manhattan','Manhattan']],cluster_selection_method:[['eom','eom'],['leaf','leaf']],algorithm:[['hdbscan','HDBSCAN'],['mst','MST cut'],['density_tree','Density tree']]};
   const input=choices[k]?el('select'):el('input');
   input.id=`${section}-${k}`;
   if(k==='reference_components')input.setAttribute('aria-describedby','reference-components-help');
@@ -66,6 +66,8 @@ function field(section,k,value){
   if(k==='n_clusters_increment'){input.min=0;input.max=25000;input.required=true;input.setAttribute('aria-describedby','cluster-increment-help');}
   if(k==='alpha'){input.min=0;input.max=1;input.step=.01;input.required=true;input.setAttribute('aria-describedby','alpha-help');}
   if(k==='num_tries'){input.min=1;input.max=100;input.required=true;}
+  if(k==='umap_neighbors'){input.min=2;input.max=300;input.required=true;}
+  if(k==='umap_min_dist'){input.min=0;input.max=1;input.step=.01;input.required=true;}
   input.value=value;node.append(input);return node;
 }
 function applyDocumentLimit(){
@@ -74,6 +76,19 @@ function applyDocumentLimit(){
   for(const name of ['max_documents','per_class']){
     const input=$(name);input.disabled=input.hidden=name!==mode;
   }
+}
+function syncDisplayMethod(){
+  const method=$('display-method');
+  if(!method){$('umap-help').hidden=true;return;} // The static page can refresh before the server.
+  const umap=method.value==='umap';
+  for(const key of Object.keys(config.defaults.display)){
+    if(key==='method')continue;
+    const input=$(`display-${key}`);
+    const visible=key.startsWith('umap_')===umap;
+    input.parentElement.hidden=!visible;
+  }
+  $('imste-help').hidden=umap;
+  $('umap-help').hidden=!umap;
 }
 function syncClusterMethod(){
   const method=$('cluster-algorithm').value, tree=method!=='hdbscan';
@@ -96,6 +111,7 @@ function copyForm(section, values){
     if(typeof v==='boolean')input.checked=v; else input.value=v;
   }
   if(section==='cluster')syncClusterMethod();
+  if(section==='display')syncDisplayMethod();
   if(section==='filters'){
     // Older snapshots can contain both; keep their saved result, but prefer the total cap for future edits.
     $('document-limit-mode').value=values.max_documents?'max_documents':values.per_class?'per_class':'none';
@@ -108,6 +124,7 @@ function readForm(section) {
     if(section==='discovery'&&k==='profile')return [k,currentProvider()];
     if(section==='discovery'&&k==='tier')return [k,$('tier').value];
     if(section==='cluster'&&input.disabled)return [k,v];
+    if(section==='display'&&input.parentElement.hidden&&!input.checkValidity())return [k,v];
     if(section==='filters'&&['max_documents','per_class'].includes(k)&&input.disabled)return [k,0];
     return [k,typeof v==='boolean'?input.checked:typeof v==='number'?Number(input.value||0):input.value];
   }));
@@ -1099,6 +1116,9 @@ async function refresh(redraw=false){
 async function start(name,extra={}){
   if(!key||startingJob||['running','cancelling'].includes(state.job.status))return;
   const old=key, session=workspaceSession, body={...payload(),...extra};
+  if(['advance','display'].includes(name))for(const field of $('display-fields').querySelectorAll('label:not([hidden]) input')){
+    if(!field.reportValidity())return;
+  }
   if(name==='advance'){
     if(!$('analysis-alpha').checkValidity())throw Error('Choose a question weight between 0 and 1.');
     const input=$('round-count');
@@ -1280,6 +1300,8 @@ async function init(){
   }
   for(const section of ['display','analysis','cluster','discovery'])for(const [k,v] of Object.entries(config.defaults[section]))
     if(!['profile','tier','allow_hosted','review_questions','title_representatives','reference_kind'].includes(k))$(`${section}-fields`).append(field(section,k,v));
+  $('display-method')?.addEventListener('change',syncDisplayMethod);
+  syncDisplayMethod();
   $('cluster-algorithm').addEventListener('change',syncClusterMethod);
   syncClusterMethod();
   const progressDialog=$('job-details');

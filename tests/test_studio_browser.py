@@ -455,3 +455,31 @@ def test_map_toolbar_stays_visible_past_the_map(studio_browser,width):
         assert sidebar_after["y"]+sidebar_after["height"]<=760
     page.locator("#open-setup").click()
     assert toolbar.is_hidden()
+
+
+def test_display_method_changes_only_map_settings(studio_browser):
+    page,studio,url=studio_browser
+    run=studio.new("Map corpus",[{"text":"A short document."}],[])
+    page.goto(f"{url}/?workspace={run['id']}")
+    settings=page.locator("#display-settings")
+    settings.locator("summary").click()
+    method=settings.get_by_label("2D map method")
+    assert method.input_value()=="imste"
+    assert settings.get_by_label("Spanning trees").is_visible()
+    assert settings.get_by_label("Neighbors",exact=True).is_hidden()
+
+    method.select_option("umap")
+    assert settings.get_by_label("Spanning trees").is_hidden()
+    settings.get_by_label("Neighbors",exact=True).fill("23")
+    settings.get_by_label("Minimum distance").fill("0.25")
+    settings.get_by_label("Metric").select_option("cosine")
+    settings_data=page.evaluate("payload()")
+    assert {k:v for k,v in settings_data["display"].items() if k.startswith("umap") or k=="method"}=={
+        "method":"umap","umap_neighbors":23,"umap_min_dist":.25,"umap_metric":"cosine"}
+    assert "method" not in settings_data["analysis"]
+
+    method.select_option("imste")
+    assert settings.get_by_label("Spanning trees").is_visible()
+    assert settings.get_by_label("Neighbors",exact=True).is_hidden()
+    method.select_option("umap")
+    assert settings.get_by_label("Neighbors",exact=True).input_value()=="23"

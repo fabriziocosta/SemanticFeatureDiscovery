@@ -62,7 +62,8 @@ DEFAULTS = {
     "filters":{"min_words":0,"max_words":0,"outliers_on":False,"outlier_percent":0.,
                "max_documents":0,"per_class":0,"max_classes":0,"folder_labels":False,
                "mode":"unsupervised","seed":42},
-    "display":{**VIEW,"n_msts":5,"num_tries":20},
+    "display":{"method":"imste",**VIEW,"n_msts":5,"num_tries":20,
+               "umap_neighbors":15,"umap_min_dist":.1,"umap_metric":"euclidean"},
     "analysis":{**VIEW,"n_components":3,"mst_neighbors":15,"reference_components":50,"reference_kind":"hybrid","alpha":.5},
     "cluster":{"algorithm":"density_tree","n_clusters":5,"n_clusters_increment":0,"mst_min_size":1,"min_cluster_size":5,"min_samples":3,"cluster_selection_method":"eom"},
     "discovery":{"profile":"ollama","tier":"fast","workers":4,"review_questions":False,"question_cap":100,"packets":3,
@@ -82,6 +83,7 @@ def validated(section, custom=None):
         "min_words":(0,1000000), "max_words":(0,1000000), "outlier_percent":(0,50),
         "max_documents":(0,25000),"per_class":(0,25000),"max_classes":(0,25000),"seed":(0,2**32-1),
         "n_msts":(1,30),"gravity_strength":(0,5),"mean_shift_iterations":(0,25),"n_epochs":(1,400),
+        "umap_neighbors":(2,300),"umap_min_dist":(0,1),
         "num_tries":(1,100),"n_components":(2,24),"mst_neighbors":(2,300),"reference_components":(2,200),
         "n_clusters":(1,25000),"n_clusters_increment":(0,25000),"mst_min_size":(1,25000),"min_cluster_size":(2,25000),"min_samples":(1,25000),"workers":(1,32),
         "question_cap":(1,100),"packets":(1,10),"questions_per_packet":(1,8),
@@ -96,7 +98,7 @@ def validated(section, custom=None):
             allowed = (float,int) if type(d) is float else (int,)
             if type(v) not in allowed or not a <= v <= b:
                 raise ValueError(f"{k} must be between {a} and {b}.")
-    for k, allowed in {"mode":{"supervised","unsupervised"},"cluster_selection_method":{"eom","leaf"},
+    for k, allowed in {"method":{"imste","umap"},"umap_metric":{"euclidean","cosine","manhattan"},"mode":{"supervised","unsupervised"},"cluster_selection_method":{"eom","leaf"},
                        "reference_kind":{"hybrid","lexical"},"algorithm":{"hdbscan",*TREE_METHODS},"profile":set(PROFILES),"tier":{"fast","accurate"}}.items():
         if k in out and (not isinstance(out[k], str) or out[k] not in allowed):
             raise ValueError(f"Invalid {k}.")
@@ -206,7 +208,8 @@ def layout(x, settings, dimensions, seed, progress):
     documents=counted(len(x),"document")
     progress(f"Preparing {dimensions}D layout for {documents}")
     # Never set graph size at or above the number of rows.
-    opts = {k:v for k,v in settings.items() if k not in {"reference_components","reference_kind","n_components","num_tries","alpha"}}
+    opts = {k:v for k,v in settings.items() if not k.startswith("umap_") and k not in
+            {"method","reference_components","reference_kind","n_components","num_tries","alpha"}}
     opts["n_msts"] = min(opts["n_msts"], len(x)-1)
     opts["mst_neighbors"] = min(opts.get("mst_neighbors",15),len(x)-1)
     opts["gravity_neighbors"] = min(15,len(x)-1)
@@ -277,8 +280,29 @@ def cluster(x, opts, *, progress=None):
     return np.maximum(HDBSCAN(**params, n_jobs=1, copy=True).fit_predict(x), -1)
 
 
+def umap_display_layout(x, settings, seed, progress):
+    """Project the existing round representation for display, not clustering."""
+    if len(x)<4 or np.unique(x,axis=0).shape[0]<2:
+        raise ValueError("Need at least four included texts and some variation for UMAP.")
+    neighbors=min(settings["umap_neighbors"],len(x)-1)
+    documents=counted(len(x),"document")
+    progress(f"Drawing the UMAP map for {documents} · {neighbors} neighbors")
+    try:
+        from umap import UMAP
+    except ImportError as exc:
+        raise ValueError("UMAP needs umap-learn. Install the Studio requirements and try again.") from exc
+    points=np.asarray(UMAP(n_components=2,n_neighbors=neighbors,min_dist=settings["umap_min_dist"],
+                           metric=settings["umap_metric"],random_state=seed,n_jobs=1).fit_transform(x),dtype=float)
+    if points.shape!=(len(x),2) or not np.isfinite(points).all():
+        raise ValueError("UMAP did not return finite 2D coordinates.")
+    progress(f"Drew the UMAP map for {documents}",1,1)
+    return points
+
+
 def display_layout(x, settings, seed, progress, *, labels=None, cluster_options=None):
-    """Tune only the view, using frozen cluster labels and IMSTE's occupancy score."""
+    """Generate the display coordinates independently of the analysis embedding."""
+    if settings.get("method")=="umap":
+        return umap_display_layout(x,settings,seed,progress)
     tries = settings.get("num_tries", DEFAULTS["display"]["num_tries"])
     if tries == 1:
         return layout(x, settings, 2, seed, progress)
