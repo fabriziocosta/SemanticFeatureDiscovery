@@ -724,8 +724,8 @@ function draw(id,frame,showTitle=false){
   ui.dotDiameters=new Map(data.map(trace=>[trace.uid,trace.marker.size]));
   const scale=dotScale();
   for(const trace of data)trace.marker.size=trace.marker.size.map(size=>size*scale);
-  // Use a wide canvas but keep equal data-unit scaling on both axes.
-  Plotly.react(ui,data,{paper_bgcolor:'#ffffff',plot_bgcolor:'#ffffff',margin:{t:32,b:60,l:46,r:46,autoexpand:false},
+  // The CSS canvas and the axis area are square, with equal scales.
+  Plotly.react(ui,data,{paper_bgcolor:'#ffffff',plot_bgcolor:'#ffffff',margin:{t:38,b:38,l:38,r:38,autoexpand:false},
     ...(showTitle?{title:{text:frame.number===0?'Baseline':`Round ${frame.number}`,font:{size:13}}}:{}),
     xaxis:{zeroline:false,showgrid:false,showticklabels:false,constrain:'range'},yaxis:{zeroline:false,showgrid:false,showticklabels:false,scaleanchor:'x',scaleratio:1},
     showlegend:false,hovermode:'closest',uirevision:`${key}/${frame.number}`},
@@ -996,45 +996,8 @@ function setupReaderRelease(){
     setTimeout(()=>{if(pointClickVersion===version)pinReader(false);},0);
   },true);
 }
-function setupMapResize(){
-  const card=$('map-card'), grip=$('map-resize');
-  const bounds=()=>({width:card.getBoundingClientRect().width,height:$('plot').getBoundingClientRect().height});
-  function resize(width,height){
-    const available=card.parentElement.clientWidth;
-    card.style.setProperty('--map-width',`${Math.round(Math.max(Math.min(290,available),Math.min(available,width)))}px`);
-    card.style.setProperty('--map-height',`${Math.round(Math.max(200,Math.min(1200,height)))}px`);
-  }
-  function reset(){
-    card.style.removeProperty('--map-width');card.style.removeProperty('--map-height');
-  }
-  let drag=null;
-  grip.addEventListener('pointerdown',event=>{
-    if(drag||event.button!==0)return;
-    drag={id:event.pointerId,x:event.clientX,y:event.clientY,...bounds()};
-    grip.setPointerCapture(event.pointerId);
-    document.body.classList.add('resizing-map');
-  });
-  grip.addEventListener('pointermove',event=>{
-    if(drag?.id!==event.pointerId)return;
-    // The left and right edges move symmetrically around the center.
-    resize(drag.width+2*(event.clientX-drag.x),drag.height+event.clientY-drag.y);
-  });
-  grip.addEventListener('lostpointercapture',()=>{
-    drag=null;document.body.classList.remove('resizing-map');
-  });
-  grip.addEventListener('dblclick',reset);
-  grip.addEventListener('keydown',event=>{
-    const deltas={ArrowLeft:[-32,0],ArrowRight:[32,0],ArrowUp:[0,-24],ArrowDown:[0,24]};
-    if(event.key==='Home'){event.preventDefault();reset();return;}
-    if(!Object.hasOwn(deltas,event.key))return;
-    event.preventDefault();
-    const [dx,dy]=deltas[event.key], {width,height}=bounds();
-    resize(width+dx,height+dy);
-  });
-}
 async function init(){
   config=await get('/api/config'); credentials=await get('/api/credentials');
-  setupMapResize();
   setupReaderRelease();
   if(typeof ResizeObserver!=='undefined'){
     new ResizeObserver(([entry])=>document.documentElement.style.setProperty('--header-height',
@@ -1042,7 +1005,7 @@ async function init(){
     new ResizeObserver(([entry])=>$('app-header').style.setProperty('--studio-title-width',
       `${entry.contentRect.width}px`)).observe(document.querySelector('.brand'));
     const observer=new ResizeObserver(entries=>{for(const {target} of entries)
-      if(target.data&&!target.hidden)Plotly.Plots.resize(target).catch(()=>{});
+      if(target.data&&target.clientWidth>0&&!target.hidden)Plotly.Plots.resize(target).catch(()=>{});
     });
     observer.observe($('plot'));observer.observe($('comparison'));
   }
