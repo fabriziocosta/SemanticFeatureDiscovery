@@ -36,7 +36,7 @@ from engine import (
     display_layout, init_reference, layout, lexical_reference, load_json, make_reference, model_suite, propose,
     question_json, read_question, reference_signature, score, scoring_texts, validated, write_json,
 )
-from semantic_feature_discovery import ClusterSummarizer
+from semantic_feature_discovery import ClusterSummarizer, __version__
 from semantic_feature_discovery.features import feature_matrix
 from semantic_feature_discovery.models import summarize_score_cache
 
@@ -1270,7 +1270,7 @@ class Handler(BaseHTTPRequestHandler):
                     self.send(200,(STATIC/file).read_bytes(),mime+"; charset=utf-8")
                 return
             if method=="GET" and route=="/api/config":
-                self.json({"concurrent_redraw":True,"defaults":DEFAULTS,"profiles":{p:t["fast"] for p,t in MODEL_PRESETS.items()},
+                self.json({"version":__version__,"concurrent_redraw":True,"defaults":DEFAULTS,"profiles":{p:t["fast"] for p,t in MODEL_PRESETS.items()},
                            "presets":MODEL_PRESETS,"workers":MODEL_WORKERS});return
             if route=="/api/credentials":
                 if method=="GET":

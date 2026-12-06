@@ -1373,7 +1373,11 @@ function setupReaderRelease(){
   },true);
 }
 async function init(){
-  config=await get('/api/config'); credentials=await get('/api/credentials');
+  config=await get('/api/config');
+  const version=$('studio-version');
+  version.textContent=config.version?`v${config.version}`:'';
+  version.hidden=!config.version;
+  credentials=await get('/api/credentials');
   setupReaderRelease();
   if(typeof ResizeObserver!=='undefined'){
     new ResizeObserver(([entry])=>document.documentElement.style.setProperty('--header-height',

@@ -26,6 +26,8 @@ dialog{border:1px solid var(--line);background:var(--card);border-radius:.3rem;w
 .top{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:1rem;padding:.65rem clamp(.75rem,2vw,2rem);min-height:3.3rem}
 .brand{grid-column:2;justify-self:center;text-align:center;color:var(--ink);text-decoration:none;letter-spacing:-.025em;font-size:clamp(1.25rem,4.15vw,2.3rem);line-height:1.15;font-weight:780}
 .brand span{color:var(--accent)}
+.studio-name{white-space:nowrap}
+.studio-version{display:inline-block;margin-inline-start:.35em;color:var(--shade);font-size:.42em;font-weight:620;letter-spacing:0;vertical-align:.18em;font-variant-numeric:tabular-nums}
 .header-summary{justify-self:center;text-align:center;color:var(--shade);font-size:.78rem;line-height:1.25}
 main{padding:clamp(.65rem,1.5vw,1.5rem)}
 

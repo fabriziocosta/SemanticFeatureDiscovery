@@ -535,3 +535,17 @@ def test_in_progress_questions_clusters_and_redraw(studio_browser):
     page.wait_for_function("document.getElementById('redraw-note').textContent.includes('Discovery is unchanged')")
     assert submitted[0]["round"]==0 and submitted[0]["display"]["umap_neighbors"]==21
     assert page.evaluate("state.job.phase")=="Scoring documents"
+
+
+@pytest.mark.parametrize("width",[390,1440])
+def test_header_shows_running_version(studio_browser,width):
+    from semantic_feature_discovery import __version__
+
+    page,_,url=studio_browser
+    page.set_viewport_size({"width":width,"height":900})
+    page.goto(url)
+    badge=page.locator("#app-header #studio-version")
+    badge.wait_for()
+    assert badge.text_content()==f"v{__version__}"
+    assert page.request.get(f"{url}/api/config").json()["version"]==__version__
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
