@@ -48,7 +48,7 @@
             <label id="online-provider-row" hidden>Writing &amp; embeddings<select id="online-provider"><option value="openai">OpenAI</option><option value="openrouter">OpenRouter</option></select></label>
           </div>
           <p class="hint" id="preset-help"></p><p class="hint">Settings apply to the next model call. Changing the embedding model can require a new baseline.</p>
-          <div class="setup-info setup-model-summary"><dl class="setup-models" id="model-note"></dl></div>
+          <div class="setup-info setup-model-summary"><dl class="setup-key-values" id="model-note"></dl></div>
           <details id="api-credentials" hidden>
             <summary data-icon="key">API credentials</summary>
             <div class="credential-card">
@@ -78,9 +78,9 @@
           </div>
           <p class="hint">Select a dataset, then start a new run or resume a saved one.</p>
           <div id="resume-note" class="setup-info hint" role="status" hidden>
-            <dl class="setup-dataset-summary">
-              <div><dt>Name:</dt><dd id="setup-dataset-name"></dd></div>
-              <div><dt>Num documents:</dt><dd id="setup-dataset-count"></dd></div>
+            <dl class="setup-key-values">
+              <dt>Name:</dt><dd id="setup-dataset-name"></dd>
+              <dt>Num documents:</dt><dd id="setup-dataset-count"></dd>
             </dl>
           </div>
         </div>

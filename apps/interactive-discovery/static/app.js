@@ -125,7 +125,7 @@ function syncModel({credentialsChanged=false}={}){
   $('credential-provider-row').hidden=profile!=='openai';
   if(!online)$('allow_hosted').checked=false;
   $('model-note').replaceChildren(...[['Questions',m.question],['Decisions',m.decision],['Embeddings',m.embedding]]
-    .flatMap(([role,model])=>[el('dt',role),el('dd',model)]));
+    .flatMap(([role,model])=>[el('dt',role+':'),el('dd',model)]));
   $('preset-help').textContent=online
     ? (tier==='fast'?'Faster question generation. Jev scores every answer.':'A stronger question generator. Jev still scores every answer.')
     : (tier==='fast'?'Smaller local models for quick iterations.':'Larger local models. Uses more memory and takes longer.');

@@ -106,6 +106,7 @@ def test_setup_selectors_match_browse(studio_browser,width):
     assert "embeddinggemma-2:740m" in page.locator("#model-note").inner_text()
     model,=boxes("model-note")
     panel=page.locator(".setup-model-summary").bounding_box()
+    assert page.locator("#model-note dt").all_text_contents()==["Questions:","Decisions:","Embeddings:"]
     assert model["width"]<panel["width"]
     assert model["x"]+model["width"]/2==pytest.approx(panel["x"]+panel["width"]/2,abs=1)
     assert panel["x"]==pytest.approx(location["x"])
@@ -203,6 +204,9 @@ def test_browse_then_choose_what_to_do_with_selected_dataset(studio_browser,tmp_
     assert note.evaluate(background)==page.locator(".setup-model-summary").evaluate(background)
     assert page.locator("#setup-dataset-count").text_content()=="1"
     assert note.locator("dt").all_text_contents()==["Name:","Num documents:"]
+    name,count=[page.locator("#"+id).bounding_box() for id in ("setup-dataset-name","setup-dataset-count")]
+    assert count["y"]>=name["y"]+name["height"]
+    assert count["x"]==pytest.approx(name["x"])
     assert note.evaluate("""el => {
         const copy=el.firstElementChild.getBoundingClientRect(), box=el.getBoundingClientRect();
         return Math.abs(copy.x+copy.width/2-box.x-box.width/2)<1;
