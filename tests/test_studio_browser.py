@@ -369,7 +369,16 @@ def test_class_question_dialog_uses_requested_count(studio_browser):
     page,studio,url=studio_browser
     run=studio.new("Labeled corpus",[{"text":"A short document.","label":c} for c in ("A","B")],[])
     page.goto(f"{url}/?workspace={run['id']}")
-    button=page.locator("#seed-class-questions")
+    toolbar=page.get_by_role("group",name="Map controls")
+    toolbar.get_by_role("button",name="Next").wait_for()
+    assert toolbar.get_by_role("button",name="Add question").count()==0
+    questions=page.locator("#bank-card")
+    questions.get_by_role("button",name="Add question",exact=True).click()
+    editor=page.locator("#editor")
+    assert editor.is_visible()
+    page.keyboard.press("Escape")
+    assert editor.is_hidden()
+    button=questions.get_by_role("button",name="Add questions for classes")
     button.click()
     dialog=page.get_by_role("dialog",name="Add questions for classes")
     count=dialog.get_by_role("spinbutton",name="Questions per class")

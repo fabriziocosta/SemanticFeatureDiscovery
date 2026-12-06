@@ -487,15 +487,13 @@ function renderState(){
   const busy=jobBusy();
   if(!startingJob)renderJob(state.job);
   syncClusterMethod();
-  $('seed-question').hidden=Boolean(latest);
-  $('seed-class-questions').hidden=Boolean(latest);
   const classQuestionsAvailable=(state.class_count??0)>=2||$('folder_labels').checked;
-  for(const id of ['add-class-questions','seed-class-questions']){
-    $(id).disabled=busy||savingQuestion||!classQuestionsAvailable;
-    $(id).title=classQuestionsAvailable?'':'Requires at least two labeled classes';
-  }
-  for(const id of ['advance','preview','reset','estimate','add-question','seed-question'])
-    $(id).disabled=busy || (id==='advance'&&savingQuestion) || (id==='estimate'&&!state.review) || (['add-question','seed-question'].includes(id)&&savingQuestion);
+  const classQuestions=$('add-class-questions');
+  classQuestions.disabled=busy||savingQuestion||!classQuestionsAvailable;
+  classQuestions.title=classQuestionsAvailable?'':'Requires at least two labeled classes';
+  for(const id of ['preview','reset'])$(id).disabled=busy;
+  for(const id of ['advance','add-question'])$(id).disabled=busy||savingQuestion;
+  $('estimate').disabled=busy||!state.review;
   $('display').disabled=!latest||redrawPending||(busy&&!config.concurrent_redraw);
   $('frame').replaceChildren(...state.frames.map(f=>new Option(f.number===0?'Baseline':`Round ${f.number}`,f.number)));
   if(latest){ if(viewNumber===null||!state.frames.some(f=>f.number===viewNumber))viewNumber=latest.number;
@@ -1488,9 +1486,7 @@ async function init(){
   $('doc-sort').addEventListener('change',renderDocumentScores);
 
   action('add-question',()=>openQuestionEditor());
-  action('seed-question',()=>openQuestionEditor());
-  for(const id of ['add-class-questions','seed-class-questions'])
-    action(id,()=>$('class-question-dialog').showModal());
+  action('add-class-questions',()=>$('class-question-dialog').showModal());
   action('class-question-cancel',()=>$('class-question-dialog').close());
   $('class-question-form').onsubmit=event=>{
     event.preventDefault();
