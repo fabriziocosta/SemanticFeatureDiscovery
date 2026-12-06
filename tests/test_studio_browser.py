@@ -285,6 +285,7 @@ def test_progress_info_explains_live_round_phase_and_step(studio_browser,width):
     page.wait_for_function("document.getElementById('top-summary').textContent === '1 documents'")
     job=dict(status="running",action="advance",discovery_round=6,round_count=3,round_index=2,
              phase_key="score",phase_index=4,phase_count=8,phases_done=3,done=24,total=313,
+             phase_plan=["baseline","prepare","questions","score","cluster","map","save","titles"],
              phase="Scoring documents · 8 questions × 313 documents")
     page.evaluate("job => renderJob(job)",job)
     position=page.locator("#phase-position")
@@ -307,13 +308,27 @@ def test_progress_info_explains_live_round_phase_and_step(studio_browser,width):
     dialog=page.get_by_role("dialog",name="Progress explained")
     assert dialog.is_visible()
     assert dialog.locator("h3").all_text_contents()==[
-        "Discovery run · Round 6 · 2 of 3 in this batch","Phase 4 of 8 · Score documents","Current step"
+        "Discovery run · Round 6 · 2 of 3 in this batch","Steps","Current operation"
     ]
+    rounds=dialog.get_by_role("list",name="Rounds")
+    steps=dialog.get_by_role("list",name="Steps")
+    assert rounds.locator("li").all_text_contents()==["Round 1","Round 2","Round 3"]
+    assert rounds.locator("[aria-current=step]").text_content()=="Round 2"
+    assert steps.locator("strong").all_text_contents()==[
+        "Baseline","Prepare analysis","Discover questions","Score documents","Update clusters","Draw the map","Save results","Name clusters"
+    ]
+    assert steps.locator("[aria-current=step] strong").text_content()=="Score documents"
+    if width==1440:
+        assert steps.locator("li").first.bounding_box()["y"]==steps.locator("li").last.bounding_box()["y"]
     assert "24 of 313 complete" in dialog.inner_text()
     box=dialog.bounding_box()
     assert box["x"]+box["width"]/2==pytest.approx(width/2,abs=1)
     page.evaluate("job => renderJob(job)",{**job,"done":48})
     assert "48 of 313 complete" in dialog.inner_text()
+    page.evaluate("job => renderJob(job)",{**job,"phase_key":"cluster","phase_index":5,"round_index":3,
+                                           "phase":"Updating clusters","phases_done":4})
+    assert rounds.locator("[aria-current=step]").text_content()=="Round 3"
+    assert steps.locator("[aria-current=step] strong").text_content()=="Update clusters"
     page.keyboard.press("Escape")
     assert dialog.is_hidden()
     assert info.evaluate("el => document.activeElement === el")

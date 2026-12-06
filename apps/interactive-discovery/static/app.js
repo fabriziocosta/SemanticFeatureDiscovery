@@ -332,6 +332,40 @@ const jobActions={
   'class-questions':'Generate class questions'
 };
 let jobDetails=null;
+function jobStepPlan(job){
+  if(job.phase_plan?.length)return job.phase_plan;
+  // Reflection for saved jobs and servers started before phase plans were recorded.
+  const fixed={baseline:['baseline'],display:['map','save'],cluster:['cluster'],
+    titles:['titles'],'class-questions':['prepare','questions']};
+  if(fixed[job.action])return fixed[job.action];
+  const discovery=['prepare','questions','score','cluster','map','save','titles'];
+  if(['advance','features','round'].includes(job.action)){
+    const plan=job.phase_count===8||job.phase_key==='baseline'?['baseline',...discovery]:discovery;
+    if(plan[job.phase_index-1]===job.phase_key)return plan.slice(0,job.phase_count);
+  }
+  return Array.from({length:job.phase_count??0},(_,i)=>i+1===job.phase_index?job.phase_key:null);
+}
+function jobSequence(kind, labels, current, completed){
+  const list=el('ol');
+  list.className=`job-sequence job-sequence-${kind.toLowerCase()}`;
+  list.setAttribute('role','list');
+  list.setAttribute('aria-label',kind==='Round'?'Rounds':'Steps');
+  for(const [i,description] of labels.entries()){
+    const item=el('li');
+    item.append(el('span',`${kind} ${i+1}`));
+    if(description)item.append(el('strong',description));
+    if(i<completed)item.classList.add('is-complete');
+    if(i+1===current)item.setAttribute('aria-current','step');
+    list.append(item);
+  }
+  return list;
+}
+function jobDetailSection(title,description,sequence=null){
+  const row=el('li');row.append(el('h3',title));
+  if(sequence)row.append(sequence);
+  if(description)row.append(el('p',description));
+  return row;
+}
 function renderJobDetails(){
   if(!jobDetails)return;
   const {job,busy,starting}=jobDetails;
@@ -342,21 +376,21 @@ function renderJobDetails(){
     state?.review&&!busy?'Paused for question review':busy?(job.status==='cancelling'?'Cancelling':'In progress'):'Finished';
   const round=job.discovery_round>0?` · Round ${job.discovery_round}`:'';
   const batchLabel=total>1?` · ${index} of ${total} in this batch`:'';
-  const outer=[`${jobActions[job.action]??'Studio job'}${round}${batchLabel}`,
-    total>1?`${result}. Each round can update the questions, clusters, and map.`:`${result}.`];
+  const hasRounds=total>0||job.discovery_round>0||['advance','features','round'].includes(job.action);
+  const rounds=hasRounds?jobSequence('Round',Array(total||1).fill(null),index,index-1):null;
+  const outer=jobDetailSection(`${jobActions[job.action]??'Studio job'}${round}${batchLabel}`,
+    hasRounds?`${result}. Each round can update the questions, clusters, and map.`:`${result}.`,rounds);
+  const plan=jobStepPlan(job).map(id=>jobStageDescriptions[id]?.[0]??'');
+  const phaseIndex=job.phase_index??0;
   const step=jobStageDescriptions[job.phase_key];
-  const phaseCount=job.phase_index>0&&job.phase_count>0?`Phase ${job.phase_index} of ${job.phase_count}`:null;
-  const middle=[step?`${phaseCount??'Phase'} · ${step[0]}`:phaseCount??'Phase',
-    step?.[1]??(starting?'Studio is starting this job.':'The phase groups related work within the current job.')];
+  const middle=jobDetailSection('Steps',
+    step?.[1]??(starting?'Studio is starting this job.':'Each step describes a part of the current job.'),
+    plan.length?jobSequence('Step',plan,phaseIndex,job.phases_done??0):null);
   const measured=busy&&job.total>0&&Number.isFinite(job.done);
   const detail=measured?`${Math.floor(job.done).toLocaleString()} of ${job.total.toLocaleString()} complete.`:
     busy?'This step has no measured completion count yet.':state?.review?'Choose Finish round when you’re ready to continue.':'';
-  const inner=[busy?'Current step':'Last update',[job.phase,detail].filter(Boolean).join(' · ')];
-  $('job-details-list').replaceChildren(...[outer,middle,inner].map(([title,description])=>{
-    const row=el('li');
-    row.append(el('h3',title),el('p',description));
-    return row;
-  }));
+  const inner=jobDetailSection(busy?'Current operation':'Last update',[job.phase,detail].filter(Boolean).join(' · '));
+  $('job-details-list').replaceChildren(outer,middle,inner);
 }
 function renderJob(job,starting=false){
   const busy=starting||['running','cancelling'].includes(job.status);

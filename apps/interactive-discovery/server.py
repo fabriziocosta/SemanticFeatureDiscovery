@@ -64,7 +64,7 @@ class RoundProgress:
     report: Callable[..., None]
 
     def begin(self, stage, message):
-        self.report(message, overall=(self.stages.index(stage)+1, len(self.stages)), stage=stage)
+        self.report(message, overall=(self.stages.index(stage)+1, len(self.stages)), stage=stage, plan=self.stages)
 
     def pause_at(self, stage):
         self.stages=self.stages[:self.stages.index(stage)+1]
@@ -624,7 +624,7 @@ class Studio:
         last=0.
         step=None
         step_start=first_done=0
-        def progress(phase,done=None,total=None, *, overall=None, stage=None):
+        def progress(phase,done=None,total=None, *, overall=None, stage=None, plan=None):
             nonlocal last,step,step_start,first_done
             if stop.is_set():
                 raise Cancelled()
@@ -644,7 +644,7 @@ class Studio:
                                 elapsed=time.time()-s["job"]["started"])
                 if overall is not None:
                     index,count=overall
-                    s["job"].update(phase_index=index,phase_count=count,phases_done=index-1,phase_key=stage)
+                    s["job"].update(phase_index=index,phase_count=count,phases_done=index-1,phase_key=stage,phase_plan=plan)
                 write_json(path/"state.json",s)
         def publish(**patch):
             with self.lock:
@@ -665,7 +665,7 @@ class Studio:
                         opening="Starting round" if target is None else f"Target: {counted(target,'cluster')}"
                         s["job"].update(round_index=index+1,discovery_round=number,phase=opening,
                                         done=None,total=None,eta=None,
-                                        phase_index=0,phase_count=0,phases_done=0,phase_key=None)
+                                        phase_index=0,phase_count=0,phases_done=0,phase_key=None,phase_plan=[])
                         write_json(path/"state.json",s)
                 try:
                     message=self._perform(key,action,round_body,progress,publish)

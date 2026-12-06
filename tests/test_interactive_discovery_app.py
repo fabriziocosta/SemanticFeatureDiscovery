@@ -183,6 +183,7 @@ def test_saved_workflow_review_and_reclustering(tmp_path, monkeypatch, modules):
     assert phase_history==[(i,7,i-1) for i in range(1,8)]
     assert complete["job"]["phases_done"]==7
     assert complete["job"]["phase_key"]=="titles"
+    assert complete["job"]["phase_plan"]==["prepare","questions","score","cluster","map","save","titles"]
     assert complete["job"]["discovery_round"]==1
     assert complete["job"]["phase"]=="Round 1 complete · 28 documents · 2 clusters · 1 question"
     assert "Scoring documents · 1 question × 28 documents" in phase_messages
