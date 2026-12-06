@@ -89,6 +89,10 @@ def test_setup_selectors_match_browse(studio_browser,width):
     page.goto(url)
     page.wait_for_function("document.getElementById('model-note').children.length > 0")
     boxes=lambda *ids: [page.locator("#"+name).bounding_box() for name in ids]
+    brand=page.locator(".brand")
+    assert brand.get_attribute("data-icon") is None
+    title=brand.bounding_box()
+    assert title["x"]+title["width"]/2==pytest.approx(width/2,abs=1)
     browse,previous,location,tier=boxes("browse-dataset","workspace","run-location","tier")
     assert page.get_by_role("button",name="1. Select Dataset").is_visible()
     assert page.get_by_role("combobox",name="2. New or Previous").is_visible()
