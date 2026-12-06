@@ -365,6 +365,32 @@ def test_progress_info_explains_live_round_phase_and_step(studio_browser,width):
     assert info.evaluate("el => document.activeElement === el")
 
 
+def test_new_run_opens_with_imste_dataset_preview(studio_browser, modules, monkeypatch):
+    page,studio,url=studio_browser
+    _,engine,server,_=modules
+    docs=[{"text":text,"label":label,"id":str(i),"title":text,"words":len(text.split())}
+          for i,(text,label) in enumerate([("orchard fruit trees","A"),("gardens flowers bloom","A"),
+                                           ("ocean coastal waves","B"),("river water streams","B")])]
+    old=studio.new("Labeled corpus",docs,[])
+    monkeypatch.setattr(server,"model_suite",lambda _:pytest.fail("Preview must not call a model"))
+    calls=[]
+    real_layout=engine.layout
+    def layout(x,options,n,seed,progress):
+        calls.append((options["method"],n))
+        return real_layout(x,{**options,"n_epochs":3},n,seed,progress)
+    monkeypatch.setattr(engine,"layout",layout)
+    page.goto(f"{url}/?workspace={old['id']}")
+    page.locator("#open-setup").click()
+    page.locator("#workspace").select_option("new-run")
+    page.wait_for_function("state?.frames[0]?.lexical_preview && state.job.status==='complete'")
+    assert page.locator("#frame option").text_content()=="TF-IDF preview"
+    assert page.locator("#colors").input_value()=="label"
+    assert page.locator(".class-count-list strong").all_text_contents()==["2 / 2","2 / 2"]
+    assert page.locator("#plot .main-svg").count()>0
+    assert calls==[("imste",2)]
+    assert not studio.state(old["id"])["frames"]
+
+
 def test_class_question_dialog_uses_requested_count(studio_browser):
     page,studio,url=studio_browser
     run=studio.new("Labeled corpus",[{"text":"A short document.","label":c} for c in ("A","B")],[])

@@ -345,7 +345,7 @@ const jobStageDescriptions={
   titles:['Name clusters','Summarize each cluster and propose a distinct title from its questions and example documents.']
 };
 const jobActions={
-  baseline:'Build baseline',display:'Redraw map',cluster:'Cluster documents',
+  'dataset-preview':'Preview dataset',baseline:'Build baseline',display:'Redraw map',cluster:'Cluster documents',
   features:'Discover features',round:'Finish round',advance:'Discovery run',titles:'Name clusters',
   'class-questions':'Generate class questions'
 };
@@ -353,7 +353,7 @@ let jobDetails=null;
 function jobStepPlan(job){
   if(job.phase_plan?.length)return job.phase_plan;
   // Reflection for saved jobs and servers started before phase plans were recorded.
-  const fixed={baseline:['baseline'],display:['map','save'],cluster:['cluster'],
+  const fixed={'dataset-preview':['baseline','map'],baseline:['baseline'],display:['map','save'],cluster:['cluster'],
     titles:['titles'],'class-questions':['prepare','questions']};
   if(fixed[job.action])return fixed[job.action];
   const discovery=['prepare','questions','score','cluster','map','save','titles'];
@@ -483,7 +483,7 @@ let redrawPending=false, redrawPreview=null;
 const jobBusy=()=>startingJob||['running','cancelling'].includes(state.job.status);
 function renderState(){
   const latest=state.frames.at(-1);
-  $('top-summary').textContent=`${state.count.toLocaleString()} documents${latest?` · ${latest.selected.length.toLocaleString()} included · round ${latest.number}`:''}`;
+  $('top-summary').textContent=`${state.count.toLocaleString()} documents${latest?` · ${latest.selected.length.toLocaleString()} included · ${latest.lexical_preview?'TF-IDF preview':`round ${latest.number}`}`:''}`;
   const busy=jobBusy();
   if(!startingJob)renderJob(state.job);
   syncClusterMethod();
@@ -495,10 +495,10 @@ function renderState(){
   for(const id of ['advance','add-question'])$(id).disabled=busy||savingQuestion;
   $('estimate').disabled=busy||!state.review;
   $('display').disabled=!latest||redrawPending||(busy&&!config.concurrent_redraw);
-  $('frame').replaceChildren(...state.frames.map(f=>new Option(f.number===0?'Baseline':`Round ${f.number}`,f.number)));
+  $('frame').replaceChildren(...state.frames.map(f=>new Option(f.lexical_preview?'TF-IDF preview':f.number===0?'Baseline':`Round ${f.number}`,f.number)));
   if(latest){ if(viewNumber===null||!state.frames.some(f=>f.number===viewNumber))viewNumber=latest.number;
     $('frame').value=viewNumber; }
-  $('compare').replaceChildren(new Option('None',''),...state.frames.filter(f=>f.number!==viewNumber).map(f=>new Option(f.number===0?'Baseline':`Round ${f.number}`,f.number)));
+  $('compare').replaceChildren(new Option('None',''),...state.frames.filter(f=>f.number!==viewNumber).map(f=>new Option(f.lexical_preview?'TF-IDF preview':f.number===0?'Baseline':`Round ${f.number}`,f.number)));
   $('compare').value=compareNumber??'';
   const viewed=state.frames.find(f=>f.number===viewNumber);
   const previousFailure=viewed===latest&&state.job.phase?.includes('Cluster titles could not be saved');
@@ -957,7 +957,7 @@ function draw(id,frame,showTitle,isCurrent){
   for(const trace of data)trace.marker.size=trace.marker.size.map(size=>size*scale);
   // The CSS canvas and the axis area are square, with equal scales.
   Plotly.react(ui,data,{paper_bgcolor:'#ffffff',plot_bgcolor:'#ffffff',margin:{t:38,b:38,l:38,r:38,autoexpand:false},
-    ...(showTitle?{title:{text:frame.number===0?'Baseline':`Round ${frame.number}`,font:{size:13}}}:{}),
+    ...(showTitle?{title:{text:frame.lexical_preview?'TF-IDF preview':frame.number===0?'Baseline':`Round ${frame.number}`,font:{size:13}}}:{}),
     xaxis:{zeroline:false,showgrid:false,showticklabels:false,constrain:'range'},yaxis:{zeroline:false,showgrid:false,showticklabels:false,scaleanchor:'x',scaleratio:1},
     showlegend:false,hovermode:'closest',uirevision:`${key}/${frame.number}`},
     {responsive:true,displaylogo:false}).then(()=>{
@@ -1151,8 +1151,8 @@ async function refresh(redraw=false){
   catch(error){if(current())throw error;return;}
   if(!current())return;
   state=snapshot;
-  if(state.summary&&!hadSummary)renderPreview(state.summary);
-  else if(!state.summary&&['baseline','advance'].includes(state.job.action)&&['failed','cancelled','interrupted'].includes(state.job.status))
+  if(state.summary&&(!hadSummary||['dataset-preview','advance'].includes(state.job.action)&&state.frames.at(-1)?.file!==previous?.file))renderPreview(state.summary);
+  else if(!state.summary&&['dataset-preview','baseline','advance'].includes(state.job.action)&&['failed','cancelled','interrupted'].includes(state.job.status))
     $('preview-result').replaceChildren(el('p',state.job.phase));
   const latest=state.frames.at(-1);
   const mapChanged=redraw||latest?.file!==previous?.file||latest?.number!==previous?.number||state.view?.file!==lastView;
@@ -1287,8 +1287,14 @@ async function startNewRun(){
   selector.disabled=true;
   try{
     const workspace=picked&&!picked.reused?picked.workspace:await get(api('new-run',source),{});
-    if(await selectWorkspace(workspace.id,workspace,intent))
-      notify('New run ready. Click Next to begin.');
+    if(await selectWorkspace(workspace.id,workspace,intent)){
+      if(config.dataset_preview&&workspace.count>=4){
+        if(workspace.class_count>1)$('colors').value='label';
+        await start('dataset-preview');
+      }else{
+        notify(config.dataset_preview?'A 2D IMSTE preview needs at least four documents.':'New run ready. Click Next to begin.');
+      }
+    }
   }catch(error){if(intent===selectionIntent)throw error;}
   finally{if(request===runListRequest)selector.disabled=false;}
 }

@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.1.2
+
+- Automatically open new runs with a local TF-IDF and 2D IMSTE dataset preview. Labeled datasets show class counts and a map colored by label. Discovery still starts with Next.
+- Keep the question buttons in the Questions panel, not the map toolbar.
+
 ## v0.1.1
 
 - Added UMAP as a 2D display option alongside IMSTE.

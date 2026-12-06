@@ -848,6 +848,18 @@ def test_seed_question_is_used_in_first_round_without_eligible_packets(tmp_path,
         assert state["job"]["status"]=="complete",state["job"]
         return state["frames"][-1]
 
+    studio.start(key,"dataset-preview",{"display":{"method":"umap"}})
+    for _ in range(400):
+        state=studio.state(key)
+        if state["job"]["status"] not in {"running","cancelling"}: break
+        time.sleep(.02)
+    assert state["job"]["status"]=="complete",state["job"]
+    assert state["frames"][0]["lexical_preview"]
+    assert not (studio.path(key)/"reference.npz").exists()
+    assert not bank_calls
+    assert studio.view(key)["lexical_preview"]
+    assert len(studio.view(key)["points"])==12
+    assert len(studio.redraw_preview(key,{"round":0})["coordinates"])==12
     frame=advance(analysis={"reference_kind":"lexical","alpha":.9})
     assert frame["number"]==1 and frame["bank"][0]["id"]==seed
     assert frame["options"]["analysis"]["alpha"]==.9

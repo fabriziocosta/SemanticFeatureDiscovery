@@ -436,7 +436,8 @@ class Studio:
         return {"points": [{"row":i,"id":docs[i]["id"],"title":docs[i]["title"],"label":docs[i]["label"],
                             "words":docs[i].get("words"),"cluster":clusters[j],"x":points[j][0],"y":points[j][1]}
                            for j,i in enumerate(frame["selected"])],
-                "number":frame["number"],"clustered":frame["clustered"],"metrics":frame["metrics"],
+                "number":frame["number"],"lexical_preview":bool(frame.get("lexical_preview")),
+                "clustered":frame["clustered"],"metrics":frame["metrics"],
                 "bank":frame["bank"],
                 "cluster_profiles":(load_json(self.path(key)/profiles["file"])["profiles"]
                                     if profiles else [])}
@@ -606,7 +607,7 @@ class Studio:
 
     def start(self,key,action,body):
         path=self.path(key)
-        if action not in {"baseline","display","cluster","features","round","advance","titles","class-questions"}:
+        if action not in {"dataset-preview","baseline","display","cluster","features","round","advance","titles","class-questions"}:
             raise ValueError("Unknown action.")
         count=body.get("round_count",1) if action=="advance" else 1
         if type(count) is not int or not 1<=count<=20:
@@ -617,16 +618,19 @@ class Studio:
             if self.jobs:
                 raise ValueError("Another workspace is using the local worker. Wait or cancel it first.")
             s=self.state(key)
+            preview_only=bool(s["frames"] and s["frames"][-1].get("lexical_preview"))
+            if action=="dataset-preview" and s["frames"]:
+                raise ValueError("This workspace already has a map.")
             changed_filters=(action=="advance" and "filters" in body and s.get("filters")
                              and validated("filters",body["filters"])!=validated("filters",s["filters"]))
             changed_reference=False
-            if action=="advance" and s["frames"]:
+            if action=="advance" and s["frames"] and not preview_only:
                 defaults=s.get("options",{})
                 analysis=validated("analysis",body.get("analysis",defaults.get("analysis")))
                 discovery=validated("discovery",body.get("discovery",defaults.get("discovery")))
                 changed_reference=(reference_signature(analysis,discovery)!=s.get("reference")
                                    or not (path/"reference.npz").is_file())
-            if s["frames"] and (action=="baseline" or changed_filters or changed_reference):
+            if s["frames"] and not preview_only and (action=="baseline" or changed_filters or changed_reference):
                 # Carry current choices into the new snapshot when the request omits them.
                 body={**s.get("options",{}),"filters":s.get("filters"),**body}
                 s=self.new(s["name"],[],s["warnings"],source=path)
@@ -879,7 +883,7 @@ class Studio:
         saved=state.get("options",{})
         options={section:validated(section,body.get(section,saved.get(section)))
                  for section in ("display","analysis","cluster","discovery")}
-        first_round=action=="advance" and not state["frames"]
+        first_round=action=="advance" and (not state["frames"] or state["frames"][-1].get("lexical_preview"))
         pause_for_review=(options["discovery"]["review_questions"]
                           and not state["review"] and action!="round")
         phases=self._round_progress(action, first_round, pause_for_review, progress)
@@ -893,6 +897,8 @@ class Studio:
             return self._title_clusters(key,body,progress,publish)
 
         docs=self.docs(key)
+        if action=="dataset-preview":
+            return self._build_dataset_preview(self.path(key),docs,body,options,phases,publish)
         if action=="baseline" or first_round:
             self._build_baseline(self.path(key),state,docs,body,options,phases,publish)
             if action=="baseline":
@@ -929,13 +935,36 @@ class Studio:
 
     @staticmethod
     def _round_progress(action, first_round, pause_for_review, progress):
-        stages={"baseline":["baseline"],"display":["map","save"],
+        stages={"dataset-preview":["baseline","map"],"baseline":["baseline"],"display":["map","save"],
                 "cluster":["cluster"],"titles":["titles"],"class-questions":["prepare","questions"]}.get(action)
         if stages is None:
             stages=(["baseline"] if first_round else [])+["prepare","questions"]
             if not pause_for_review:
                 stages+=["score","cluster","map","save","titles"]
         return RoundProgress(stages,progress)
+
+    @staticmethod
+    def _build_dataset_preview(path, docs, body, opts, phases, publish):
+        filters=validated("filters",body.get("filters"))
+        phases.begin("baseline",f"Filtering {counted(len(docs),'document')} for the dataset preview")
+        docs,selection,summary=preview(docs,filters)
+        publish(filters=filters,summary=summary)
+        phases.report(f"Building TF-IDF for {counted(len(selection),'included document')}")
+        lexical=init_reference(path,docs,selection)
+        reduced=lexical_reference(lexical,DEFAULTS["analysis"]["reference_components"],filters["seed"])
+        phases.begin("map",f"Drawing a 2D IMSTE preview for {counted(len(selection),'document')}")
+        # One pass keeps opening a corpus quick; the full map still uses the configured tuning.
+        display=display_layout(reduced,{**opts["display"],"method":"imste","num_tries":1},
+                               filters["seed"],phases.report)
+        file=f"frame-{uuid4().hex}.npz"
+        empty=np.empty((len(selection),0))
+        atomic_npz(path/file,display=display,analysis=empty,features=empty,lexical_reference=reduced,
+                   clusters=np.full(len(selection),-1,dtype=int))
+        frame={"number":0,"selected":selection,"file":file,"bank":[],"clustered":False,
+               "seed":filters["seed"],"train":summary["train"],"test":summary["test"],
+               "test_original":summary["test_original"],"metrics":{},"options":opts,"lexical_preview":True}
+        publish(frames=[frame],options=opts,view=None)
+        return f"TF-IDF preview ready · {counted(len(selection),'document')}"
 
     def _build_baseline(self, path, state, docs, body, opts, phases, publish):
         progress=phases.report
@@ -978,6 +1007,9 @@ class Studio:
         seed=prev["seed"]
         with np.load(path/prev["file"]) as data:
             visual,analysis,features,old=(data[name] for name in ("display","analysis","features","clusters"))
+            if prev.get("lexical_preview"):
+                z=data["lexical_reference"]
+                return RoundInputs(path,prev,z,z,visual,analysis,features,old)
         saved_reference=path/"reference.npz"
         if saved_reference.is_file():
             with np.load(saved_reference) as data:
@@ -1270,7 +1302,7 @@ class Handler(BaseHTTPRequestHandler):
                     self.send(200,(STATIC/file).read_bytes(),mime+"; charset=utf-8")
                 return
             if method=="GET" and route=="/api/config":
-                self.json({"version":__version__,"concurrent_redraw":True,"defaults":DEFAULTS,"profiles":{p:t["fast"] for p,t in MODEL_PRESETS.items()},
+                self.json({"version":__version__,"concurrent_redraw":True,"dataset_preview":True,"defaults":DEFAULTS,"profiles":{p:t["fast"] for p,t in MODEL_PRESETS.items()},
                            "presets":MODEL_PRESETS,"workers":MODEL_WORKERS});return
             if route=="/api/credentials":
                 if method=="GET":
