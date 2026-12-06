@@ -32,6 +32,19 @@ from exploration import exploratory_reserve, plan_exploration, evaluate_candidat
 from tree_clusters import InfeasibleTreeCut, cut_tree, density_tree, euclidean_tree
 
 PROFILES = read_profiles(Path(__file__).resolve().parents[2] / "notebooks/00_configure_experiment.ipynb")
+# Tier changes deliberately leave the embedding model fixed. Otherwise a
+# switch between Fast and Accurate would discard the current baseline.
+MODEL_PRESETS = {
+    provider: {"fast": dict(models), "accurate": {**models, **{
+        "ollama": {"question": "gemma4:12b-mlx", "decision": "kev:9b-nvfp4"},
+        "openai": {"question": "gpt-6.2-sol"},
+        "openrouter": {"question": "openai/gpt-6.2-sol"},
+    }[provider]}}
+    for provider, models in PROFILES.items()
+}
+MODEL_WORKERS = {"ollama": {"fast": 4, "accurate": 1},
+                 "openai": {"fast": 6, "accurate": 6},
+                 "openrouter": {"fast": 6, "accurate": 6}}
 TREE_METHODS = {"mst", "density_tree"}
 
 VIEW = {"n_msts":3, "gravity_strength":0., "mean_shift_iterations":0, "n_epochs":60}
@@ -40,9 +53,9 @@ DEFAULTS = {
                "max_documents":0,"per_class":0,"max_classes":0,"folder_labels":False,
                "mode":"unsupervised","seed":42},
     "display":{**VIEW,"n_msts":5,"num_tries":20},
-    "analysis":{**VIEW,"n_components":3,"mst_neighbors":15,"reference_components":50,"reference_kind":"hybrid"},
+    "analysis":{**VIEW,"n_components":3,"mst_neighbors":15,"reference_components":50,"reference_kind":"hybrid","alpha":.5},
     "cluster":{"algorithm":"density_tree","n_clusters":5,"mst_min_size":1,"min_cluster_size":5,"min_samples":3,"cluster_selection_method":"eom"},
-    "discovery":{"profile":"ollama","workers":4,"review_questions":False,"question_cap":100,"packets":3,
+    "discovery":{"profile":"ollama","tier":"fast","workers":4,"review_questions":False,"question_cap":100,"packets":3,
                  "questions_per_packet":3,"merge_threshold":.92,"allow_hosted":False,"title_representatives":5},
 }
 
@@ -62,7 +75,7 @@ def validated(section, custom=None):
         "num_tries":(1,100),"n_components":(2,24),"mst_neighbors":(2,300),"reference_components":(2,200),
         "n_clusters":(1,25000),"mst_min_size":(1,25000),"min_cluster_size":(2,25000),"min_samples":(1,25000),"workers":(1,32),
         "question_cap":(1,100),"packets":(1,10),"questions_per_packet":(1,8),
-        "merge_threshold":(.5,1),"title_representatives":(1,20),
+        "merge_threshold":(.5,1),"title_representatives":(1,20),"alpha":(0,1),
     }
     for k,v in out.items():
         d = defaults[k]
@@ -74,9 +87,11 @@ def validated(section, custom=None):
             if type(v) not in allowed or not a <= v <= b:
                 raise ValueError(f"{k} must be between {a} and {b}.")
     for k, allowed in {"mode":{"supervised","unsupervised"},"cluster_selection_method":{"eom","leaf"},
-                       "reference_kind":{"hybrid","lexical"},"algorithm":{"hdbscan",*TREE_METHODS},"profile":set(PROFILES)}.items():
+                       "reference_kind":{"hybrid","lexical"},"algorithm":{"hdbscan",*TREE_METHODS},"profile":set(PROFILES),"tier":{"fast","accurate"}}.items():
         if k in out and (not isinstance(out[k], str) or out[k] not in allowed):
             raise ValueError(f"Invalid {k}.")
+    if section=="discovery" and "workers" not in custom:
+        out["workers"]=MODEL_WORKERS[out["profile"]][out["tier"]]
     if section=="filters" and out["max_words"] and out["max_words"]<out["min_words"]:
         raise ValueError("Maximum document length must be at least the minimum.")
     return out
@@ -86,7 +101,8 @@ def model_suite(options):
     profile = options["profile"]
     if profile!="ollama" and not options["allow_hosted"]:
         raise ValueError("Enable hosted model calls for this run first.")
-    return ModelSuite(**{role:ModelChoice(profile,model) for role,model in PROFILES[profile].items()})
+    models = MODEL_PRESETS[profile][options.get("tier", "fast")]
+    return ModelSuite(**{role:ModelChoice(profile,model) for role,model in models.items()})
 
 
 def write_json(path, value):
@@ -146,25 +162,34 @@ def reference_signature(analysis, discovery):
     signature={"kind":analysis["reference_kind"],"components_per_block":analysis["reference_components"]}
     if signature["kind"]=="hybrid":
         profile=discovery["profile"]
-        signature.update(provider=profile,model=PROFILES[profile]["embedding"])
+        signature.update(provider=profile,model=MODEL_PRESETS[profile][discovery.get("tier", "fast")]["embedding"])
     return signature
 
 
-def blend(ref, features):
-    if not features.shape[1]:
+def blend(ref, features, alpha=.5):
+    """Give questions alpha of total squared L2 norm on average.
+
+    RMS-normalize the two blocks before concatenation so the question
+    count or score variance cannot overwrite the intended weighting.
+    """
+    if alpha == 0 or not features.shape[1]:
         return ref
-    clean = np.nan_to_num(features, nan=0.0)
+    clean = np.where(np.isfinite(features),features,0.)
     clean = clean - clean.mean(axis=0)
-    norm = np.sqrt(np.mean(np.sum(clean**2,axis=1)))
-    if norm <= 1e-8:
+    answer_norm=np.sqrt(np.mean(np.sum(clean**2,axis=1)))
+    if answer_norm <= 1e-8:
         return ref
-    return np.column_stack([np.sqrt(.6)*ref,np.sqrt(.4)*clean/norm])
+    reference_norm=np.sqrt(np.mean(np.sum(ref.astype(float)**2,axis=1)))
+    if alpha == 1 or reference_norm <= 1e-8:
+        return clean/answer_norm
+    return np.column_stack((np.sqrt(1-alpha)*ref/reference_norm,
+                            np.sqrt(alpha)*clean/answer_norm))
 
 
 def layout(x, settings, dimensions, seed, progress):
     progress(f"Running {dimensions}D IMSTE")
     # Never set graph size at or above the number of rows.
-    opts = {k:v for k,v in settings.items() if k not in {"reference_components","reference_kind","n_components","num_tries"}}
+    opts = {k:v for k,v in settings.items() if k not in {"reference_components","reference_kind","n_components","num_tries","alpha"}}
     opts["n_msts"] = min(opts["n_msts"], len(x)-1)
     opts["mst_neighbors"] = min(opts.get("mst_neighbors",15),len(x)-1)
     opts["gravity_neighbors"] = min(15,len(x)-1)
@@ -346,7 +371,7 @@ def determine_groups(x, semantic, labels, opts, mode, seed, progress, *, referen
         ix=np.flatnonzero(labels>=0)
         ref=reference if reference is not None else lexical_reference(x,opts["analysis"]["reference_components"],seed,ix)
         # A separate training-only geometry guides supervised sampling.
-        embedding=layout(blend(ref[ix],semantic[ix]),opts["analysis"],
+        embedding=layout(blend(ref[ix],semantic[ix],opts["analysis"]["alpha"]),opts["analysis"],
                          opts["analysis"]["n_components"],seed,progress)
         labels_geometry=np.full(len(ref),-1,dtype=int)
         cluster_options = opts["cluster"]
@@ -364,7 +389,7 @@ def determine_groups(x, semantic, labels, opts, mode, seed, progress, *, referen
             pass
         return ref,labels_geometry
     ref=reference if reference is not None else lexical_reference(x,opts["analysis"]["reference_components"],seed)
-    embedding=layout(blend(ref,semantic),opts["analysis"],opts["analysis"]["n_components"],seed,progress)
+    embedding=layout(blend(ref,semantic,opts["analysis"]["alpha"]),opts["analysis"],opts["analysis"]["n_components"],seed,progress)
     return ref,cluster(embedding,opts["cluster"],progress=progress)
 
 
@@ -384,9 +409,25 @@ def propose(path, current, docs, opts, mode, audit, progress, credentials, cache
     class_names=np.array(sorted({docs[i]["label"] for i in current["train"] if docs[i]["label"] is not None}))
     codes={v:i for i,v in enumerate(class_names)}
     labels=np.asarray([codes.get(d["label"],-1) if i in train else -1 for i,d in zip(selection,selected)])
+    decisions={q["id"]:q for q in audit}
+    choices=choices or {}
+    dropped={i for i,q in {**decisions,**choices}.items() if q.get("status")=="removed"}
+    bank={q["id"]:dict(q) for q in current["bank"] if q["id"] not in dropped}
+    bank.update({i:dict(q) for i,q in choices.items() if q["status"]=="ready"})
+    existing=set(bank)
+
+    def manual_fallback(message):
+        if not any(q["status"]=="ready" for q in bank.values()):
+            raise ValueError(message)
+        return {"questions":[*bank.values(),*(q for q in choices.values() if q["status"]=="removed")],
+                "merges":[],"mode":mode,"round":current["number"]+1,"screen_count":0,
+                "validation_count":0,"profile":opts["discovery"]["profile"],"tier":opts["discovery"]["tier"],
+                "notice":"Not enough comparison examples for automatic discovery. Using your question bank.",
+                **({"exploration":{"packets":[],"proposed":0,"validated":0}} if mode=="unsupervised" else {})}
+
     use_labels=mode=="supervised"
     if use_labels and len(class_names)<2:
-        raise ValueError("Supervised mode needs at least two labeled training classes.")
+        return manual_fallback("Supervised mode needs at least two labeled training classes.")
     if use_labels:
         saved=path/"reference.npz"
         if saved.is_file():
@@ -401,9 +442,9 @@ def propose(path, current, docs, opts, mode, audit, progress, credentials, cache
     split=reserve if use_labels else exploratory_reserve
     prompt,screen,hold=split(groups,seed+current["number"])
     if len(np.unique(groups[prompt]))<2 and use_labels:
-        raise ValueError("Need four usable training documents per class in at least two classes.")
+        return manual_fallback("Need four usable training documents per class in at least two classes.")
     if not len(prompt) or not len(screen):
-        raise ValueError("No groups have enough documents to propose and screen questions.")
+        return manual_fallback("No groups have enough documents to propose and screen questions.")
     if use_labels:
         plans=class_comparisons(x,semantic if semantic.shape[1] else None,ref,frozen,labels,class_names,prompt,
             limit=opts["discovery"]["packets"],per_role=1,folds=3,seed=seed)
@@ -418,15 +459,9 @@ def propose(path, current, docs, opts, mode, audit, progress, credentials, cache
             budget=opts["discovery"]["packets"],round_number=current["number"],seed=seed)
         plans=[p for p,_,_ in planned]
     if not plans:
-        raise ValueError("No eligible comparison packets with enough documents to validate both sides. Try fewer clusters or a larger sample.")
+        return manual_fallback("No eligible comparison packets with enough documents to validate both sides. Try fewer clusters or a larger sample.")
     suite=model_suite(opts["discovery"])
     key=credentials(suite.question.provider)
-    decisions={q["id"]:q for q in audit}
-    choices=choices or {}
-    dropped={i for i,q in {**decisions,**choices}.items() if q.get("status")=="removed"}
-    bank={q["id"]:dict(q) for q in current["bank"] if q["id"] not in dropped}
-    bank.update({i:dict(q) for i,q in choices.items() if q["status"]=="ready"})
-    existing=set(bank)
     origins={}
     with suite.question_session(api_key=key) as generate:
         for j,packet in enumerate(plans):
@@ -517,7 +552,7 @@ def propose(path, current, docs, opts, mode, audit, progress, credentials, cache
                         merges.append({"originals":[z.id for z in old],"replacement":candidate.id,"report":report})
     pool.extend(dict(q) for q in choices.values() if q["status"]=="removed")
     return {"questions":pool,"merges":merges,"mode":mode,"round":current["number"]+1,
-            "screen_count":len(screen),"validation_count":len(hold),"profile":opts["discovery"]["profile"],
+            "screen_count":len(screen),"validation_count":len(hold),"profile":opts["discovery"]["profile"],"tier":opts["discovery"]["tier"],
             **({"exploration":exploration} if exploration is not None else {})}
 
 

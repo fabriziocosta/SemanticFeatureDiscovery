@@ -109,6 +109,11 @@ class ModelSuite:
         return embed_documents(texts, self.embedding.provider, self.embedding_model,
                                cache_path=cache_path, api_key=api_key, progress=progress)
 
+    def polish_question(self, question, *, api_key=None) -> Question | None:
+        """Polish a user draft, independently of automatic merge suggestions."""
+        return propose_merge([question], provider=self.question.provider, model=self.question_model,
+                             api_key=api_key, editing=True)
+
     def rewrite_questions(self, questions, *, cache_dir=None, allow_requests=True,
                           api_key=None) -> Question | None:
         """Propose an equivalent question or veto the merge."""

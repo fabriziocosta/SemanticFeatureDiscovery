@@ -9,6 +9,7 @@
 <body>
 <div class="app-header" id="app-header">
   <header class="top">
+    <button id="open-setup" type="button" data-icon="sliders" aria-label="Open dataset and model setup" title="Dataset and model setup" hidden></button>
     <a href="/" class="brand" data-icon="compass">Semantic Feature Discovery <span>Studio</span></a>
   </header>
   <section class="app-status" aria-label="App status">
@@ -36,17 +37,35 @@
   </section>
 </div>
 <main>
-  <section class="intro"><div><p class="eyebrow">DOCUMENT EXPLORER</p><h1 data-icon="binoculars">Find what separates<br>your documents.</h1><p>Build a lexical map, then refine it with questions you can inspect, edit, and test.</p></div>
-    <div class="intake">
-      <div class="intake-options">
-        <button type="button" id="browse-dataset" data-icon="folder2-open" aria-haspopup="dialog">Browse…</button>
-        <details class="saved-workspace"><summary data-icon="clock-history">Previous runs</summary><select id="workspace" aria-label="Previous runs"><option value="">Choose a previous run</option></select></details>
-        <details class="intake-credentials" id="api-credentials"><summary data-icon="key">API credentials</summary>
+  <section id="setup" class="setup-page" aria-labelledby="setup-title">
+    <div class="setup-intro">
+      <p class="eyebrow">WORKSPACE SETUP</p>
+      <h1 id="setup-title" tabindex="-1">Start with a collection.</h1>
+      <p>Choose your documents and how Studio runs the models. Nothing runs until you choose <strong>Next</strong> in the workspace.</p>
+    </div>
+    <div class="setup-cards">
+      <section class="setup-card" aria-labelledby="source-title">
+        <h2 id="source-title" data-icon="folder2-open">Dataset</h2>
+        <p class="hint">Open a text folder or an archive, or pick up a previous run.</p>
+        <div class="setup-dataset">
+          <button type="button" id="browse-dataset" data-icon="folder2-open" aria-haspopup="dialog">Browse…</button>
+          <label><span class="visually-hidden">Previous runs</span><select id="workspace"><option value="">Previous runs…</option></select></label>
+        </div>
+        <p id="resume-note" class="setup-resume-note hint" hidden></p>
+      </section>
+      <section class="setup-card" aria-labelledby="models-title">
+        <h2 id="models-title" data-icon="sliders">Models</h2>
+        <div class="setup-selectors">
+          <label>Run models<select id="run-location"><option value="local">Local (Ollama)</option><option value="online">Online</option></select></label>
+          <label>Model preset<select id="tier"><option value="fast">Fast</option><option value="accurate">Accurate</option></select></label>
+          <label id="online-provider-row" hidden>Online provider<select id="online-provider"><option value="openai">OpenAI</option><option value="openrouter">OpenRouter</option></select></label>
+        </div>
+        <p class="hint" id="preset-help"></p><p class="hint">Settings apply to the next model call. Changing online provider can require a new baseline.</p>
+        <dl class="setup-models" id="model-note"></dl>
+        <details id="api-credentials" hidden>
+          <summary data-icon="key">API credentials</summary>
           <div class="credential-card">
-            <div class="credential-fields">
-              <label>Provider<select id="key-provider"><option value="ollama">Ollama</option><option value="openai">OpenAI</option><option value="openrouter">OpenRouter</option></select></label>
-              <label id="key-source-row">Key source<select id="key-source"><option value="environment">Environment variable</option><option value="keychain">macOS Keychain</option><option value="manual">Enter for this session</option></select></label>
-            </div>
+            <label id="key-source-row">Key source<select id="key-source"><option value="environment">Environment variable</option><option value="keychain">macOS Keychain</option><option value="manual">Enter for this session</option></select></label>
             <label class="credential-extra" id="key-service-row" hidden>Keychain service<select id="key-service"></select></label>
             <div class="credential-extra" id="key-manual-row" hidden>
               <label>API key<input id="api-key" type="password" autocomplete="off" spellcheck="false"></label>
@@ -54,13 +73,15 @@
             </div>
             <div class="credential-state hint" id="credential-note" aria-live="polite"></div>
             <div class="credential-footer">
-              <p class="hint" id="provider-help">Keys aren’t exported.</p>
-              <div class="credential-actions"><button id="key-clear" data-icon="eraser" hidden>Clear session key</button><button class="primary" id="key-save" data-icon="check-lg">Apply</button></div>
+              <p class="hint">Keys aren’t exported.</p>
+              <div class="credential-actions"><button id="key-clear" data-icon="eraser" hidden>Clear session key</button><button id="key-save" data-icon="check-lg">Apply key source</button></div>
             </div>
           </div>
         </details>
-      </div>
+        <label class="check hosted-permission" id="hosted-permission" hidden><input type="checkbox" id="allow_hosted"> Allow this session to send text to the selected online provider</label>
+      </section>
     </div>
+    <div class="setup-footer"><button id="resume-workspace" type="button" class="primary" data-icon="play" hidden>Resume workspace</button></div>
   </section>
   <section class="studio" id="studio" hidden>
     <div class="results">
@@ -70,7 +91,7 @@
           <label class="dot-size-control"><span>Dot size <output id="dot-size-value" for="dot-size" aria-hidden="true">100%</output></span><input id="dot-size" type="range" min="50" max="300" step="5" value="100" aria-label="Dot size" aria-valuetext="100%"></label>
           <label>Color by<select id="colors"><option value="cluster">Cluster</option><option value="label">Label</option><option value="none">None</option></select></label>
           <label>Palette<select id="color-palette" aria-label="Color palette"><option value="studio">Studio</option><option value="contrast">High contrast</option><option value="okabe">Okabe–Ito</option><option value="viridis">Viridis</option><option value="plasma">Plasma</option><option value="turbo">Turbo</option></select></label>
-          <div class="actions map-actions"><button id="advance" data-icon="play" class="primary">Next</button><input id="round-count" type="number" min="1" max="20" step="1" value="1" required aria-label="Number of rounds" title="Number of rounds to run"></div>
+          <div class="actions map-actions"><button id="seed-question" data-icon="plus" hidden>Add question</button><button id="advance" data-icon="play" class="primary">Next</button><input id="round-count" type="number" min="1" max="20" step="1" value="1" required aria-label="Number of rounds" title="Number of rounds to run"></div>
         </div></div>
         <div class="map-stage" id="map-stage">
           <div class="maps" id="maps">
@@ -94,7 +115,7 @@
       </details>
       <details class="bank-card" id="bank-card">
         <summary class="section-heading"><h2 data-icon="question-circle">Questions</h2><span class="hint" id="bank-summary"></span></summary>
-        <div class="actions estimate"><button id="estimate" data-icon="database-check">Check score cache</button><span class="hint" id="estimate-result"></span></div><p class="hint" id="review-note">Use Next to build the map and generate questions.</p>
+        <div class="actions estimate"><button id="add-question" data-icon="plus">Add question</button><button id="estimate" data-icon="database-check">Check score cache</button><span class="hint" id="estimate-result"></span></div><p class="hint" id="review-note">Use Next to build the map and generate questions.</p>
         <div id="questions"></div>
       </details>
     </div>
@@ -161,6 +182,7 @@
       <section class="settings-group" aria-labelledby="discovery-settings-heading"><h2 class="section-heading" id="discovery-settings-heading" data-icon="sliders">Settings</h2>
       <details id="analysis-panel"><summary data-icon="layers">Embedding</summary>
         <div class="form-grid" id="analysis-fields"></div>
+        <p class="hint" id="alpha-help">Question weight is the share of squared vector norm from question answers, averaged across documents. 0 uses only the text baseline, 1 uses only questions once available. Apply with Next.</p>
         <p class="hint" id="reference-components-help">The default baseline concatenates equally weighted TF-IDF and model embedding blocks, each reduced to up to 50 SVD components. Later rounds reuse it and add question features. Changing the baseline settings starts a new run on Next. IMSTE output dimensions is separate (3D by default).</p>
       </details>
       <details id="clustering-panel"><summary data-icon="diagram-3">Clustering</summary>
@@ -169,11 +191,9 @@
         <p class="hint" id="density-tree-help" hidden>Each document links to its nearest denser neighbor. Density sums the inverse distances to all other documents. Studio prefers cutting long links, subject to the requested count and minimum size. Exact pairwise distances can take longer on large datasets.</p>
       </details>
       <details id="model-settings"><summary data-icon="card-list">Features</summary>
-        <label>Model preset<select id="profile"><option value="ollama">Ollama</option><option value="openrouter">OpenRouter</option><option value="openai">OpenAI</option></select></label>
-        <div class="hint" id="model-note"></div>
+        <p class="hint" id="active-model-note"></p>
         <div class="form-grid" id="discovery-fields"></div>
         <label>Title examples per cluster<input id="title_representatives" type="number" min="1" max="20" step="1" value="5"></label>
-        <label class="check"><input type="checkbox" id="allow_hosted"> Allow this run to send text to the chosen hosted provider</label>
         <label class="check"><input type="checkbox" id="review_questions"> Review questions before scoring</label>
         <p class="hint">Turn on review to pause before scoring and rebuilding the map.</p>
       </details>
@@ -192,6 +212,18 @@
   <ul id="picker-files" aria-label="Folders and dataset archives"></ul>
   <div class="actions picker-footer"><button id="picker-cancel" data-icon="x-lg" type="button">Cancel</button><button type="button" class="primary" id="picker-open-folder" data-icon="folder-check" disabled>Open dataset</button></div>
 </dialog>
-<dialog id="editor"><form id="edit-form"><h2 data-icon="pencil">Edit question</h2><label>Question<textarea id="edit-text" required></textarea></label><label>Evidence rule<textarea id="edit-rule" required></textarea></label><div class="actions"><button type="button" id="edit-cancel" data-icon="x-lg">Cancel</button><button class="primary" type="submit" data-icon="floppy">Save new revision</button></div></form></dialog>
+<dialog id="editor" aria-labelledby="edit-heading">
+  <form id="edit-form">
+    <h2 id="edit-heading" data-icon="pencil">Edit question</h2>
+    <label>Question<textarea id="edit-text" required maxlength="4000" placeholder="Ask something a single document can answer."></textarea></label>
+    <label>Evidence rule <span class="hint">(optional)</span><textarea id="edit-rule" maxlength="4000" placeholder="What counts as yes, no, or not enough evidence?"></textarea></label>
+    <p id="edit-note" class="hint" role="status" hidden></p>
+    <div class="actions editor-actions">
+      <button type="button" id="edit-rewrite" data-icon="stars">Rewrite with AI</button>
+      <button type="button" id="edit-cancel" data-icon="x-lg">Cancel</button>
+      <button class="primary" id="edit-save" type="submit" data-icon="floppy">Save new revision</button>
+    </div>
+  </form>
+</dialog>
 </body>
 </html>

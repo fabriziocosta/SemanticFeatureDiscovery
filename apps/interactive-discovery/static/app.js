@@ -9,11 +9,12 @@ const palettes = {
  turbo:['#30123b','#3f9bfd','#77fe69','#fac626','#c92903','#4962dc','#18d5cc','#b6f536','#f36b19','#7a0403','#4657c9','#c8ef34']
 };
 const labels = {n_msts:'Spanning trees',gravity_strength:'Gravity strength',mean_shift_iterations:'Mean-shift iterations',
- n_epochs:'Optimisation epochs',num_tries:'Num tries',n_components:'IMSTE output dimensions',mst_neighbors:'MST neighbors',reference_components:'SVD components per block',reference_kind:'Baseline representation',
+ n_epochs:'Optimisation epochs',num_tries:'Num tries',n_components:'IMSTE output dimensions',mst_neighbors:'MST neighbors',reference_components:'SVD components per block',reference_kind:'Baseline representation',alpha:'Question weight (α)',
  algorithm:'Method',n_clusters:'Number of clusters',mst_min_size:'Minimum cluster size',min_cluster_size:'Min cluster size',min_samples:'Min samples',cluster_selection_method:'Selection method',workers:'Workers',
  question_cap:'Question cap',packets:'Comparison packets',questions_per_packet:'Questions per packet',
  merge_threshold:'Merge cosine threshold'};
 let config, credentials, key, state, viewNumber=null, compareNumber=null, readerDocument=null, hoverToken=0, timer=null, editId=null;
+let preferredPreset=false, savedWorkspace=null, workspaceScroll=0, editorVersion=0;
 let readerScores=[], readerPoint=null, readerPinned=false, pointClickVersion=0;
 const clusterByRound=new Map();
 const el = (tag, text, icon) => { const n=document.createElement(tag); if(text!==undefined)n.textContent=text; if(icon)n.dataset.icon=icon; return n; };
@@ -37,6 +38,7 @@ function field(section,k,value){
   if(choices[k]) for(const [value,name] of choices[k])input.add(new Option(name,value));
   else{input.type='number';input.step=Number.isInteger(value)&&!['gravity_strength','merge_threshold'].includes(k)?'1':'.01';}
   if(['n_clusters','mst_min_size'].includes(k)){input.min=1;input.max=25000;input.required=true;}
+  if(k==='alpha'){input.min=0;input.max=1;input.step=.01;input.required=true;input.setAttribute('aria-describedby','alpha-help');}
   if(k==='num_tries'){input.min=1;input.max=100;input.required=true;}
   input.value=value;node.append(input);return node;
 }
@@ -58,7 +60,7 @@ function syncClusterMethod(){
 }
 function copyForm(section, values){
   for(const [k,v] of Object.entries(values)){
-    const input=section==='filters'||['profile','allow_hosted','review_questions','title_representatives'].includes(k)?$(k):$(`${section}-${k}`);
+    const input=section==='filters'||['allow_hosted','review_questions','title_representatives'].includes(k)?$(k):$(`${section}-${k}`);
     if(!input)continue;
     if(typeof v==='boolean')input.checked=v; else input.value=v;
   }
@@ -71,51 +73,98 @@ function copyForm(section, values){
 }
 function readForm(section) {
   return Object.fromEntries(Object.entries(config.defaults[section]).map(([k,v])=>{
-    const input=section==='filters'||['profile','allow_hosted','review_questions','title_representatives'].includes(k)?$(k):$(`${section}-${k}`);
+    const input=section==='filters'||['allow_hosted','review_questions','title_representatives'].includes(k)?$(k):$(`${section}-${k}`);
+    if(section==='discovery'&&k==='profile')return [k,currentProvider()];
+    if(section==='discovery'&&k==='tier')return [k,$('tier').value];
     if(section==='cluster'&&input.disabled)return [k,v];
     if(section==='filters'&&['max_documents','per_class'].includes(k)&&input.disabled)return [k,0];
     return [k,typeof v==='boolean'?input.checked:typeof v==='number'?Number(input.value||0):input.value];
   }));
 }
 function payload(){return Object.fromEntries(Object.keys(config.defaults).map(s=>[s,readForm(s)]));}
-function syncModel(){
-  const p=$('profile').value,m=config.profiles[p];
-  $('model-note').textContent=`Generate: ${m.question} · Score: ${m.decision} · Embed: ${m.embedding}`;
-  $('allow_hosted').disabled=p==='ollama';
-  if(p==='ollama')$('allow_hosted').checked=false;
-  $('key-provider').value=p;
-  renderCredentials();
+function currentProvider(){
+  return $('run-location').value==='local'?'ollama':$('online-provider').value;
 }
-function setModelPreset(provider){
-  if($('profile').value!==provider){
-    $('profile').value=provider;
-    $('discovery-workers').value=provider==='ollama'?4:6;
-    $('allow_hosted').checked=false;
-  }
-  syncModel();
+function modelSelection(){
+  return {profile:currentProvider(),tier:$('tier').value};
+}
+function syncModel({credentialsChanged=false}={}){
+  const {profile,tier}=modelSelection(), online=profile!=='ollama', m=config.presets[profile][tier];
+  for(const id of ['online-provider-row','api-credentials','hosted-permission'])$(id).hidden=!online;
+  $('allow_hosted').disabled=!online;
+  if(!online)$('allow_hosted').checked=false;
+  $('model-note').replaceChildren(...[['Questions',m.question],['Decisions',m.decision],['Embeddings',m.embedding]]
+    .flatMap(([role,model])=>[el('dt',role),el('dd',model)]));
+  $('preset-help').textContent=online
+    ? (tier==='fast'?'Faster question generation. Standard decision model.':'A stronger question generator. Same decision and embedding models.')
+    : (tier==='fast'?'Smaller local models for quick iterations.':'Larger local models. Uses more memory and takes longer.');
+  $('active-model-note').textContent=`${online?(profile==='openai'?'OpenAI':'OpenRouter'):'Ollama'} · ${tier==='fast'?'Fast':'Accurate'} · ${m.decision}`;
+  if(credentialsChanged)renderCredentials();
+}
+function setModelPreset(provider,tier,{preserveConsent=false}={}){
+  const before=currentProvider();
+  $('run-location').value=provider==='ollama'?'local':'online';
+  if(provider!=='ollama')$('online-provider').value=provider;
+  $('tier').value=tier;
+  if(!preserveConsent||before!==provider)$('allow_hosted').checked=false;
+  syncModel({credentialsChanged:true});
+}
+function changeModel(resetConsent){
+  const {profile,tier}=modelSelection();
+  preferredPreset=true;
+  localStorage.setItem('sfd-model-preset',JSON.stringify({profile,tier}));
+  $('discovery-workers').value=config.workers[profile][tier];
+  if(resetConsent)$('allow_hosted').checked=false;
+  syncModel({credentialsChanged:resetConsent});
+}
+function showSetup(){
+  if(!$('studio').hidden)workspaceScroll=window.scrollY;
+  $('studio').hidden=true;
+  $('setup').hidden=false;$('open-setup').hidden=true;$('top-summary').hidden=true;
+  document.body.classList.remove('has-workspace');
+  window.scrollTo(0,0);$('setup-title').focus({preventScroll:true});
+}
+function showWorkspace({resume=false}={}){
+  $('setup').hidden=true;$('studio').hidden=false;$('open-setup').hidden=false;$('top-summary').hidden=false;
+  document.body.classList.add('has-workspace');
+  window.scrollTo(0,resume?workspaceScroll:0);
+  if(resume)$('open-setup').focus({preventScroll:true});
 }
 async function loadWorkspaces(){
   const items=await get('/api/workspaces');
-  $('workspace').replaceChildren(new Option('Choose a previous run',''));
+  $('workspace').replaceChildren(new Option('Previous runs…',''));
   for(const s of items)$('workspace').add(new Option(`${s.name} · ${s.count}`,s.id));
-  $('workspace').value=key??'';
+  $('workspace').value='';
+  const remembered=key??localStorage.getItem('sfd-workspace');
+  savedWorkspace=items.find(s=>s.id===remembered)??null;
+  $('resume-workspace').hidden=!savedWorkspace;
+  $('resume-note').hidden=!savedWorkspace;
+  $('resume-note').textContent=savedWorkspace?`Last opened: ${savedWorkspace.name}`:'';
 }
 function initControls(s){
+  const saved=s.options?.discovery??config.defaults.discovery;
+  const chosen=preferredPreset?modelSelection():{profile:saved.profile,tier:saved.tier??'fast'};
+  const consent=preferredPreset&&$('allow_hosted').checked;
   for(const [section,defaults] of Object.entries(config.defaults)){
     const values=section==='filters'?s.filters:(s.options??{})[section];
     copyForm(section,{...defaults,...values});
   }
-  syncModel();
+  setModelPreset(chosen.profile,chosen.tier);
+  $('allow_hosted').checked=consent&&chosen.profile!=='ollama';
+  if(chosen.profile!==saved.profile||chosen.tier!==(saved.tier??'fast'))
+    $('discovery-workers').value=config.workers[chosen.profile][chosen.tier];
 }
 async function selectWorkspace(id, initial=null){
+  if(!id)return;
+  const next=initial??await get(`/api/workspaces/${id}`);
   key=id;
-  if(!key)return;
   localStorage.setItem('sfd-workspace',key);
-  state=initial??await get(api(''));
+  state=next;
   clearDocument();clusterByRound.clear();viewNumber=null;compareNumber=null;
-  $('studio').hidden=false;document.body.classList.add('has-workspace');$('top-summary').hidden=false;
+  showWorkspace();
   $('dataset').textContent=`${state.name} · ${state.count} documents`;
   $('preview-result').replaceChildren();$('questions').replaceChildren();
+  $('bank-card').open=!state.frames.length||Boolean(state.review);
   if(state.summary)renderPreview(state.summary);
   initControls(state); await loadWorkspaces();
   notify(state.warnings.length?state.warnings.join(' · '):state.job.phase?'':'Workspace ready.');
@@ -228,8 +277,9 @@ function renderState(){
   $('top-summary').textContent=`${state.count.toLocaleString()} documents${latest?` · ${latest.selected.length.toLocaleString()} included · round ${latest.number}`:''}`;
   const busy=startingJob||['running','cancelling'].includes(state.job.status);
   if(!startingJob)renderJob(state.job);
-  for(const id of ['advance','display','preview','reset','estimate'])
-    $(id).disabled=busy || (id==='advance'&&savingQuestion) || (id==='display'&&!latest) || (id==='estimate'&&!state.review);
+  $('seed-question').hidden=Boolean(latest);
+  for(const id of ['advance','display','preview','reset','estimate','add-question','seed-question'])
+    $(id).disabled=busy || (id==='advance'&&savingQuestion) || (id==='display'&&!latest) || (id==='estimate'&&!state.review) || (['add-question','seed-question'].includes(id)&&savingQuestion);
   $('frame').replaceChildren(...state.frames.map(f=>new Option(f.number===0?'Baseline':`Round ${f.number}`,f.number)));
   if(latest){ if(viewNumber===null||!state.frames.some(f=>f.number===viewNumber))viewNumber=latest.number;
     $('frame').value=viewNumber; }
@@ -265,7 +315,7 @@ function renderBank(busy){
   const original=review?.questions??frame?.candidate_review?.questions??frame?.bank??[];
   const merges=review?.merges??frame?.candidate_review?.merges??[];
   const mergeByReplacement=new Map(merges.map(m=>[m.replacement,m]));
-  const editable=atLatest&&Boolean(review||frame?.number);
+  const editable=atLatest;
   const queued=editable&&!review?(state.next_questions??{}):{};
   const byId=new Map(original.map(q=>[q.id,q]));
   if(!review)for(const q of frame?.bank??[])if(!byId.has(q.id))byId.set(q.id,q);
@@ -288,18 +338,18 @@ function renderBank(busy){
       ?`${bank.length} questions · too many pinned for the cap`
       :`${bank.length} questions · ${selected} selected · ${bank.length-selected} excluded`;
   }else{
-    const total=new Set([...original.map(q=>q.id),...used]).size;
-    $('bank-summary').textContent=total
-      ?`${total} questions · ${used.size} used · ${total-used.size} excluded`:'';
+    const waiting=Object.values(queued).filter(q=>q.status==='ready'&&!used.has(q.id)).length;
+    $('bank-summary').textContent=bank.length
+      ?[ `${bank.length} questions`, waiting?`${waiting} queued`:null ].filter(Boolean).join(' · '):'';
   }
 
   const open=new Set([...dst.querySelectorAll('details[data-question][open]')].map(d=>d.dataset.question));
   $('estimate').hidden=!review;
   if(!review)$('estimate-result').textContent='';
   $('review-note').textContent=review?
-    `Round ${review.round} · ${bank.length} candidates. Review the questions, then use Finish round above the map.${state.round_batch?` Round ${state.round_batch.completed+1} of ${state.round_batch.count} in this run.`:''}`:
-    (bank.length?`Round ${frame.number} · ${used.size} used. ${editable?'Changes apply to the next round.':'This round is read-only.'}`:
-    'Use Next to build the map and generate questions.');
+    `${review.notice?review.notice+' ':''}Round ${review.round} · ${bank.length} candidates. Review the questions, then use Finish round above the map.${state.round_batch?` Round ${state.round_batch.completed+1} of ${state.round_batch.count} in this run.`:''}`:
+    (bank.length?`${frame?`Round ${frame.number} · ${used.size} used. `:''}${editable?'Changes apply to the next round.':'This round is read-only.'}`:
+    'Add your own questions now, or use Next to build the map and generate questions.');
   const renderQuestion=q=>{
     const card=el('div');card.className=editable?'question editable-question':'question';
     const article=el('details');article.dataset.question=q.id;article.open=open.has(q.id);
@@ -383,10 +433,13 @@ function renderBank(busy){
     return card;
   };
   const shown=bank.filter(q=>included.has(q.id));
-  const excluded=bank.filter(q=>!included.has(q.id));
+  const waiting=bank.filter(q=>!review&&!included.has(q.id)&&queued[q.id]?.status==='ready');
+  const waitingIds=new Set(waiting.map(q=>q.id));
+  const excluded=bank.filter(q=>!included.has(q.id)&&!waitingIds.has(q.id));
   const rows=[];
   for(const [kind,title,icon,questions] of [
     ['used',review?'Selected questions':'Used questions','check2-circle',shown],
+    ['queued','For the next round','clock-history',waiting],
     ['excluded','Excluded questions','slash-circle',excluded],
   ]){
     if(!questions.length)continue;
@@ -403,8 +456,40 @@ function renderBank(busy){
   }
   dst.replaceChildren(...rows);
 }
-function openQuestionEditor(q){
-  editId=q.id;$('edit-text').value=q.text;$('edit-rule').value=q.decision_rule;$('editor').showModal();
+function editorNote(text,error=false){
+  $('edit-note').textContent=text;$('edit-note').hidden=!text;$('edit-note').classList.toggle('error',error);
+}
+function openQuestionEditor(q=null){
+  editorVersion++;editId=q?.id??null;
+  $('edit-heading').textContent=q?'Edit question':'Add a question';
+  $('edit-save').textContent=q?'Save new revision':'Add question';
+  $('edit-text').value=q?.text??'';$('edit-rule').value=q?.decision_rule??'';
+  $('edit-rewrite').disabled=false;$('edit-save').disabled=false;
+  editorNote('');
+  $('editor').showModal();$('edit-text').focus();
+}
+async function rewriteDraft(){
+  const text=$('edit-text').value.trim(), decision_rule=$('edit-rule').value;
+  if(!text){editorNote('Write a draft question first.',true);return;}
+  const opening=editorVersion,workspace=key, discovery=readForm('discovery');
+  if(discovery.profile!=='ollama'&&!discovery.allow_hosted){
+    editorNote('Allow online model calls in Setup before rewriting.',true);return;
+  }
+  $('edit-rewrite').disabled=true;$('edit-save').disabled=true;
+  editorNote('Rewriting with the selected model…');
+  try{
+    const proposal=await get(api('rewrite-question'),{text,decision_rule,discovery});
+    if(opening!==editorVersion||key!==workspace||!$('editor').open)return;
+    if($('edit-text').value.trim()!==text||$('edit-rule').value!==decision_rule){
+      editorNote('Your draft changed while rewriting. Run it again to use the latest version.');return;
+    }
+    $('edit-text').value=proposal.text;$('edit-rule').value=proposal.decision_rule;
+    editorNote('Review the suggested wording before saving.');
+  }catch(e){
+    if(opening===editorVersion&&key===workspace)editorNote(e.message,true);
+  }finally{
+    if(opening===editorVersion&&key===workspace){$('edit-rewrite').disabled=false;$('edit-save').disabled=false;}
+  }
 }
 async function reviewAction(id,action,extra={}){
   if(savingQuestion)throw Error('Wait for the current question change to save.');
@@ -777,6 +862,7 @@ async function start(name){
   if(!key||startingJob||['running','cancelling'].includes(state.job.status))return;
   const old=key, body=payload();
   if(name==='advance'){
+    if(!$('analysis-alpha').checkValidity())throw Error('Choose a question weight between 0 and 1.');
     const input=$('round-count');
     if(!input.checkValidity()||!input.value)throw Error('Choose between 1 and 20 rounds.');
     body.round_count=input.valueAsNumber;
@@ -804,10 +890,9 @@ async function start(name){
   await refresh(name!=='titles');
 }
 function renderCredentials(){
-  const p=$('key-provider').value, state=credentials[p];
+  const p=currentProvider(), state=credentials[p];
   const local=p==='ollama';
   $('key-source-row').hidden=local;
-  $('provider-help').textContent=local?'Runs locally. No API key required.':'Keys aren’t exported.';
   $('api-key').value='';
   $('key-remember').checked=false;
   if(local){
@@ -829,7 +914,7 @@ function renderCredentials(){
   credentialFields();
 }
 function credentialFields(){
-  const provider=$('key-provider').value, local=provider==='ollama';
+  const provider=currentProvider(), local=provider==='ollama';
   $('key-manual-row').hidden=local||$('key-source').value!=='manual';
   $('key-service-row').hidden=local||$('key-source').value!=='keychain';
   $('key-remember').disabled=local||!credentials[provider].keychain_available;
@@ -955,7 +1040,7 @@ async function init(){
     observer.observe($('plot'));observer.observe($('comparison'));
   }
   for(const section of ['display','analysis','cluster','discovery'])for(const [k,v] of Object.entries(config.defaults[section]))
-    if(!['profile','allow_hosted','review_questions','title_representatives'].includes(k))$(`${section}-fields`).append(field(section,k,v));
+    if(!['profile','tier','allow_hosted','review_questions','title_representatives'].includes(k))$(`${section}-fields`).append(field(section,k,v));
   $('cluster-algorithm').addEventListener('change',syncClusterMethod);
   syncClusterMethod();
   action('browse-dataset',()=>{
@@ -975,7 +1060,11 @@ async function init(){
   $('picker-path-form').onsubmit=event=>{event.preventDefault();browseDataset($('picker-path').value);};
   $('document-limit-mode').onchange=applyDocumentLimit;
   $('workspace').onchange=()=>selectWorkspace($('workspace').value).catch(e=>notify(e.message,true));
-  $('profile').onchange=()=>{$('discovery-workers').value=$('profile').value==='ollama'?4:6;$('allow_hosted').checked=false;syncModel();};
+  action('open-setup',showSetup);
+  action('resume-workspace',()=>key===savedWorkspace?.id?showWorkspace({resume:true}):selectWorkspace(savedWorkspace?.id));
+  $('run-location').onchange=()=>changeModel(true);
+  $('online-provider').onchange=()=>changeModel(true);
+  $('tier').onchange=()=>changeModel(false);
   $('frame').onchange=()=>{viewNumber=+$('frame').value;renderState();renderMaps().catch(e=>notify(e.message,true));};
   $('compare').onchange=()=>{compareNumber=$('compare').value===''?null:+$('compare').value;renderMaps().catch(e=>notify(e.message,true));};
   $('colors').onchange=()=>renderMaps().catch(e=>notify(e.message,true));
@@ -985,21 +1074,26 @@ async function init(){
     localStorage.setItem('sfd-color-palette',paletteSelect.value);
     renderMaps().catch(e=>notify(e.message,true));
   };
-  $('key-provider').onchange=renderCredentials;$('key-source').onchange=credentialFields;
-  syncModel();
+  $('key-source').onchange=credentialFields;
+  let preset=null;
+  try{preset=JSON.parse(localStorage.getItem('sfd-model-preset'));}catch{}
+  if(preset&&Object.hasOwn(config.presets,preset.profile)&&Object.hasOwn(config.presets[preset.profile],preset.tier)){
+    preferredPreset=true;setModelPreset(preset.profile,preset.tier);
+  }else syncModel({credentialsChanged:true});
   action('key-save',async()=>{
-    const provider=$('key-provider').value, workspace=key;
-    if(provider==='ollama'){
-      setModelPreset(provider);notify('Ollama selected for the next run.');return;
-    }
+    const provider=currentProvider();
+    if(provider==='ollama')return;
     const entered=$('api-key').value;$('api-key').value='';
     credentials=await get('/api/credentials',{provider,source:$('key-source').value,
       service:$('key-service').value,key:entered,remember:$('key-remember').checked});
-    if(key===workspace&&$('key-provider').value===provider){
-      setModelPreset(provider);notify('Credential source saved and provider selected for the next run.');
-    }
+    if(currentProvider()===provider){renderCredentials();notify('Credential source saved.');}
   });
-  action('key-clear',async()=>{credentials=await get('/api/credentials',{provider:$('key-provider').value,source:'environment',clear:true});renderCredentials();notify('Session key cleared.');});
+  action('key-clear',async()=>{
+    const provider=currentProvider();
+    if(provider==='ollama')return;
+    credentials=await get('/api/credentials',{provider,source:'environment',clear:true});
+    renderCredentials();notify('Session key cleared.');
+  });
   action('estimate',async()=>{const e=await get(api('estimate'),readForm('discovery'));$('estimate-result').textContent=`${e.cached} cached · ${e.new} new pairs across ${e.unique_inputs} unique texts.`;});
   action('preview',async()=>renderPreview(await get(api('preview'),readForm('filters'))));
   action('reset',async()=>{copyForm('filters',config.defaults.filters);renderPreview(await get(api('preview'),readForm('filters')));});
@@ -1018,10 +1112,32 @@ async function init(){
   });
   $('doc-sort').addEventListener('change',renderDocumentScores);
 
+  action('add-question',()=>openQuestionEditor());
+  action('seed-question',()=>openQuestionEditor());
+  action('edit-rewrite',rewriteDraft);
   action('edit-cancel',()=>$('editor').close());
-  $('edit-form').onsubmit=e=>{e.preventDefault();reviewAction(editId,'edit',{text:$('edit-text').value,decision_rule:$('edit-rule').value}).then(()=>$('editor').close()).catch(err=>notify(err.message,true));};
+  $('editor').addEventListener('close',()=>{editorVersion++;});
+  $('edit-form').onsubmit=async event=>{
+    event.preventDefault();
+    if($('edit-save').disabled)return;
+    const opening=editorVersion, id=editId;
+    $('edit-save').disabled=true;$('edit-rewrite').disabled=true;
+    try{
+      await reviewAction(id,id?'edit':'add',{text:$('edit-text').value,decision_rule:$('edit-rule').value});
+      if(opening===editorVersion){
+        $('editor').close();$('bank-card').open=true;
+        const latest=state.frames.at(-1)?.number;
+        if(!id&&latest!==undefined&&viewNumber!==latest){
+          viewNumber=latest;if(compareNumber===latest)compareNumber=null;
+          renderState();await renderMaps();
+        }
+      }
+    }catch(e){if(opening===editorVersion)editorNote(e.message,true);}
+    finally{if(opening===editorVersion){$('edit-save').disabled=false;$('edit-rewrite').disabled=false;}}
+  };
   await loadWorkspaces();
-  const saved=new URLSearchParams(location.search).get('workspace')??localStorage.getItem('sfd-workspace');
+  const saved=new URLSearchParams(location.search).get('workspace');
   if(saved&&[...$('workspace').options].some(o=>o.value===saved))await selectWorkspace(saved);
+  else notify('');
 }
 init().catch(e=>notify(e.message,true));

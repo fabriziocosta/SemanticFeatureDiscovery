@@ -23,8 +23,8 @@ dialog{border:1px solid var(--line);background:var(--card);border-radius:.3rem;w
 .brand span{color:var(--accent)}
 .header-summary{justify-self:center;text-align:center;color:var(--shade);font-size:.78rem;line-height:1.25}
 main{padding:clamp(.65rem,1.5vw,1.5rem)}
-.has-workspace .intro{display:block;margin:0 0 .55rem}
-.has-workspace .intro>div:first-child{display:none}
+
+
 .has-workspace .intake input,.has-workspace .intake select{margin:0}
 
 .studio{grid-template-columns:minmax(245px,270px) minmax(0,1fr);gap:.6rem}
@@ -100,24 +100,6 @@ main{padding:clamp(.65rem,1.5vw,1.5rem)}
 .progress-times>:last-child{text-align:right}
 
 
-.intake{grid-template-columns:minmax(0,1fr);gap:0;padding:0}
-
-.intake-options{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));background:#fff;border-radius:inherit}
-.intake-options>details{min-width:0;padding:0 .75rem}
-.intake-options>*+details{border-inline-start:1px solid var(--line)}
-.intake-options>details>summary,.intake-options>#browse-dataset{display:flex;align-items:center;gap:.34rem;list-style:none;margin:0;padding:.48rem 0;font-size:.78rem;color:var(--shade)}
-.intake-options>#browse-dataset{border:0;border-radius:0;background:transparent;padding-inline:.75rem;text-align:left;min-width:0;align-self:start}
-.intake-options>#browse-dataset:hover:not(:disabled){background:#e8eef5}
-.intake-options>details>summary::-webkit-details-marker{display:none}
-.intake-options>details>summary::after{content:"";flex:none;width:.36rem;height:.36rem;margin-inline-start:auto;border-right:1px solid currentColor;border-bottom:1px solid currentColor;transform:rotate(-45deg)}
-.intake-options>details[open]>summary::after{transform:rotate(45deg)}
-.intake-options>details[open]{padding-bottom:.65rem}
-.intake-options>details[open]>summary{color:var(--accent)}
-.intake-options>details:focus-within>summary{color:var(--accent)}
-.intake-options #workspace{margin:.12rem 0 0}
-
-/* Keep the disclosure strip compact; its credential form is a distinct surface. */
-.intake-options:has(>#api-credentials[open]){grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,2.2fr)}
 .credential-card{display:grid;gap:.65rem;padding:.7rem;background:var(--card);border:1px solid var(--line);border-radius:.275rem}
 .credential-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,9.5rem),1fr));gap:.65rem}
 .credential-card label:not(.check){display:grid;gap:.27rem;font-size:.75rem;font-weight:650;color:var(--shade)}
@@ -129,12 +111,7 @@ main{padding:clamp(.65rem,1.5vw,1.5rem)}
 .credential-footer p{margin:0;font-size:.7rem;flex:1 1 8rem}
 .credential-actions{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:.35rem;margin-inline-start:auto}
 .credential-actions button{padding:.33rem .55rem;font-size:.75rem}
-@media(max-width:620px){
-  .intake-options>details,.intake-options>#browse-dataset{padding-inline:.5rem}
-  .intake-options>details>summary,.intake-options>#browse-dataset{font-size:.74rem}
-  .intake-options:has(>details[open]),.intake-options:has(>#api-credentials[open]){grid-template-columns:minmax(0,1fr)}
-  .intake-options:has(>details[open])>*+details{border-inline-start:0;border-top:1px solid var(--line)}
-}
+
 
 #filter-panel .form-grid{grid-template-columns:repeat(2,minmax(0,1fr));align-items:end}
 #filter-panel .form-grid>label:not(.check){display:flex;flex-direction:column;justify-content:flex-end;min-width:0}
@@ -225,7 +202,7 @@ html{scroll-padding-top:calc(var(--header-height,3.3rem) + .5rem)}
 :is(.settings-group details,.disclosure-card)>summary::after{content:"";flex:none;width:.39rem;height:.39rem;margin-inline-start:auto;margin-inline-end:.12rem;border-right:1px solid var(--shade);border-bottom:1px solid var(--shade);transform:rotate(-45deg)}
 :is(.settings-group details,.disclosure-card)[open]>summary::after{transform:rotate(45deg)}
 :is(.settings-group details,.disclosure-card)[open]>summary{color:var(--accent)}
-.has-workspace .intro{margin-bottom:.65rem}
+
 @media(min-width:1181px){.studio{grid-template-columns:minmax(0,1fr) minmax(270px,298px)}}
 @media(max-width:650px){.plot{height:clamp(17rem,72vw,29rem)}}
 
@@ -319,7 +296,7 @@ main{--settings-width:270px;--studio-gap:.6rem}
     grid-template-areas:"reader map" ". settings";
     grid-template-columns:var(--settings-width) minmax(0,1fr);
   }
-  .has-workspace .intro{margin-inline-start:calc(var(--settings-width) + var(--studio-gap))}
+
 }
 @media(min-width:1920px){
   .has-workspace main{--reader-width:320px;max-width:none}
@@ -327,7 +304,7 @@ main{--settings-width:270px;--studio-gap:.6rem}
     grid-template-areas:"reader map settings";
     grid-template-columns:var(--reader-width) minmax(0,1fr) var(--settings-width);
   }
-  .has-workspace .intro{margin-inline-start:calc(var(--reader-width) + var(--studio-gap));margin-inline-end:calc(var(--settings-width) + var(--studio-gap))}
+
 }
 @media(max-width:650px){
   .has-workspace .studio{grid-template-areas:"map" "reader" "settings"}
@@ -372,8 +349,8 @@ main{--settings-width:270px;--studio-gap:.6rem}
 [data-icon="trash"]{--action-glyph:"\f5de"}
 [data-icon="x-lg"]{--action-glyph:"\f659"}
 
-.intake-options [data-icon]::before{margin:0;color:var(--accent)}
-@media(max-width:420px){.intake-options>details>summary,.intake-options>#browse-dataset{gap:.27rem;font-size:.7rem}.intake-options>details>summary::after{width:.29rem;height:.29rem}}
+
+
 [data-icon="terminal"]{--action-glyph:"\f5c3"}
 [data-icon="clock-history"]{--action-glyph:"\f292"}
 [data-icon="box-arrow-in-right"]{--action-glyph:"\f1be"}
@@ -382,7 +359,7 @@ main{--settings-width:270px;--studio-gap:.6rem}
 
 /* Only the map card takes the drag dimensions; the rest of the layout keeps its own widths. */
 #map-card{position:relative;width:var(--map-width,min(100%,1100px));max-width:100%;justify-self:center;min-width:0;padding-bottom:.65rem}
-.has-workspace .intake,.results>.bank-card{width:min(90%,1100px);margin-inline:auto;min-width:0}
+.results>.bank-card{width:min(90%,1100px);margin-inline:auto;min-width:0}
 .results>.bank-card{justify-self:center;overflow:clip}
 .map-stage .plot{height:var(--map-height,clamp(20rem,calc(100dvh - 29rem),40rem))}
 @media(max-width:650px){.map-stage .plot{height:var(--map-height,clamp(17rem,72vw,29rem))}}
@@ -413,3 +390,41 @@ body.resizing-map,body.resizing-map *{cursor:nwse-resize!important;user-select:n
 
 .question-evidence>section{margin:.45rem 0 .7rem}
 .question-evidence h4{margin:0 0 .3rem;font-size:.8rem}
+
+/* The landing screen owns dataset loading and model setup, not the map. */
+.setup-page{width:min(100%,880px);margin:clamp(1rem,6vh,4rem) auto 0}
+.setup-intro{max-width:38rem;margin:0 0 1.6rem}
+.setup-intro h1{font-size:clamp(2rem,5.5vw,3.85rem);line-height:1.04;letter-spacing:-.052em;margin:.4rem 0;font-weight:700}
+.setup-intro h1:focus:not(:focus-visible){outline:none}
+.setup-intro>p:last-child{color:var(--shade);max-width:36rem}
+.setup-cards{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.65fr);gap:.75rem;align-items:start}
+.setup-card{padding:1.05rem 1.15rem;border:1px solid var(--line);background:white;border-radius:.275rem;min-width:0}
+.setup-card h2{font:700 1rem system-ui;margin:0 0 .75rem}
+.setup-dataset,.setup-selectors{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.5rem;align-items:end}
+.setup-dataset select,.setup-dataset button,.setup-selectors select{min-height:2.3rem}
+.setup-dataset select{margin:0}
+.setup-selectors:has(#online-provider-row:not([hidden])){grid-template-columns:repeat(3,minmax(0,1fr))}
+.setup-models{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:.22rem .85rem;font-size:.78rem;color:var(--shade)}
+.setup-models dd{margin:0;overflow-wrap:anywhere;color:var(--ink);font-family:ui-monospace,monospace}
+.setup-card #api-credentials{border-top:1px solid var(--line);padding-top:.6rem;margin-top:.75rem}
+.setup-card #api-credentials summary{margin:0 0 .45rem}
+.hosted-permission{margin-top:.75rem}
+.setup-footer{display:flex;justify-content:flex-end;margin-top:.85rem}
+.setup-resume-note{margin-bottom:0;overflow-wrap:anywhere}
+#open-setup{grid-column:1;grid-row:1;justify-self:start;align-self:center;display:grid;place-items:center;width:2.5rem;height:2.5rem;background:transparent;border-color:transparent;color:var(--accent)}
+#open-setup::before{margin:0;font-size:1.15rem}
+#open-setup:hover,#open-setup:focus-visible{background:var(--lime)}
+@media(max-width:650px){
+  .setup-cards{grid-template-columns:1fr}
+  .top{grid-template-columns:2.65rem minmax(0,1fr) 2.65rem;column-gap:.18rem}
+  .top .brand{grid-column:2;grid-row:1}
+}
+@media(max-width:380px){
+  .setup-selectors:has(#online-provider-row:not([hidden])){grid-template-columns:repeat(2,minmax(0,1fr))}
+  #online-provider-row{grid-column:1/-1}
+}
+[data-icon="plus"]{--action-glyph:"+"}
+[data-icon="stars"]{--action-glyph:"✦"}
+.editor-actions{justify-content:flex-end}
+#edit-rewrite{margin-inline-end:auto}
+#edit-note.error{padding:.35rem .45rem}

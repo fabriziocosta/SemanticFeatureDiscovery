@@ -665,3 +665,111 @@ def test_hybrid_reference_uses_two_equal_blocks_and_no_holdout_fit(modules):
     e[60:]=0
     changed=engine.make_reference(sparse.csr_matrix(x),50,42,train,e)
     np.testing.assert_allclose(full[train],changed[train],atol=1e-7)
+
+
+def test_studio_tiers_keep_embeddings_and_honor_hosted_consent(modules):
+    _, engine, _, _=modules
+    analysis=engine.validated("analysis")
+    fast=engine.validated("discovery")
+    accurate=engine.validated("discovery",{"profile":"ollama","tier":"accurate"})
+    assert (fast["workers"],accurate["workers"])==(4,1)
+    assert engine.validated("discovery",{"tier":"accurate","workers":2})["workers"]==2
+    assert engine.model_suite(fast).decision_model=="kev:0.8b-mxfp8"
+    strong=engine.model_suite(accurate)
+    assert (strong.question_model,strong.decision_model)==("gemma4:12b-mlx","kev:9b-nvfp4")
+    assert engine.reference_signature(analysis, fast)==engine.reference_signature(analysis,accurate)
+    for provider in ("openai","openrouter"):
+        settings={"profile":provider,"tier":"accurate"}
+        with pytest.raises(ValueError,match="hosted"):
+            engine.model_suite(engine.validated("discovery",settings))
+        online=engine.model_suite(engine.validated("discovery",{**settings,"allow_hosted":True}))
+        assert online.question_model.endswith("gpt-6.2-sol")
+        assert online.decision_model==engine.PROFILES[provider]["decision"]
+
+
+def test_alpha_controls_squared_norm_not_block_dimensions(modules):
+    _, engine, _, _=modules
+    ref=np.array([[7.,2.],[3.,1.],[1.,4.]])
+    answers=np.tile([[.2],[.8],[.4]],(1,30))
+    for alpha in (.5,.9):
+        x=engine.blend(ref,answers,alpha)
+        assert np.mean(np.sum(x[:,2:]**2,axis=1))==pytest.approx(alpha)
+        assert np.mean(np.sum(x[:,:2]**2,axis=1))==pytest.approx(1-alpha)
+    assert engine.validated("analysis")["alpha"]==.5
+    assert np.array_equal(engine.blend(ref,answers,0),ref)
+    assert engine.blend(ref,answers,1).shape==answers.shape
+    assert np.array_equal(engine.blend(ref,answers[:,:0],1),ref)
+    assert np.array_equal(engine.blend(ref,np.ones_like(answers),1),ref)
+    with pytest.raises(ValueError,match="alpha"):
+        engine.validated("analysis",{"alpha":1.01})
+    assert engine.reference_signature(engine.validated("analysis",{"alpha":.9}),engine.validated("discovery"))==engine.reference_signature(engine.validated("analysis"),engine.validated("discovery"))
+
+
+def test_manual_question_can_be_added_edited_and_carried_before_baseline(tmp_path,modules):
+    _,_,server,_=modules
+    studio=server.Studio(tmp_path/"state")
+    original=studio.new("Empty run",[],[])
+    key=original["id"]
+    draft={"action":"add","text":"Does the document propose an experiment?"}
+    s=studio.review(key,draft)
+    q,=s["next_questions"].values()
+    assert q["status"]=="ready" and not s["frames"] and "insufficient evidence" in q["decision_rule"]
+    with pytest.raises(ValueError,match="already exist"):
+        studio.review(key,draft)
+    update=studio.review(key,{"action":"edit","id":q["id"],"text":"Does the document propose a controlled experiment?"})
+    assert update["next_questions"][q["id"]]["status"]=="removed"
+    assert len(update["next_questions"])==2
+    copied=studio.new("Fresh baseline",[],[],source=studio.path(key))
+    ready,=copied["next_questions"].values()
+    assert ready["status"]=="ready" and ready["previous_id"]==q["id"]
+
+
+def test_ai_question_rewrite_is_a_draft_and_uses_selected_tier(tmp_path,modules,monkeypatch):
+    _,_,server,_=modules
+    from semantic_feature_discovery.models import Question
+    from types import SimpleNamespace
+    studio=server.Studio(tmp_path/"state")
+    key=studio.new("New dataset",[],[])["id"]
+    def suite(options):
+        assert options["profile"]=="ollama" and options["tier"]=="accurate"
+        def polish(question,**kw):
+            assert question.text=="Is this about medicine" and question.decision_rule==""
+            return Question("Is medicine the document's main subject?","Yes if medicine is the main topic.")
+        return SimpleNamespace(question=SimpleNamespace(provider="ollama"),polish_question=polish)
+    monkeypatch.setattr(server,"model_suite",suite)
+    result=studio.rewrite_question(key,{"text":"Is this about medicine","discovery":{"tier":"accurate"}})
+    assert result["text"].endswith("?")
+    assert not studio.state(key).get("next_questions")
+    assert not studio.state(key)["audit"]
+
+
+def test_seed_question_is_used_in_first_round_without_eligible_packets(tmp_path,modules,monkeypatch):
+    _, engine, server, _ = modules
+    from types import SimpleNamespace
+    studio=server.Studio(tmp_path/"artifacts")
+    file=tmp_path/"seed.zip"
+    file.write_bytes(archive({f"{i}.txt":f"Document {i} discusses gardens and lakes." for i in range(12)}))
+    key=studio.open_dataset(str(file))[0]["id"]
+    key_state=studio.review(key,{"action":"add","text":"Does the document discuss gardens?"})
+    seed=next(iter(key_state["next_questions"]))
+    def layout(x,opts,n,seed,progress):
+        return np.tile(np.arange(len(x))[:,None],(1,n))
+    monkeypatch.setattr(server,"display_layout",lambda x,*a,**k:layout(x,None,2,None,None))
+    monkeypatch.setattr(server,"layout",layout)
+    monkeypatch.setattr(server,"cluster",lambda x,opts,**kw:np.arange(len(x))%3)
+    monkeypatch.setattr(engine,"model_suite",lambda _:pytest.fail("Sparse groups should use the seed bank"))
+    monkeypatch.setattr(server,"model_suite",lambda _:SimpleNamespace(decision=SimpleNamespace(provider="ollama")))
+    def score(suite,texts,bank,*a,**k):
+        assert [q.id for q in bank]==[seed]
+        return np.tile([.8,.1,.1],(len(texts),1,1))
+    monkeypatch.setattr(server,"score",score)
+    monkeypatch.setattr(studio,"_title_clusters",lambda *a,**k:None)
+    studio.start(key,"advance",{"analysis":{"reference_kind":"lexical","alpha":.9}})
+    for _ in range(400):
+        s=studio.state(key)
+        if s["job"]["status"] not in {"running","cancelling"}: break
+        time.sleep(.02)
+    assert s["job"]["status"]=="complete",s["job"]
+    frame=s["frames"][-1]
+    assert frame["number"]==1 and frame["bank"][0]["id"]==seed
+    assert frame["options"]["analysis"]["alpha"]==.9

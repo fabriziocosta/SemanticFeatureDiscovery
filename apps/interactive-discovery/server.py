@@ -27,7 +27,7 @@ from credentials import CredentialStore
 from corpus import MAX_UPLOAD, preview, read_directory, read_tgz, read_zip
 from exploration import PATIENCE
 from engine import (
-    DEFAULTS, PROFILES, atomic_npz, bank_selection, blend, cluster, cluster_metrics, cluster_parameters,
+    DEFAULTS, PROFILES, MODEL_PRESETS, MODEL_WORKERS, atomic_npz, bank_selection, blend, cluster, cluster_metrics, cluster_parameters,
     display_layout, evaluate, init_reference, layout, lexical_reference, load_json, make_reference, model_suite, propose,
     question_json, read_question, reference_signature, score, scoring_texts, validated, write_json,
 )
@@ -222,6 +222,12 @@ class Studio:
                "job":{"status":"idle","phase":""}}
         if source is not None:
             state["source"]=source.name
+            last=source_state["frames"][-1] if source_state["frames"] else {}
+            entries=[*last.get("bank",[]),*(source_state.get("review") or {}).get("questions",[]),
+                     *source_state.get("next_questions",{}).values()]
+            state["next_questions"]={q["id"]:q for q in entries
+                                      if q.get("origin") in {"manual question","manual edit"}}
+            state["next_questions"]={i:q for i,q in state["next_questions"].items() if q["status"]=="ready"}
         if dataset_path:
             state.update(dataset_path=dataset_path,dataset_fingerprint=fingerprint)
         else:
@@ -355,6 +361,34 @@ class Studio:
                 for file in (cache,Path(str(cache)+"-wal"),Path(str(cache)+"-shm")):
                     file.unlink(missing_ok=True)
 
+    @staticmethod
+    def _draft_question(body, *, rewrite=False):
+        text, rule=body.get("text",""),body.get("decision_rule","")
+        if not isinstance(text,str) or not isinstance(rule,str):
+            raise ValueError("Enter the question and evidence rule as text.")
+        text,rule=text.strip(),rule.strip()
+        if not text or max(len(text),len(rule))>4000:
+            raise ValueError("Enter a question of up to 4,000 characters.")
+        if not rewrite:
+            if not text.endswith("?"):
+                raise ValueError("Enter a yes/no question ending with a question mark.")
+            rule=rule or ("Yes if the document gives clear evidence for the question. "
+                          "No if it gives clear evidence against it. Use insufficient evidence "
+                          "when the document does not settle the question.")
+        return read_question({"text":text,"decision_rule":rule})
+
+    def rewrite_question(self,key,body):
+        self.path(key)
+        with self.lock:
+            if self.jobs:
+                raise ValueError("Wait for the current run before using the AI rewrite.")
+        draft=self._draft_question(body,rewrite=True)
+        suite=model_suite(validated("discovery",body.get("discovery")))
+        result=suite.polish_question(draft,api_key=self.credentials.key(suite.question.provider))
+        if result is None:
+            raise ValueError("The model didn't return a usable rewrite. Your draft is unchanged.")
+        return question_json(self._draft_question(question_json(result)))
+
     def review(self,key,body):
         path=self.path(key)
         with self.lock:
@@ -368,16 +402,29 @@ class Studio:
                 bank=proposal["questions"]
                 by_id={item["id"]:item for item in bank}
             else:
-                frame=self._frame(state)
+                frame=state["frames"][-1] if state["frames"] else {}
                 history=(frame.get("candidate_review") or {}).get("questions",[])
-                if not frame["number"] or action not in {"use","edit"}:
+                if action not in {"add","use","edit"}:
                     raise ValueError("Prepare a question bank before reviewing it.")
                 choices=state.setdefault("next_questions",{})
-                by_id={item["id"]:dict(item) for item in [*history,*frame["bank"]]}
-                selected={item["id"] for item in frame["bank"]}
+                by_id={item["id"]:dict(item) for item in [*history,*frame.get("bank",[])]}
+                selected={item["id"] for item in frame.get("bank",[])}
                 for item in by_id.values():
                     item["status"]="ready" if item["id"] in selected else "excluded"
                 by_id.update(choices)
+            if action=="add":
+                draft=self._draft_question(body)
+                if draft.id in by_id:
+                    raise ValueError("That exact question and rule already exist.")
+                entry=question_json(draft,status="ready",priority=2,pinned=False,
+                                    origin="manual question",utility=0.)
+                if pending:
+                    bank.append(entry)
+                else:
+                    choices[entry["id"]]=entry
+                state["audit"].append(dict(entry,action="add",at=time.time()))
+                write_json(path/"state.json",state)
+                return state
             q=by_id.get(body.get("id"))
             if q is None:
                 raise ValueError("Question not found in the review bank.")
@@ -411,10 +458,9 @@ class Studio:
             elif action=="restore":
                 q.update(status="ready",priority=0)
             elif action=="edit":
-                text, rule=str(body.get("text","")).strip(),str(body.get("decision_rule","")).strip()
-                if not text.endswith("?") or not rule or max(len(text),len(rule))>4000:
-                    raise ValueError("Enter a complete question and an evidence rule.")
-                new=read_question({"text":text,"decision_rule":rule})
+                new=self._draft_question(body)
+                if new.id==q["id"]:
+                    return state
                 if new.id in by_id:
                     raise ValueError("That exact question and rule already exist.")
                 edited=question_json(new,status="ready" if q["status"]=="ready" else "removed",
@@ -684,7 +730,7 @@ class Studio:
             z=lexical_reference(x,opts["analysis"]["reference_components"],seed)
             display_ref=lexical_reference(x,DEFAULTS["analysis"]["reference_components"],seed)
         if action=="display":
-            visual=display_layout(blend(display_ref,features),opts["display"],seed,progress,
+            visual=display_layout(blend(display_ref,features,prev["options"]["analysis"].get("alpha",.4)),opts["display"],seed,progress,
                                   labels=old if prev["clustered"] else None,cluster_options=opts["cluster"])
             begin("save","Saving the 2D view")
             file=f"view-{uuid4().hex}.npy"
@@ -705,7 +751,7 @@ class Studio:
                     old=data["clusters"]
             else:
                 if not analysis.shape[1] or opts["analysis"]!=prev["options"]["analysis"]:
-                    analysis=layout(blend(z,features),opts["analysis"],opts["analysis"]["n_components"],seed,progress)
+                    analysis=layout(blend(z,features,opts["analysis"]["alpha"]),opts["analysis"],opts["analysis"]["n_components"],seed,progress)
                 progress({"mst":"Cutting the minimum spanning tree","density_tree":"Building the density tree",
                           "hdbscan":"Running HDBSCAN"}[opts["cluster"]["algorithm"]])
                 labels=cluster(analysis,opts["cluster"],progress=progress)
@@ -730,15 +776,18 @@ class Studio:
         review=state["review"]
         discovery=opts["discovery"]
         context={"file":prev["file"],**{k:discovery[k] for k in
-                 ("profile","question_cap","packets","questions_per_packet","merge_threshold")}}
+                 ("profile","tier","question_cap","packets","questions_per_packet","merge_threshold")}}
         matching_review=(review is not None and review.get("profile")==discovery["profile"]
-                         and review.get("context",context)==context)
+                         and review.get("tier","fast")==discovery["tier"]
+                         and {"tier":"fast",**review.get("context",context)}==context)
         if action=="round" and not matching_review:
             raise ValueError("Choose Next to prepare questions with the current settings.")
         begin("questions","Reusing reviewed questions" if matching_review else "Preparing the question bank")
         if not matching_review:
             args=(path,prev,docs,opts,mode,state["audit"],progress,self.credentials.key,self.cache_path(state))
-            choices=state.get("next_questions",{})
+            choices={q["id"]:q for q in (review or {}).get("questions",[])
+                     if q.get("origin") in {"manual question","manual edit"}}
+            choices.update(state.get("next_questions",{}))
             review=propose(*args,choices=choices) if choices else propose(*args)
             review["context"]=context
             publish(review=review,options=opts,next_questions={})
@@ -780,12 +829,12 @@ class Studio:
         scores=score(suite,texts,bank,self.cache_path(state),opts["discovery"]["workers"],progress,key=key_value)
         begin("cluster","Building the updated analysis embedding")
         features=feature_matrix(scores)
-        layout_matrix=blend(z,features)
+        layout_matrix=blend(z,features,opts["analysis"]["alpha"])
         analysis=layout(layout_matrix,opts["analysis"],opts["analysis"]["n_components"],seed,progress)
         progress("Updating clusters")
         labels=cluster(analysis,opts["cluster"],progress=progress)
         begin("map","Building the updated 2D view")
-        visual=display_layout(blend(display_ref,features),opts["display"],seed,progress,labels=labels)
+        visual=display_layout(blend(display_ref,features,opts["analysis"]["alpha"]),opts["display"],seed,progress,labels=labels)
         begin("save","Updating evaluation and saving the round")
         metrics=cluster_metrics(labels,old)
         if mode=="supervised":
@@ -899,7 +948,7 @@ class Handler(BaseHTTPRequestHandler):
                     self.send(200,(STATIC/file).read_bytes(),mime+"; charset=utf-8")
                 return
             if method=="GET" and route=="/api/config":
-                self.json({"defaults":DEFAULTS,"profiles":PROFILES});return
+                self.json({"defaults":DEFAULTS,"profiles":PROFILES,"presets":MODEL_PRESETS,"workers":MODEL_WORKERS});return
             if route=="/api/credentials":
                 if method=="GET":
                     self.json(self.studio.credentials.public());return
@@ -935,6 +984,8 @@ class Handler(BaseHTTPRequestHandler):
                     self.json(self.studio.preview(key,b));return
                 if action=="review":
                     self.json(self.studio.review(key,b));return
+                if action=="rewrite-question":
+                    self.json(self.studio.rewrite_question(key,b));return
                 if action=="estimate":
                     self.json(self.studio.estimate(key,b));return
                 if action=="cancel":
