@@ -60,7 +60,7 @@ DEFAULTS = {
     "filters":{"min_words":0,"max_words":0,"outliers_on":False,"outlier_percent":0.,
                "max_documents":0,"per_class":0,"max_classes":0,"folder_labels":False,
                "seed":42},
-    "display":{"method":"imste",**VIEW,"n_msts":5,"num_tries":20,
+    "display":{"method":"imste",**VIEW,"n_msts":5,"num_tries":20,"tuning_scope":"all",
                "umap_neighbors":15,"umap_min_dist":.1,"umap_metric":"euclidean"},
     "analysis":{**VIEW,"n_components":3,"mst_neighbors":15,"reference_components":50,"reference_kind":"hybrid","alpha":.5},
     "cluster":{"algorithm":"density_tree","n_clusters":5,"n_clusters_increment":0,"mst_min_size":1,"min_cluster_size":5,"min_samples":3,"cluster_selection_method":"eom"},
@@ -98,7 +98,7 @@ def validated(section, custom=None):
             allowed = (float,int) if type(d) is float else (int,)
             if type(v) not in allowed or not a <= v <= b:
                 raise ValueError(f"{k} must be between {a} and {b}.")
-    for k, allowed in {"method":{"imste","umap"},"umap_metric":{"euclidean","cosine","manhattan"},"cluster_selection_method":{"eom","leaf"},
+    for k, allowed in {"method":{"imste","umap"},"tuning_scope":{"all","internal"},"umap_metric":{"euclidean","cosine","manhattan"},"cluster_selection_method":{"eom","leaf"},
                        "reference_kind":{"hybrid","lexical"},"algorithm":{"hdbscan",*TREE_METHODS},"profile":set(PROFILES),"tier":{"fast","accurate"}}.items():
         if k in out and (not isinstance(out[k], str) or out[k] not in allowed):
             raise ValueError(f"Invalid {k}.")
@@ -206,7 +206,7 @@ def layout(x, settings, dimensions, seed, progress):
     progress(f"Preparing {dimensions}D layout for {documents}")
     # Never set graph size at or above the number of rows.
     opts = {k:v for k,v in settings.items() if not k.startswith("umap_") and k not in
-            {"method","reference_components","reference_kind","n_components","num_tries","alpha"}}
+            {"method","reference_components","reference_kind","n_components","num_tries","tuning_scope","alpha"}}
     opts["n_msts"] = min(opts["n_msts"], len(x)-1)
     opts["mst_neighbors"] = min(opts.get("mst_neighbors",15),len(x)-1)
     opts["gravity_neighbors"] = min(15,len(x)-1)
@@ -296,6 +296,27 @@ def umap_display_layout(x, settings, seed, progress):
     return points
 
 
+def _display_tuning_candidates(settings, count, seed):
+    """Sample force and optimiser settings, with optional changes to manual controls."""
+    search = {
+        "learning_rate": lambda u: .01+.09*u,
+        "negative_ratio": lambda u: int(1+10*u),
+        "lambda_rep": lambda u: .15+.7*u,  # Attraction gets the complementary share.
+        "logistic_margin": lambda u: .5+1.5*u,
+        "logistic_temperature": lambda u: .15+.85*u,
+        "epsilon": lambda u: 10.**(-5+2*u),  # Attraction smoothing around the default 1e-4.
+    }
+    if settings.get("tuning_scope", "all") == "all":
+        search.update({
+            "n_msts": lambda u: int(3+28*u),
+            "gravity_strength": lambda u: float(u),
+            "mean_shift_iterations": lambda u: int(6*u),
+        })
+    # Every try shares the same epoch budget and random seed.
+    for sample in qmc.LatinHypercube(d=len(search), seed=seed).random(count):
+        yield {**settings, **{key: convert(u) for (key,convert),u in zip(search.items(),sample)}}
+
+
 def display_layout(x, settings, seed, progress, *, labels=None, cluster_options=None):
     """Generate the display coordinates independently of the analysis embedding."""
     if settings.get("method")=="umap":
@@ -328,15 +349,7 @@ def display_layout(x, settings, seed, progress, *, labels=None, cluster_options=
             folds = list(cv.split(rows, target))
             neighbors = min(5, min(len(train) for train, _ in folds))
 
-    # Start with the settings in the sidebar, then cover IMSTE's standard
-    # search ranges. Use one seed so changes in settings drive the comparison.
-    candidates = [settings]
-    for trees, rate, negatives, gravity, shift in qmc.LatinHypercube(d=5, seed=seed).random(tries-1):
-        candidates.append({
-            **settings, "n_msts":int(3+trees*28), "learning_rate":.01+.09*rate,
-            "negative_ratio":int(1+negatives*10), "gravity_strength":float(gravity),
-            "mean_shift_iterations":int(shift*6),
-        })
+    candidates = [settings, *_display_tuning_candidates(settings, tries-1, seed)]
 
     best, best_score = None, -np.inf
     for i, candidate in enumerate(candidates):

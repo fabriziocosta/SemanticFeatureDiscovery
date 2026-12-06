@@ -142,7 +142,7 @@ main{padding:clamp(.65rem,1.5vw,1.5rem)}
 .credential-actions button{padding:.33rem .55rem;font-size:.75rem}
 
 
-#display-fields label:has(#display-method){grid-column:1 / -1}
+#display-fields label:has(:is(#display-method,#display-tuning_scope)){grid-column:1 / -1}
 #filter-panel .form-grid{grid-template-columns:repeat(2,minmax(0,1fr));align-items:end}
 #filter-panel .form-grid>label:not(.check){display:flex;flex-direction:column;justify-content:flex-end;min-width:0}
 #cluster-fields>label:has(#cluster-algorithm){grid-column:1/-1}

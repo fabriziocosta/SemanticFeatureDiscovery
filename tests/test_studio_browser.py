@@ -514,9 +514,14 @@ def test_display_method_changes_only_map_settings(studio_browser):
     assert "mode" not in page.evaluate("payload().filters")
     assert settings.get_by_label("Spanning trees").is_visible()
     assert settings.get_by_label("Neighbors",exact=True).is_hidden()
+    scope=settings.get_by_label("Tuning scope")
+    assert scope.input_value()=="all"
+    scope.select_option("internal")
+    assert page.evaluate("payload().display.tuning_scope")=="internal"
 
     method.select_option("umap")
     assert settings.get_by_label("Spanning trees").is_hidden()
+    assert scope.is_hidden()
     settings.get_by_label("Neighbors",exact=True).fill("23")
     settings.get_by_label("Minimum distance").fill("0.25")
     settings.get_by_label("Metric").select_option("cosine")

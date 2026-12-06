@@ -563,6 +563,32 @@ def test_display_tuning_uses_weighted_objective(modules, monkeypatch, with_clust
     assert sorted(update[1] for update in updates) == [update[1] for update in updates]
 
 
+@pytest.mark.parametrize("scope", ["internal", "all"])
+def test_tuning_scope_controls_which_imste_parameters_can_vary(modules,monkeypatch,scope):
+    _,engine,_,_=modules
+    settings=engine.validated("display",{"tuning_scope":scope,"num_tries":8,
+        "n_msts":8,"gravity_strength":.3,"mean_shift_iterations":2,"n_epochs":24})
+    fits=[]
+    def capture(x,opts,dimensions,seed,progress):
+        fits.append(opts)
+        return x
+    monkeypatch.setattr(engine,"layout",capture)
+    monkeypatch.setattr(engine,"spatial_coverage_score",lambda _:0.)
+    data=np.arange(24).reshape(12,2)
+    engine.display_layout(data,settings,42,lambda *args:None)
+    assert len(fits)==8 and fits[0]==settings
+    assert all(fit["n_epochs"]==24 for fit in fits)
+    for name in ("learning_rate","negative_ratio","lambda_rep","logistic_margin","logistic_temperature","epsilon"):
+        assert len({fit[name] for fit in fits[1:]})>1
+    for name in ("n_msts","gravity_strength","mean_shift_iterations"):
+        if scope=="internal":
+            assert all(fit[name]==settings[name] for fit in fits)
+        else:
+            assert len({fit[name] for fit in fits})>1
+    with pytest.raises(ValueError,match="tuning_scope"):
+        engine.validated("display",{"tuning_scope":"unknown"})
+
+
 def test_one_display_try_uses_manual_settings(modules, monkeypatch):
     _, engine, _, _ = modules
     settings = engine.validated("display", {"num_tries": 1, "n_msts": 7})

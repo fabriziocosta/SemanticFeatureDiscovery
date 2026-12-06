@@ -9,7 +9,7 @@ const palettes = {
  turbo:['#30123b','#3f9bfd','#77fe69','#fac626','#c92903','#4962dc','#18d5cc','#b6f536','#f36b19','#7a0403','#4657c9','#c8ef34']
 };
 const labels = {method:'2D map method',umap_neighbors:'Neighbors',umap_min_dist:'Minimum distance',umap_metric:'Metric',n_msts:'Spanning trees',gravity_strength:'Gravity strength',mean_shift_iterations:'Mean-shift iterations',
- n_epochs:'Optimisation epochs',num_tries:'Num tries',n_components:'IMSTE output dimensions',mst_neighbors:'MST neighbors',reference_components:'SVD components per block',alpha:'Question weight (α)',
+ n_epochs:'Optimisation epochs',num_tries:'Num tries',tuning_scope:'Tuning scope',n_components:'IMSTE output dimensions',mst_neighbors:'MST neighbors',reference_components:'SVD components per block',alpha:'Question weight (α)',
  algorithm:'Method',n_clusters:'Number of clusters',n_clusters_increment:'Cluster increment',mst_min_size:'Minimum cluster size',min_cluster_size:'Min cluster size',min_samples:'Min samples',cluster_selection_method:'Selection method',workers:'Workers',
  question_cap:'Question cap',packets:'Comparison packets',questions_per_packet:'Questions per packet',
  merge_threshold:'Merge cosine threshold'};
@@ -56,7 +56,7 @@ function notify(text,error=false,{setupProgress=false}={}){
 function action(id,fn){$(id).addEventListener('click',()=>Promise.resolve().then(fn).catch(e=>notify(e.message,true)));}
 function field(section,k,value){
   const node=el('label',labels[k]??k);
-  const choices={method:[['imste','IMSTE'],['umap','UMAP']],umap_metric:[['euclidean','Euclidean'],['cosine','Cosine'],['manhattan','Manhattan']],cluster_selection_method:[['eom','eom'],['leaf','leaf']],algorithm:[['hdbscan','HDBSCAN'],['mst','MST cut'],['density_tree','Density tree']]};
+  const choices={tuning_scope:[['all','Tune all layout parameters'],['internal','Keep manual settings fixed']],method:[['imste','IMSTE'],['umap','UMAP']],umap_metric:[['euclidean','Euclidean'],['cosine','Cosine'],['manhattan','Manhattan']],cluster_selection_method:[['eom','eom'],['leaf','leaf']],algorithm:[['hdbscan','HDBSCAN'],['mst','MST cut'],['density_tree','Density tree']]};
   const input=choices[k]?el('select'):el('input');
   input.id=`${section}-${k}`;
   if(k==='reference_components')input.setAttribute('aria-describedby','reference-components-help');
@@ -84,6 +84,7 @@ function syncDisplayMethod(){
   for(const key of Object.keys(config.defaults.display)){
     if(key==='method')continue;
     const input=$(`display-${key}`);
+    if(!input)continue;
     const visible=key.startsWith('umap_')===umap;
     input.parentElement.hidden=!visible;
   }
