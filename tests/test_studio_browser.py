@@ -259,7 +259,8 @@ def test_document_reader_groups_metadata_without_changing_document_text(studio_b
     page.locator("#studio").wait_for()
     assert page.locator("#doc-meta").is_hidden()
     page.route("**/doc?*",lambda route:route.fulfill(json={
-        "id":"train/fables/228-the-fishermen.txt","title":"The Fishermen","words":128,"text":"The Fishermen\n\nA short document."
+        "id":"train/fables/228-the-fishermen.txt","title":"The Fishermen","words":128,"text":"The Fishermen\n\nA short document.",
+        "label":"Fables" if "row=0&" in route.request.url else None
     }))
     page.evaluate("""async () => {
         clusterByRound.set(1,new Map([[0,'Fables of Fishermen and Moral Lessons']]));
@@ -270,7 +271,8 @@ def test_document_reader_groups_metadata_without_changing_document_text(studio_b
     assert page.locator("#doc-title").text_content()=="228-the-fishermen.txt"
     assert page.locator("#doc-word-count").text_content()=="128"
     assert page.locator("#doc-title").get_attribute("title")=="train/fables/228-the-fishermen.txt"
-    assert page.locator("#doc-meta dt").all_text_contents()==["Cluster:","ID:","# words:"]
+    assert page.locator("#doc-meta dt:visible").all_text_contents()==["Cluster:","Label:","ID:","# words:"]
+    assert page.locator("#doc-label").text_content()=="Fables"
     assert page.locator("#doc-meta dt").first.evaluate("el => getComputedStyle(el).textAlign")=="right"
     assert page.locator("#doc-meta dd").first.evaluate("el => getComputedStyle(el).fontWeight")=="350"
     label=page.locator("#doc-meta dt").first.bounding_box()
@@ -278,6 +280,9 @@ def test_document_reader_groups_metadata_without_changing_document_text(studio_b
     assert label["width"]<value["width"]
     assert value["x"]>label["x"]+label["width"]
     assert page.locator("#doc-text").text_content()=="The Fishermen\n\nA short document."
+    page.evaluate("loadDocument(1,1)")
+    assert page.locator("#doc-label-key").is_hidden()
+    assert page.locator("#doc-label").is_hidden()
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
     page.evaluate("clearDocument()")
     assert page.locator("#doc-meta").is_hidden()

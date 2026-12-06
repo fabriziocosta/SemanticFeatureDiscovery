@@ -748,6 +748,9 @@ async function loadDocument(row,num){
   const documentId=item.id||item.title||'';
   $('doc-title').textContent=documentId.split('/').at(-1);
   $('doc-title').title=documentId;
+  const label=item.label?.trim()??'';
+  $('doc-label').textContent=label;
+  $('doc-label-key').hidden=$('doc-label').hidden=!label;
   $('doc-text').textContent=item.text;
   $('doc-word-count').textContent=item.words.toLocaleString();
   $('doc-meta').hidden=false;
