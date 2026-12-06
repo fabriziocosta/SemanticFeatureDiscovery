@@ -48,7 +48,7 @@ def density_tree(x, *, progress=None):
     density = np.empty(n, dtype=float)
     for start in range(0, n, block):
         if progress:
-            progress("Measuring document density", start, n)
+            progress(f"Measuring density for {n:,} documents", start, n)
         stop = min(start + block, n)
         distance = cdist(x[start:stop], x)
         np.maximum(distance, floor, out=distance)
@@ -62,7 +62,7 @@ def density_tree(x, *, progress=None):
     weight = np.zeros(n, dtype=float)
     for start in range(0, n, block):
         if progress:
-            progress("Linking to denser documents", start, n)
+            progress(f"Linking {n:,} documents by density", start, n)
         stop = min(start + block, n)
         rows = np.arange(start, stop)
         distance = cdist(x[start:stop], x)
@@ -94,12 +94,15 @@ def cut_tree(parent, weight, count, minimum, *, progress=None):
         order.extend(children[u])
     edges = sorted(vertices, key=lambda v: (-weight[v], v))
     cut = [False] * n
+    message=f"Cutting the tree into {count:,} clusters from {n:,} documents"
+    if progress:
+        progress(message,0,count-1)
     if minimum == 1:
         for v in edges[:count-1]:
             cut[v] = True
     for step in range(1, count if minimum > 1 else 1):
         if progress:
-            progress("Cutting the clustering tree", step-1, count-1)
+            progress(message, step-1, count-1)
         down_count, down_rest = [0] * n, [0] * n
         inside_count, inside_size = [0] * n, [1] * n
         for u in reversed(order):

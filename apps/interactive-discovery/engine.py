@@ -198,8 +198,13 @@ def blend(ref, features, alpha=.5):
                             np.sqrt(alpha)*clean/answer_norm))
 
 
+def counted(count, singular, plural=None):
+    return f"{count:,} {singular if count == 1 else (plural or singular+'s')}"
+
+
 def layout(x, settings, dimensions, seed, progress):
-    progress(f"Running {dimensions}D IMSTE")
+    documents=counted(len(x),"document")
+    progress(f"Preparing {dimensions}D layout for {documents}")
     # Never set graph size at or above the number of rows.
     opts = {k:v for k,v in settings.items() if k not in {"reference_components","reference_kind","n_components","num_tries","alpha"}}
     opts["n_msts"] = min(opts["n_msts"], len(x)-1)
@@ -210,7 +215,7 @@ def layout(x, settings, dimensions, seed, progress):
         raise ValueError("Need at least four included texts and some variation for IMSTE.")
     coordinates = IteratedMinimumSpanningTreeEmbedder(
         **opts,n_components=dimensions,random_state=seed,
-        progress_callback=lambda i,n: progress(f"Optimising {dimensions}D layout",i,n),
+        progress_callback=lambda i,n: progress(f"Optimising {dimensions}D layout for {documents} · {counted(n,'epoch')}",i,n),
     ).fit_transform(x)
     points = np.asarray(coordinates,dtype=float)
     if not np.isfinite(points).all():
@@ -238,6 +243,7 @@ def cluster_required_rows(opts):
 def cluster(x, opts, *, progress=None):
     params = cluster_parameters(opts)
     algorithm = params.pop("algorithm")
+    documents=counted(len(x),"document")
     if algorithm in TREE_METHODS:
         count, minimum = params["n_clusters"], params["mst_min_size"]
         if count > len(x):
@@ -247,17 +253,17 @@ def cluster(x, opts, *, progress=None):
                 f"{count} clusters of at least {minimum} documents require {count*minimum} documents; "
                 f"only {len(x)} are included. Lower either clustering setting or include more documents."
             )
+        if progress:
+            progress(f"Clustering {documents} into {counted(count,'cluster')}")
         if count == 1:
             return np.zeros(len(x), dtype=int)
         if count == len(x):
             return np.arange(len(x), dtype=int)
         if algorithm == "density_tree":
             tree = density_tree(x, progress=progress)
-            if progress:
-                progress("Cutting the clustering tree", 0, count-1)
             return cut_tree(*tree, count, minimum, progress=progress)
         if minimum > 1:
-            return cut_tree(*euclidean_tree(x), count, minimum)
+            return cut_tree(*euclidean_tree(x), count, minimum, progress=progress)
         # Euclidean single linkage uses an exact MST in scikit-learn. Cutting
         # its hierarchy at k groups removes the k-1 longest edges without
         # materializing a dense distance matrix (including zero-length edges).
@@ -266,6 +272,8 @@ def cluster(x, opts, *, progress=None):
         return np.argsort(np.argsort(first))[labels]  # Number groups by their first document.
     if len(x) < cluster_required_rows(params):
         raise ValueError("Cluster size and samples must not exceed included documents.")
+    if progress:
+        progress(f"Clustering {documents} with HDBSCAN")
     return np.maximum(HDBSCAN(**params, n_jobs=1, copy=True).fit_predict(x), -1)
 
 
@@ -275,7 +283,7 @@ def display_layout(x, settings, seed, progress, *, labels=None, cluster_options=
     if tries == 1:
         return layout(x, settings, 2, seed, progress)
 
-    phase = "Tuning 2D IMSTE"
+    phase = f"Tuning the 2D map for {counted(len(x),'document')} · {counted(tries,'try','tries')}"
     progress(phase, 0, tries)
     # Before the analysis embedding exists, get one partition in reference space.
     # Do not re-cluster candidates: the same groups must be compared in every try.
@@ -340,6 +348,7 @@ def read_question(row):
 
 
 def score(suite, texts, bank, cache_path, workers, progress, phase="Scoring documents", *, key=None):
+    phase=f"{phase} · {counted(len(bank),'question')} × {counted(len(texts),'document')}"
     parts = []
     for start in range(0,len(texts),24):
         progress(phase,start,len(texts))
@@ -525,9 +534,12 @@ def _generate_question_candidates(plan, texts, limit, bank, dropped, services, p
     """Return draft questions and the packet(s) that produced each new ID."""
     working=dict(bank)
     origins={}
+    comparisons=counted(len(plan.packets),"comparison")
     with services.suite.question_session(api_key=services.generation_key) as generate:
         for j,packet in enumerate(plan.packets):
-            progress("Proposing questions",j,len(plan.packets))
+            progress(f"Proposing questions · comparison {j+1:,} of {len(plan.packets):,} "
+                     f"· {counted(len(packet['examples']),'example')} · {counted(len(origins),'new question')} so far",
+                     j,len(plan.packets))
             examples=[dict(e,text=texts[int(e["id"].split("-")[-1])][:1600]) for e in packet["examples"]]
             for question in generate(examples,limit=limit,mode=packet["mode"],allow_empty=True):
                 if question.id in dropped or question.id in bank:
@@ -536,6 +548,8 @@ def _generate_question_candidates(plan, texts, limit, bank, dropped, services, p
                                                               origin=packet["mode"]))
                 if j not in origins.setdefault(question.id,[]):
                     origins[question.id].append(j)
+    progress(f"Proposed {counted(len(origins),'new question')} from {comparisons}",
+             len(plan.packets),len(plan.packets))
     return list(working.values()),origins
 
 
@@ -584,6 +598,7 @@ def _propose_validated_merges(pool, screened, dropped, plan, texts, threshold, s
     question_bank=[read_question(q) for q in pool]
     seen={q["id"] for q in pool}|dropped
     settings=QuestionMergeSettings(suite.embedding.provider,suite.embedding.model,cosine_threshold=threshold)
+    progress(f"Checking {counted(len(question_bank),'question')} for overlap")
     vectors=suite.embed_questions(question_bank,cache_dir=cache_dir,api_key=services.embedding_key)
     comparisons=plan.merge_contrasts()
     eligible=[i for i,q in enumerate(pool) if plan.supervised or (q["status"]=="ready" and not q.get("pinned"))]

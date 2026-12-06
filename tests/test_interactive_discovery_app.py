@@ -127,10 +127,12 @@ def test_saved_workflow_review_and_reclustering(tmp_path, monkeypatch, modules):
 
     phase_history=[]
     embedding_phases=[]
+    phase_messages=[]
     real_write=server.write_json
     def record_progress(path,value):
         job=value.get("job",{}) if isinstance(value,dict) else {}
         if path.name=="state.json" and job.get("phase_count") and job.get("status")=="running":
+            phase_messages.append(job["phase"])
             if job["phase"].startswith("Embedding "):
                 embedding_phases.append(job["phase"])
             position=(job["phase_index"],job["phase_count"],job["phases_done"])
@@ -166,7 +168,8 @@ def test_saved_workflow_review_and_reclustering(tmp_path, monkeypatch, modules):
     pending=run("features",{"discovery":{"review_questions":True,"question_cap":3}})
     assert pending["review"]["screen_count"]>=4
     assert len(pending["frames"])==1
-    assert pending["job"]["phase"]=="Questions ready for review"
+    assert pending["job"]["phase"]=="Review 2 questions · 1 ready to use"
+    assert any("comparison 1 of " in msg and "example" in msg for msg in phase_messages)
     assert phase_history==[(1,2,0),(2,2,1)] and pending["job"]["phases_done"]==2
     off=studio.review(key,{"action":"use","id":q.id,"use":False})
     assert next(item for item in off["review"]["questions"] if item["id"]==q.id)["status"]=="removed"
@@ -179,6 +182,9 @@ def test_saved_workflow_review_and_reclustering(tmp_path, monkeypatch, modules):
     assert len(complete["frames"])==2
     assert phase_history==[(i,7,i-1) for i in range(1,8)]
     assert complete["job"]["phases_done"]==7
+    assert complete["job"]["phase"]=="Round 1 complete · 28 documents · 2 clusters · 1 question"
+    assert "Scoring documents · 1 question × 28 documents" in phase_messages
+    assert "Titling 2 clusters · 2 complete" in phase_messages
     assert [r["id"] for r in complete["frames"][1]["bank"]]==[q.id]
     assert complete["frames"][1]["metrics"]["evaluation"]["holdout"]==8
     auto_profiles=studio.view(key,1)["cluster_profiles"]
@@ -209,7 +215,7 @@ def test_saved_workflow_review_and_reclustering(tmp_path, monkeypatch, modules):
     for number in (2,3):
         finished=run("features",{"discovery":{"review_questions":False,"question_cap":3}})
         assert [frame["number"] for frame in finished["frames"]]==list(range(number+1))
-        assert finished["job"]["phase"]==f"Round {number} complete"
+        assert finished["job"]["phase"].startswith(f"Round {number} complete · 28 documents · ")
         assert finished["review"] is None and finished["frames"][-1]["candidate_review"]["round"]==number
         assert again.view(key,number)["number"]==number
     # The obsolete multi-round action is no longer exposed.
@@ -497,7 +503,7 @@ def test_display_tuning_uses_weighted_objective(modules, monkeypatch, with_clust
     assert len(fits) == 3 and fits[0] == settings
     assert all(3 <= fit["n_msts"] <= 30 for fit in fits[1:])
     assert len(scores) == (3 if with_clusters else 0)
-    assert updates[-1] == ("Tuning 2D IMSTE", 3, 3)
+    assert updates[-1] == ("Tuning the 2D map for 12 documents · 3 tries", 3, 3)
     assert sorted(update[1] for update in updates) == [update[1] for update in updates]
 
 

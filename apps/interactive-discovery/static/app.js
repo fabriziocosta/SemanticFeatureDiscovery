@@ -307,7 +307,7 @@ function renderJob(job,starting=false){
   const showRounds=roundTotal>1;
   const roundsDone=busy?(job.round_index??1)-1:pausedBatch?.completed??0;
   const count=overall?`${job.phase_index} of ${job.phase_count}`:'';
-  $('phase').textContent=overall?`${phase}${/[.…]$/.test(phase)?'':'…'} ${count}`:phase+elapsed;
+  $('phase').textContent=overall?`${phase} · Step ${count}`:phase+elapsed;
   $('phase').hidden=!phase;
   $('phase').classList.toggle('error',job.status==='failed');
   $('job').hidden=!busy&&!phase&&!showRounds;

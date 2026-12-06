@@ -140,6 +140,11 @@ def test_previous_runs_are_dated_and_new_run_starts_clean(studio_browser):
     page.goto(f"{url}/?workspace={old['id']}")
     page.wait_for_function("(id) => key === id && !document.getElementById('studio').hidden",arg=old["id"])
     page.wait_for_function("document.getElementById('top-summary').textContent === '1 documents'")
+    page.evaluate("""() => renderJob({
+        status:'running',phase:'Scoring documents · 8 questions × 313 documents',
+        phase_count:8,phase_index:3,phases_done:2,done:24,total:313
+    })""")
+    assert page.locator("#phase").text_content()=="Scoring documents · 8 questions × 313 documents · Step 3 of 8"
     page.evaluate("""() => {
         renderJob({status:'complete',phase:'Round 5 complete',elapsed:267});
         notify('Opened existing dataset workspace.');

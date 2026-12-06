@@ -30,7 +30,7 @@ from credentials import CredentialStore
 from corpus import MAX_UPLOAD, preview, read_directory, read_tgz, read_zip
 from exploration import PATIENCE
 from engine import (
-    DEFAULTS, MODEL_PRESETS, MODEL_WORKERS, atomic_npz, bank_selection, blend, cluster, cluster_metrics, cluster_parameters, decision_signature,
+    DEFAULTS, MODEL_PRESETS, MODEL_WORKERS, atomic_npz, bank_selection, blend, cluster, cluster_metrics, cluster_parameters, counted, decision_signature,
     display_layout, evaluate, init_reference, layout, lexical_reference, load_json, make_reference, model_suite, propose,
     question_json, read_question, reference_signature, score, scoring_texts, validated, write_json,
 )
@@ -49,7 +49,11 @@ def supplied_class_count(documents):
 @lru_cache(maxsize=64)
 def saved_class_count(document_snapshot):
     # Older workspaces lack the count. Their corpus snapshot is immutable.
-    return supplied_class_count(load_json(document_snapshot))
+    try:
+        return supplied_class_count(load_json(document_snapshot))
+    except FileNotFoundError:
+        # An older run can outlive an exported or moved dataset snapshot.
+        return 0
 
 
 @dataclass
@@ -653,8 +657,9 @@ class Studio:
                     completed_frame=self.state(key)["frames"][-1]
                     winding=(completed_frame.get("candidate_review") or {}).get("exploration") or {}
                     if winding.get("quiet_rounds",0)>=PATIENCE and index+1<count:
-                        message=(f"Paused after {index+1} of {count} rounds: "
-                                 f"no new validated distinctions kept for {PATIENCE} rounds.")
+                        message=self._round_summary(
+                            f"Paused after {index+1} of {count} rounds: no new validated distinctions kept "
+                            f"for {PATIENCE} rounds",completed_frame)
                         break
             status,msg="complete",message or "Ready"
         except Cancelled:
@@ -696,14 +701,14 @@ class Studio:
         # Do not send source titles or supplied labels to the title generator.
         scoring=scoring_texts(selected)
         prompt_docs={i:dict(text=t) for i,t in zip(rows,scoring,strict=True)}
-        progress("Summarizing cluster answers")
+        progress(f"Summarizing {counted(len(frame['bank']),'question')} across {counted(len(rows),'document')}")
         with np.load(path/frame["file"]) as matrix:
             profiles=summarizer.summarize(matrix["clusters"],matrix["features"],frame["bank"],selected,rows=rows)
         if not profiles:
             raise ValueError("This round has no assigned clusters to title.")
         with suite.cluster_title_session(api_key=self.credentials.key(suite.question.provider)) as generate:
             summarizer.title_profiles(profiles,prompt_docs,generate,
-                                      lambda done,total: progress("Titling clusters",done,total))
+                                      lambda done,total: progress(f"Titling {counted(total,'cluster')} · {done:,} complete",done,total))
         file=f"titles-{uuid4().hex}.json"
         write_json(path/file,{"signature":signature,"profiles":profiles})
         frames=[{**f,"title_failed":False,"titles":{"signature":signature,"file":file}} if f["number"]==frame["number"] else f
@@ -722,14 +727,15 @@ class Studio:
         phases=self._round_progress(action, first_round, pause_for_review, progress)
 
         if action=="titles":
-            phases.begin("titles","Preparing cluster titles")
+            frame=self._frame(state,body.get("round"))
+            phases.begin("titles",f"Preparing titles for {counted(frame['metrics'].get('clusters',0),'cluster')}")
             return self._title_clusters(key,body,progress,publish)
 
         docs=self.docs(key)
         if action=="baseline" or first_round:
             self._build_baseline(self.path(key),state,docs,body,options,phases,publish)
             if action=="baseline":
-                return None
+                return f"Baseline ready · {counted(len(self._frame(self.state(key))['selected']),'document')}"
             state=self.state(key)
             docs=self.docs(key)  # Applying filters can change how labels are read.
 
@@ -737,18 +743,18 @@ class Studio:
         if action=="display":
             return self._redraw_map(inputs,state,options,phases,publish)
 
-        if action=="cluster":
-            phases.begin("cluster","Preparing the analysis embedding")
-        else:
-            phases.begin("prepare","Preparing the analysis for discovery")
+        phase="cluster" if action=="cluster" else "prepare"
+        phases.begin(phase,f"Preparing analysis for {counted(len(inputs.frame['selected']),'document')}")
         inputs=self._prepare_analysis(inputs,state,action,options,phases,publish)
         if action=="cluster":
-            return None
+            return (f"Clustered {counted(len(inputs.frame['selected']),'document')} "
+                    f"· {counted(inputs.frame['metrics']['clusters'],'cluster')}")
 
         state=self.state(key)
         review, paused=self._prepare_review(state,inputs,docs,action,options,phases,publish)
         if paused:
-            return "Questions ready for review"
+            ready=sum(q["status"]=="ready" for q in review["questions"])
+            return f"Review {counted(len(review['questions']),'question')} · {ready:,} ready to use"
         questions=bank_selection(review["questions"],options["discovery"]["question_cap"])
         scorer=decision_signature(options["discovery"])
         unchanged=self._reuse_unchanged_map(state,inputs,options,review,questions,scorer,phases,publish)
@@ -756,7 +762,7 @@ class Studio:
             complete=f"Round {unchanged['number']} complete. No new validated distinctions kept; map unchanged"
             if unchanged["bank"]:
                 return self._finish_round(key,state,unchanged,options["discovery"],phases,publish,complete=complete)
-            return complete
+            return self._round_summary(complete,unchanged)
         frame=self._score_and_save_round(state,inputs,docs,options,review,questions,scorer,phases,publish)
         return self._finish_round(key,state,frame,options["discovery"],phases,publish)
 
@@ -773,11 +779,12 @@ class Studio:
     def _build_baseline(self, path, state, docs, body, opts, phases, publish):
         progress=phases.report
         filters=validated("filters",body.get("filters"))
-        phases.begin("baseline","Applying corpus filters")
+        phases.begin("baseline",f"Filtering {counted(len(docs),'document')}")
         docs,selection,summary=preview(docs,filters)
         if len(selection)<4:
             raise ValueError("At least four documents must remain after filtering.")
         supervised=filters["mode"]=="supervised"
+        progress(f"Building TF-IDF for {counted(len(selection),'included document')}")
         x=init_reference(path,docs,selection,summary["train"],supervised,filters["seed"])
         signature=reference_signature(opts["analysis"],opts["discovery"])
         embedded=None
@@ -792,7 +799,7 @@ class Studio:
                 api_key=self.credentials.key(suite.embedding.provider),
                 progress=lambda done,total: progress(embedding_phase,done,total),
             )
-        progress("Reducing each baseline block with SVD")
+        progress(f"Reducing the baseline for {counted(len(selection),'document')} with SVD")
         train=set(summary["train"])
         fit_rows=[j for j,i in enumerate(selection) if not supervised or i in train]
         z=make_reference(x,signature["components_per_block"],filters["seed"],fit_rows,embedded)
@@ -829,17 +836,19 @@ class Studio:
 
     @staticmethod
     def _redraw_map(inputs, state, opts, phases, publish):
-        phases.begin("map","Preparing the 2D view")
         prev=inputs.frame
+        documents=counted(len(prev["selected"]),"document")
+        phases.begin("map",f"Preparing the 2D view for {documents}")
         alpha=prev["options"]["analysis"].get("alpha",.4)
         visual=display_layout(blend(inputs.display_reference,inputs.features,alpha),
             opts["display"],inputs.seed,phases.report,
             labels=inputs.cluster_labels if prev["clustered"] else None,cluster_options=opts["cluster"])
-        phases.begin("save","Saving the 2D view")
+        phases.begin("save",f"Saving the 2D view for {documents}")
         file=f"view-{uuid4().hex}.npy"
         np.save(inputs.path/file,visual)
         publish(view={"number":prev["number"],"file":file},
                 options={**state.get("options",{}),"display":opts["display"]})
+        return f"2D view updated · {documents}"
 
     @staticmethod
     def _prepare_analysis(inputs, state, action, opts, phases, publish):
@@ -864,8 +873,6 @@ class Studio:
         if not analysis.shape[1] or opts["analysis"]!=prev["options"]["analysis"]:
             analysis=layout(blend(inputs.reference,inputs.features,opts["analysis"]["alpha"]),
                             opts["analysis"],opts["analysis"]["n_components"],inputs.seed,progress)
-        progress({"mst":"Cutting the minimum spanning tree","density_tree":"Building the density tree",
-                  "hdbscan":"Running HDBSCAN"}[opts["cluster"]["algorithm"]])
         labels=cluster(analysis,opts["cluster"],progress=progress)
         file=f"frame-{uuid4().hex}.npz"
         atomic_npz(inputs.path/file,display=inputs.display,analysis=analysis,features=inputs.features,clusters=labels)
@@ -894,7 +901,11 @@ class Studio:
                          and {"tier":"fast","scorer":scorer,**review.get("context",context)}==context)
         if action=="round" and not matching_review:
             raise ValueError("Choose Next to prepare questions with the current settings.")
-        phases.begin("questions","Reusing reviewed questions" if matching_review else "Preparing the question bank")
+        question_count=len(review["questions"]) if matching_review else len(prev["bank"])
+        group_count=prev["metrics"].get("clusters",0)
+        message=(f"Reusing {counted(question_count,'reviewed question')}" if matching_review else
+                 f"Preparing the bank · {counted(question_count,'existing question')} · {counted(group_count,'cluster')}")
+        phases.begin("questions",message)
         if not matching_review:
             args=(inputs.path,prev,docs,opts,state["filters"]["mode"],state["audit"],
                   phases.report,self.credentials.key,self.cache_path(state))
@@ -906,7 +917,7 @@ class Studio:
             publish(review=review,options=opts,next_questions={})
             if discovery["review_questions"]:
                 phases.pause_at("questions")
-                phases.begin("questions","Questions ready for review")
+                phases.begin("questions",f"Reviewing {counted(len(review['questions']),'question')}")
                 return review, True
         return review, False
 
@@ -932,7 +943,7 @@ class Studio:
         same_scorer=prev.get("scorer",scorer if old_profile!="openai" else None)==scorer
         if set(by_id)!=old_set or prev["options"]!=opts or (old_ids and not same_scorer):
             return None
-        phases.begin("save","Saving discovery results")
+        phases.begin("save",f"Saving results for {counted(len(prev['selected']),'document')} · {counted(len(old_ids),'question')}")
         frame={**prev,"number":prev["number"]+1,"options":opts,"bank":[by_id[i] for i in old_ids],
                "candidate_review":review,"metrics":{**prev["metrics"],"exploration":audit}}
         frame.pop("source_file",None)
@@ -943,7 +954,9 @@ class Studio:
         prev, seed=inputs.frame, inputs.seed
         discovery=opts["discovery"]
         progress=phases.report
-        phases.begin("score","Preparing to score documents")
+        documents=counted(len(prev["selected"]),"document")
+        question_count=counted(len(questions),"question")
+        phases.begin("score",f"Preparing to score {question_count} × {documents}")
         if not questions:
             raise ValueError("No questions ready. Promote a candidate or propose a new bank.")
         suite=model_suite(discovery)
@@ -951,17 +964,18 @@ class Studio:
         bank=[read_question(q) for q in questions]
         texts=scoring_texts([docs[i] for i in prev["selected"]])
         scores=score(suite,texts,bank,self.cache_path(state),opts["discovery"]["workers"],progress,key=key_value)
-        phases.begin("cluster","Building the updated analysis embedding")
+        phases.begin("cluster",f"Updating the analysis embedding for {documents}")
         features=feature_matrix(scores)
         layout_matrix=blend(inputs.reference,features,opts["analysis"]["alpha"])
         analysis=layout(layout_matrix,opts["analysis"],opts["analysis"]["n_components"],seed,progress)
-        progress("Updating clusters")
         labels=cluster(analysis,opts["cluster"],progress=progress)
-        phases.begin("map","Building the updated 2D view")
-        visual=display_layout(blend(inputs.display_reference,features,opts["analysis"]["alpha"]),opts["display"],seed,progress,labels=labels)
-        phases.begin("save","Updating evaluation and saving the round")
         metrics=cluster_metrics(labels,inputs.cluster_labels)
+        clusters=counted(metrics["clusters"],"cluster")
+        phases.begin("map",f"Building the 2D view · {documents} · {clusters}")
+        visual=display_layout(blend(inputs.display_reference,features,opts["analysis"]["alpha"]),opts["display"],seed,progress,labels=labels)
+        phases.begin("save",f"Saving the round · {documents} · {clusters} · {question_count}")
         if state["filters"]["mode"]=="supervised":
+            progress(f"Evaluating {counted(len(prev['test']),'held-out document')} with {question_count}")
             metrics["evaluation"]=evaluate(inputs.lexical,features,docs,prev,hybrid=inputs.reference if state.get("reference",{}).get("kind")=="hybrid" else None)
         if "exploration" in review:
             metrics["exploration"]=review["exploration"]
@@ -984,11 +998,17 @@ class Studio:
         publish(frames=state["frames"]+[frame],review=None,planning=None,options=opts,view=None)
         return frame
 
+    @staticmethod
+    def _round_summary(message,frame):
+        return (f"{message} · {counted(len(frame['selected']),'document')} "
+                f"· {counted(frame['metrics'].get('clusters',0),'cluster')} "
+                f"· {counted(len(frame['bank']),'question')}")
+
     def _finish_round(self, key, state, frame, discovery, phases, publish, *, complete=None):
-        complete=complete or f"Round {frame['number']} complete"
+        complete=self._round_summary(complete or f"Round {frame['number']} complete",frame)
         if not frame["metrics"]["clusters"]:
-            return f"{complete}. No clusters to title."
-        phases.begin("titles","Preparing cluster titles")
+            return complete
+        phases.begin("titles",f"Preparing titles for {counted(frame['metrics']['clusters'],'cluster')}")
         try:
             self._title_clusters(key,{"round":frame["number"],"discovery":discovery},phases.report,publish)
         except Cancelled:
