@@ -104,6 +104,12 @@ def test_setup_selectors_match_browse(studio_browser,width):
     assert tier["width"]==pytest.approx(previous["width"])
     page.locator("#tier").select_option("accurate")
     assert "embeddinggemma-2:740m" in page.locator("#model-note").inner_text()
+    model,=boxes("model-note")
+    panel=page.locator(".setup-model-summary").bounding_box()
+    assert model["width"]<panel["width"]
+    assert model["x"]+model["width"]/2==pytest.approx(panel["x"]+panel["width"]/2,abs=1)
+    assert panel["x"]==pytest.approx(location["x"])
+    assert panel["x"]+panel["width"]==pytest.approx(tier["x"]+tier["width"])
     assert page.locator(".setup-model-summary").evaluate("(el) => getComputedStyle(el).backgroundColor")=="rgb(241, 243, 245)"
     page.locator("#run-location").select_option("online")
     page.locator("#api-credentials summary").click()
@@ -193,7 +199,14 @@ def test_browse_then_choose_what_to_do_with_selected_dataset(studio_browser,tmp_
     assert page.locator("#setup").is_visible()
     assert page.locator("#studio").is_hidden()
     background="(el) => getComputedStyle(el).backgroundColor"
-    assert page.locator("#resume-note").evaluate(background)==page.locator(".setup-model-summary").evaluate(background)
+    note=page.locator("#resume-note")
+    assert note.evaluate(background)==page.locator(".setup-model-summary").evaluate(background)
+    assert note.evaluate("""el => {
+        const range=document.createRange();
+        range.selectNodeContents(el);
+        const copy=range.getBoundingClientRect(), box=el.getBoundingClientRect();
+        return Math.abs(copy.x+copy.width/2-box.x-box.width/2)<1;
+    }""")
     page.wait_for_function("!document.getElementById('workspace').disabled")
     options=page.locator("#workspace option").evaluate_all("(options) => options.map(o => o.value)")
     assert options==["","new-run",another["id"],old["id"]]
