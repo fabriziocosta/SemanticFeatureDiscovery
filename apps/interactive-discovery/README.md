@@ -14,6 +14,8 @@ python apps/interactive-discovery/server.py
 
 Open **http://127.0.0.1:8765**. The first two commands install the app's dependencies if needed; Ollama is only needed when you choose the local profile and run discovery. Use `--port` to select a different port. To open a dataset at startup, append `--dataset /path/to/dataset` and open the URL printed by the server.
 
+On macOS, after installing the dependencies, run `python apps/interactive-discovery/macos_launcher.py` with that same Python. This installs **Semantic Studio.app** on your Desktop. Double-click it to start Studio if it is not already running and open Safari. The launcher keeps the Python environment and repository paths used at installation. It does not start Studio at login or restart an active run. Startup logs for launcher-started servers are under `~/Library/Logs/SemanticStudio/`.
+
 Optional example archives can be prepared separately with the [dataset tools](../../datasets/README.md). The app has no dataset-specific buttons or adapters.
 
 ## Workflow
