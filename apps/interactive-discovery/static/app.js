@@ -26,7 +26,26 @@ async function get(path, data) {
   if(!r.ok)throw Error(body.error ?? r.statusText);
   return body;
 }
-const api = path => `/api/workspaces/${key}${path?'/'+path:''}`;
+const api = (path, workspace=key) => `/api/workspaces/${workspace}${path?'/'+path:''}`;
+
+// Selection intent and workspace identity are separate: a pending open can
+// be superseded, and reopening the same ID still creates a new UI session.
+let selectionIntent=0, workspaceSession=0, refreshRequest=0;
+const isCurrentWorkspace=session=>session===workspaceSession;
+function activateWorkspace(next){
+  clearTimeout(timer);
+  workspaceSession++;
+  key=next.id;state=next;
+  localStorage.setItem('sfd-workspace',key);
+}
+async function workspaceResult(path,data,session=workspaceSession){
+  try{
+    const result=await get(api(path),data);
+    return isCurrentWorkspace(session)?result:undefined;
+  }catch(error){
+    if(isCurrentWorkspace(session))throw error;
+  }
+}
 const notify = (text,error=false) => { $('notice').textContent=text; $('notice').hidden=!text; $('notice').classList.toggle('error',error); };
 function action(id,fn){$(id).addEventListener('click',()=>Promise.resolve().then(fn).catch(e=>notify(e.message,true)));}
 function field(section,k,value){
@@ -161,21 +180,25 @@ function initControls(s){
   if(chosen.profile!==saved.profile||chosen.tier!==(saved.tier??'fast'))
     $('discovery-workers').value=config.workers[chosen.profile][chosen.tier];
 }
-async function selectWorkspace(id, initial=null){
-  if(!id)return;
-  const next=initial??await get(`/api/workspaces/${id}`);
-  key=id;
-  localStorage.setItem('sfd-workspace',key);
-  state=next;
-  clearDocument();clusterByRound.clear();viewNumber=null;compareNumber=null;
+async function selectWorkspace(id, initial=null, intent=++selectionIntent){
+  if(!id)return false;
+  let next;
+  try{next=initial??await get(api('',id));}
+  catch(error){if(intent===selectionIntent)throw error;return false;}
+  if(intent!==selectionIntent)return false;
+  activateWorkspace(next);
+  const session=workspaceSession;
+  resetWorkspaceViews();
   showWorkspace();
   $('dataset').textContent=`${state.name} · ${state.count} documents`;
   $('preview-result').replaceChildren();$('questions').replaceChildren();
   $('bank-card').open=!state.frames.length||Boolean(state.review);
   if(state.summary)renderPreview(state.summary);
-  initControls(state); await loadWorkspaces();
+  initControls(state);await loadWorkspaces();
+  if(!isCurrentWorkspace(session)||intent!==selectionIntent)return false;
   notify(state.warnings.length?state.warnings.join(' · '):state.job.phase?'':'Workspace ready.');
   await refresh(true);
+  return isCurrentWorkspace(session)&&intent===selectionIntent;
 }
 function renderPreview(p){
   const dst=$('preview-result');
@@ -478,7 +501,7 @@ function openQuestionEditor(q=null){
 async function rewriteDraft(){
   const text=$('edit-text').value.trim(), decision_rule=$('edit-rule').value;
   if(!text){editorNote('Write a draft question first.',true);return;}
-  const opening=editorVersion,workspace=key, discovery=readForm('discovery');
+  const opening=editorVersion,session=workspaceSession, discovery=readForm('discovery');
   if(discovery.profile!=='ollama'&&!discovery.allow_hosted){
     editorNote('Allow online model calls in Setup before rewriting.',true);return;
   }
@@ -486,28 +509,31 @@ async function rewriteDraft(){
   editorNote('Rewriting with the selected model…');
   try{
     const proposal=await get(api('rewrite-question'),{text,decision_rule,discovery});
-    if(opening!==editorVersion||key!==workspace||!$('editor').open)return;
+    if(opening!==editorVersion||!isCurrentWorkspace(session)||!$('editor').open)return;
     if($('edit-text').value.trim()!==text||$('edit-rule').value!==decision_rule){
       editorNote('Your draft changed while rewriting. Run it again to use the latest version.');return;
     }
     $('edit-text').value=proposal.text;$('edit-rule').value=proposal.decision_rule;
     editorNote('Review the suggested wording before saving.');
   }catch(e){
-    if(opening===editorVersion&&key===workspace)editorNote(e.message,true);
+    if(opening===editorVersion&&isCurrentWorkspace(session))editorNote(e.message,true);
   }finally{
-    if(opening===editorVersion&&key===workspace){$('edit-rewrite').disabled=false;$('edit-save').disabled=false;}
+    if(opening===editorVersion&&isCurrentWorkspace(session)){$('edit-rewrite').disabled=false;$('edit-save').disabled=false;}
   }
 }
 async function reviewAction(id,action,extra={}){
   if(savingQuestion)throw Error('Wait for the current question change to save.');
-  const workspace=key;
+  const session=workspaceSession;
   savingQuestion=true;$('advance').disabled=true;
   try{
-    const updated=await get(api('review'),{id,action,...extra});
-    if(key===workspace){state=updated;$('estimate-result').textContent='';}
+    const updated=await workspaceResult('review',{id,action,...extra},session);
+    if(!isCurrentWorkspace(session))return;
+    // A GET that started before the edit must not undo the new state.
+    refreshRequest++;
+    state=updated;$('estimate-result').textContent='';
   }finally{
     savingQuestion=false;
-    if(key===workspace)renderState();
+    if(state)renderState();
   }
 }
 function pinReader(pinned){
@@ -574,7 +600,7 @@ async function loadDocument(row,num){
   const token=++hoverToken;
   let item;
   try{item=await get(api(`doc?row=${row}&round=${num}`));}
-  catch(error){if(token===hoverToken)readerDocument=null;throw error;}
+  catch(error){if(token!==hoverToken)return;readerDocument=null;throw error;}
   if(token!==hoverToken)return;
   $('reader-empty').hidden=true;
   readerPoint={row,num};renderReaderCluster();
@@ -688,7 +714,7 @@ function applyMarkerOutline(){
       Plotly.restyle(plot,{'marker.line':line}).catch(e=>notify(e.message,true));
   }
 }
-function draw(id,frame,showTitle=false){
+function draw(id,frame,showTitle,isCurrent){
   const ui=$(id), groups=new Map();
   const kind=$('colors').value, byCluster=kind==='cluster'&&frame.clustered;
   const palette=palettes[$('color-palette').value]??palettes.studio;
@@ -730,13 +756,15 @@ function draw(id,frame,showTitle=false){
     xaxis:{zeroline:false,showgrid:false,showticklabels:false,constrain:'range'},yaxis:{zeroline:false,showgrid:false,showticklabels:false,scaleanchor:'x',scaleratio:1},
     showlegend:false,hovermode:'closest',uirevision:`${key}/${frame.number}`},
     {responsive:true,displaylogo:false}).then(()=>{
+    if(!isCurrent())return;
     if(ui.removeAllListeners)for(const name of ['plotly_hover','plotly_click'])
       ui.removeAllListeners(name);
     ui.on('plotly_hover',evt=>{
-      if(readerPinned)return;
+      if(!isCurrent()||readerPinned)return;
       loadDocument(evt.points[0].customdata,frame.number).catch(()=>{});
     });
     ui.on('plotly_click',evt=>{
+      if(!isCurrent())return;
       const point=evt.points[0], event=evt.event;
       if(point?.customdata===undefined)return;
       // ScatterGL can emit a click for the last hovered dot even in empty space.
@@ -752,7 +780,7 @@ function draw(id,frame,showTitle=false){
       pinReader(true);
       revealDocument(point.customdata,frame.number);
     });
-  });
+  }).catch(error=>{if(isCurrent())notify(error.message,true);});
 }
 function renderMetrics(m={}){
   const dst=$('metrics');dst.replaceChildren();
@@ -827,47 +855,76 @@ function renderClusterProfiles(frame){
   }));
 }
 let mapRequestId=0;
+function resetWorkspaceViews(){
+  clearDocument();
+  clusterByRound.clear();
+  evidenceDocuments=null;
+  viewNumber=null;compareNumber=null;
+  clearMaps();
+}
+function clearMaps(){
+  mapRequestId++;
+  for(const id of ['plot','comparison']){
+    if($(id).data)Plotly.purge($(id));
+    $(id).replaceChildren();
+    mapLegend(id,[],null,'');
+  }
+  $('comparison').hidden=$('comparison-pane').hidden=true;
+  renderMetrics();renderClusterProfiles();
+}
 async function renderMaps(){
-  const request=++mapRequestId;
-  const latest=state.frames.at(-1);
-  if(!latest){if($('plot').data)Plotly.purge($('plot'));$('plot').replaceChildren();mapLegend('plot',[],null,'');$('comparison').hidden=$('comparison-pane').hidden=true;renderMetrics();renderClusterProfiles();return;}
-  const workspace=key;
-  const frame=await get(api(`view?round=${viewNumber}`));
-  if(request!==mapRequestId||workspace!==key)return;
+  if(!state.frames.length){clearMaps();return;}
+  const workspace=key, session=workspaceSession, request=++mapRequestId;
+  const current=()=>request===mapRequestId&&isCurrentWorkspace(session);
+  const loadMap=async round=>{
+    try{return await workspaceResult(`view?round=${round}`,undefined,session);}
+    catch(error){if(current())throw error;}
+  };
+  const frame=await loadMap(viewNumber);
+  if(!frame||!current())return;
   evidenceDocuments={workspace,ids:new Map(frame.points.map(p=>[p.row,p.id]))};
   $('questions').querySelectorAll('[data-evidence-row]').forEach(labelEvidenceLink);
-  $('comparison').hidden=$('comparison-pane').hidden=compareNumber===null||compareNumber===viewNumber;
-  draw('plot',frame,!$('comparison').hidden);renderMetrics(frame.metrics);renderClusterProfiles(frame);
-  if(!$('comparison').hidden){
-    const compare=await get(api(`view?round=${compareNumber}`));
-    if(request===mapRequestId)draw('comparison',compare,true);
+  const showCompare=compareNumber!==null&&compareNumber!==viewNumber;
+  $('comparison').hidden=$('comparison-pane').hidden=!showCompare;
+  draw('plot',frame,showCompare,current);
+  renderMetrics(frame.metrics);renderClusterProfiles(frame);
+  if(showCompare){
+    const compare=await loadMap(compareNumber);
+    if(compare&&current())draw('comparison',compare,true,current);
   }
 }
 async function refresh(redraw=false){
   clearTimeout(timer);
   if(!key)return;
-  const previous=state?.frames?.at(-1)?.file;
+  const session=workspaceSession, request=++refreshRequest;
+  const current=()=>isCurrentWorkspace(session)&&request===refreshRequest;
+  const previous=state?.frames?.at(-1);
   const lastView=state?.view?.file;
   const titleFiles=()=>[viewNumber,compareNumber].map(n=>state?.frames.find(f=>f.number===n)?.titles?.file??'').join('|');
   const previousTitles=titleFiles();
   const hadSummary=Boolean(state?.summary);
-  state=await get(api(''));
+  let snapshot;
+  try{snapshot=await workspaceResult('',undefined,session);}
+  catch(error){if(current())throw error;return;}
+  if(!current())return;
+  state=snapshot;
   if(state.summary&&!hadSummary)renderPreview(state.summary);
   else if(!state.summary&&['baseline','advance'].includes(state.job.action)&&['failed','cancelled','interrupted'].includes(state.job.status))
     $('preview-result').replaceChildren(el('p',state.job.phase));
   const latest=state.frames.at(-1);
-  const mapChanged=redraw||latest?.file!==previous||state.view?.file!==lastView;
+  const mapChanged=redraw||latest?.file!==previous?.file||latest?.number!==previous?.number||state.view?.file!==lastView;
   if(mapChanged){
     viewNumber=latest?.number??null;if(compareNumber===viewNumber)compareNumber=null;
   }
   if(mapChanged||titleFiles()!==previousTitles)await renderMaps();
+  if(!current())return;
   renderState();
   if(['running','cancelling'].includes(state.job.status))
-    timer=setTimeout(()=>refresh().catch(e=>notify(e.message,true)),1000);
+    timer=setTimeout(()=>{if(current())refresh().catch(e=>{if(isCurrentWorkspace(session))notify(e.message,true);});},1000);
 }
 async function start(name){
   if(!key||startingJob||['running','cancelling'].includes(state.job.status))return;
-  const old=key, body=payload();
+  const old=key, session=workspaceSession, body=payload();
   if(name==='advance'){
     if(!$('analysis-alpha').checkValidity())throw Error('Choose a question weight between 0 and 1.');
     const input=$('round-count');
@@ -886,13 +943,19 @@ async function start(name){
   renderJob({action:name,phase:'Starting…',round_count:batch?.count??body.round_count,
              round_index:(batch?.completed??0)+1},true);
   let result;
-  try{result=await get(api(name),body);}
-  catch(e){startingJob=false;if(key===old)renderState();throw e;}
+  try{result=await workspaceResult(name,body,session);}
+  catch(e){startingJob=false;renderState();throw e;}
   startingJob=false;
-  if(key!==old){if(state)renderState();return;}
+  if(!result||!isCurrentWorkspace(session)){if(state)renderState();return;}
   renderJob(result.job);
   if(name==='advance'&&(!state.frames.length||result.id!==old))$('preview-result').replaceChildren(el('p','Applying filters to the new baseline…'));
-  if(result.id!==old){key=result.id;localStorage.setItem('sfd-workspace',key);state=result;await loadWorkspaces();}
+  if(result.id!==old){
+    activateWorkspace(result);
+    resetWorkspaceViews();
+    const nextSession=workspaceSession;
+    await loadWorkspaces();
+    if(!isCurrentWorkspace(nextSession))return;
+  }
   if(name==='advance'&&result.id!==old)notify('New baseline started. Your previous run is still saved.');
   await refresh(name!=='titles');
 }
@@ -933,13 +996,14 @@ async function usePickedDataset(path){
   if(!path||browse.disabled)return;
   $('dataset-picker').close();
   browse.disabled=true;
+  const intent=++selectionIntent;
   try{
     notify('Checking the dataset and its saved results…');
     const {workspace,reused}=await get('/api/dataset',{path});
-    await selectWorkspace(workspace.id,workspace);
+    if(!await selectWorkspace(workspace.id,workspace,intent))return;
     const message=reused?'Opened existing dataset workspace.':'Opened dataset. Advance a round to begin.';
     notify([message,...workspace.warnings].join(' · '));
-  }finally{browse.disabled=false;}
+  }catch(error){if(intent===selectionIntent)throw error;}finally{browse.disabled=false;}
 }
 async function browseDataset(path){
   const token=++pickerToken;
@@ -1031,7 +1095,10 @@ async function init(){
   $('document-limit-mode').onchange=applyDocumentLimit;
   $('workspace').onchange=()=>selectWorkspace($('workspace').value).catch(e=>notify(e.message,true));
   action('open-setup',showSetup);
-  action('resume-workspace',()=>key===savedWorkspace?.id?showWorkspace({resume:true}):selectWorkspace(savedWorkspace?.id));
+  action('resume-workspace',()=>{
+    if(key===savedWorkspace?.id){selectionIntent++;showWorkspace({resume:true});return;}
+    return selectWorkspace(savedWorkspace?.id);
+  });
   $('run-location').onchange=()=>changeModel(true);
   $('online-provider').onchange=()=>changeModel(true);
   $('tier').onchange=()=>changeModel(false);
@@ -1065,11 +1132,18 @@ async function init(){
     credentials=await get('/api/credentials',{provider,source:'environment',clear:true});
     renderCredentials();notify('Session key cleared.');
   });
-  action('estimate',async()=>{const e=await get(api('estimate'),readForm('discovery'));$('estimate-result').textContent=`${e.cached} cached · ${e.new} new pairs across ${e.unique_inputs} unique texts.`;});
-  action('preview',async()=>renderPreview(await get(api('preview'),readForm('filters'))));
-  action('reset',async()=>{copyForm('filters',config.defaults.filters);renderPreview(await get(api('preview'),readForm('filters')));});
+  action('estimate',async()=>{
+    const e=await workspaceResult('estimate',readForm('discovery'));
+    if(e)$('estimate-result').textContent=`${e.cached} cached · ${e.new} new pairs across ${e.unique_inputs} unique texts.`;
+  });
+  const previewFilters=async()=>{
+    const result=await workspaceResult('preview',readForm('filters'));
+    if(result)renderPreview(result);
+  };
+  action('preview',previewFilters);
+  action('reset',()=>{copyForm('filters',config.defaults.filters);return previewFilters();});
   for(const cmd of ['advance','display','titles'])action(cmd,()=>start(cmd));
-  action('cancel',async()=>{await get(api('cancel'),{});await refresh(false);});
+  action('cancel',async()=>{if(await workspaceResult('cancel',{}))await refresh(false);});
   const outline=localStorage.getItem('sfd-marker-outline');
   if(['none','white','black'].includes(outline))$('marker-outline').value=outline;
   $('marker-outline').addEventListener('change',applyMarkerOutline);
