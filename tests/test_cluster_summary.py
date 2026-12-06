@@ -42,3 +42,44 @@ def test_duplicate_documents_and_all_missing_answers():
     assert profile["questions"][0]["yes"] is None
     assert profile["questions"][0]["missing"]==3
     assert profile["questions"][0]["direction"]=="insufficient"
+
+
+def test_round_titling_uses_contrast_retries_and_abstains_on_duplicate():
+    docs=[{"id":str(i),"text":f"Example text {i}"} for i in range(6)]
+    questions=[Question("Are animals the main characters?","Look for animal protagonists."),
+               Question("Is a trial depicted?","Find a trial.")]
+    features=np.array([[1,.9,.1,.08],[1,.9,.1,.08],[1,.1,.1,.02],[1,.1,.1,.02],[1,.2,.1,.04],[1,.2,.1,.04]])
+    builder=ClusterSummarizer(representatives=1)
+    profiles=builder.summarize([0,0,1,1,2,2],features,questions,docs)
+    suggestions=iter(["Animals as Heroes","Animals as Heroes!","Human Choices",
+                      "HUMAN CHOICES.","Animals as Heroes"])
+    seen=[]
+    updates=[]
+    def generate(evidence):
+        seen.append(evidence)
+        return next(suggestions)
+    builder.title_profiles(profiles,dict(enumerate(docs)),generate,lambda done,total:updates.append((done,total)))
+    assert [p["title"] for p in profiles]==["Animals as Heroes","Human Choices",""]
+    assert [p["title_status"] for p in profiles]==["named","named","not_distinct"]
+    assert seen[0]["differences_vs_other_clusters"]==[{
+        "question":"Are animals the main characters?",
+        "cluster_yes_when_assessable":.9,
+        "comparison_yes_when_assessable":.15,
+    }]
+    assert seen[1]["titles_already_used"]==["Animals as Heroes"]
+    assert seen[2]["rejected_title"]=="Animals as Heroes"
+    assert seen[2]["conflicting_cluster_examples"]==["Example text 0"]
+    assert seen[2]["differences_vs_conflicting_cluster"][0]["comparison_yes_when_assessable"]==.9
+    assert updates==[(0,3),(1,3),(2,3),(3,3)]
+
+
+def test_title_round_allows_explicit_abstention_for_single_cluster():
+    builder=ClusterSummarizer()
+    docs=[{"text":"A short story"}]
+    profiles=builder.summarize([0],[[1,.9]],[Question("Is it a story?","Look for a narrative.")],docs)
+    def abstain(evidence):
+        assert evidence["differences_vs_other_clusters"]==[]
+        return ""
+    builder.title_profiles(profiles,{0:docs[0]},abstain,lambda *_:None)
+    assert profiles[0]["title"]==""
+    assert profiles[0]["title_status"]=="not_distinct"

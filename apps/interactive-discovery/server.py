@@ -668,7 +668,7 @@ class Studio:
         suite=model_suite(discovery)
         path=self.path(key)
         signature={"representation":frame["file"],"representatives":summarizer.representatives,
-                   "provider":suite.question.provider,"model":suite.question_model,"version":1}
+                   "provider":suite.question.provider,"model":suite.question_model,"version":2}
         saved=frame.get("titles")
         if saved and saved["signature"]==signature and (path/saved["file"]).is_file():
             return f"Cluster titles already saved for round {frame['number']}."
@@ -684,10 +684,8 @@ class Studio:
         if not profiles:
             raise ValueError("This round has no assigned clusters to title.")
         with suite.cluster_title_session(api_key=self.credentials.key(suite.question.provider)) as generate:
-            for j,profile in enumerate(profiles):
-                progress("Titling clusters",j,len(profiles))
-                profile["title"]=generate(summarizer.title_evidence(profile,prompt_docs))
-        progress("Titling clusters",len(profiles),len(profiles))
+            summarizer.title_profiles(profiles,prompt_docs,generate,
+                                      lambda done,total: progress("Titling clusters",done,total))
         file=f"titles-{uuid4().hex}.json"
         write_json(path/file,{"signature":signature,"profiles":profiles})
         frames=[{**f,"title_failed":False,"titles":{"signature":signature,"file":file}} if f["number"]==frame["number"] else f
@@ -737,7 +735,10 @@ class Studio:
         scorer=decision_signature(options["discovery"])
         unchanged=self._reuse_unchanged_map(state,inputs,options,review,questions,scorer,phases,publish)
         if unchanged:
-            return unchanged
+            complete=f"Round {unchanged['number']} complete. No new validated distinctions kept; map unchanged"
+            if unchanged["bank"]:
+                return self._finish_round(key,state,unchanged,options["discovery"],phases,publish,complete=complete)
+            return complete
         frame=self._score_and_save_round(state,inputs,docs,options,review,questions,scorer,phases,publish)
         return self._finish_round(key,state,frame,options["discovery"],phases,publish)
 
@@ -918,7 +919,7 @@ class Studio:
                "candidate_review":review,"metrics":{**prev["metrics"],"exploration":audit}}
         frame.pop("source_file",None)
         publish(frames=state["frames"]+[frame],review=None,planning=None,options=opts,view=None)
-        return f"Round {frame['number']} complete. No new validated distinctions kept; map unchanged."
+        return frame
 
     def _score_and_save_round(self, state, inputs, docs, opts, review, questions, scorer, phases, publish):
         prev, seed=inputs.frame, inputs.seed
@@ -965,8 +966,8 @@ class Studio:
         publish(frames=state["frames"]+[frame],review=None,planning=None,options=opts,view=None)
         return frame
 
-    def _finish_round(self, key, state, frame, discovery, phases, publish):
-        complete=f"Round {frame['number']} complete"
+    def _finish_round(self, key, state, frame, discovery, phases, publish, *, complete=None):
+        complete=complete or f"Round {frame['number']} complete"
         if not frame["metrics"]["clusters"]:
             return f"{complete}. No clusters to title."
         phases.begin("titles","Preparing cluster titles")

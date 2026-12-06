@@ -845,7 +845,8 @@ function renderClusterProfiles(frame){
   target.replaceChildren(...profiles.map(profile=>{
     const card=el('details');card.className='cluster-profile';card.dataset.cluster=profile.cluster;
     card.open=open.has(card.dataset.cluster);
-    const title=el('span',`Cluster ${profile.cluster+1}: ${profile.title}`), size=el('small',`${profile.size} documents`);
+    const description=profile.title||(profile.title_status==='not_distinct'?'No distinct title found':'');
+    const title=el('span',`Cluster ${profile.cluster+1}${description?': '+description:''}`), size=el('small',`${profile.size} documents`);
     title.dataset.icon='collection';
     const head=el('summary');head.append(title,size);card.append(head);
     if(profile.representatives.length){
