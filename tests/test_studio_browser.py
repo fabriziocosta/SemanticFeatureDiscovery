@@ -317,3 +317,34 @@ def test_progress_info_explains_live_round_phase_and_step(studio_browser,width):
     page.keyboard.press("Escape")
     assert dialog.is_hidden()
     assert info.evaluate("el => document.activeElement === el")
+
+
+def test_class_question_dialog_uses_requested_count(studio_browser):
+    page,studio,url=studio_browser
+    run=studio.new("Labeled corpus",[{"text":"A short document.","label":c} for c in ("A","B")],[])
+    page.goto(f"{url}/?workspace={run['id']}")
+    button=page.locator("#seed-class-questions")
+    button.click()
+    dialog=page.get_by_role("dialog",name="Add questions for classes")
+    count=dialog.get_by_role("spinbutton",name="Questions per class")
+    assert count.input_value()=="3"
+    count.fill("2")
+    page.route("**/class-questions",lambda route:route.fulfill(json=run,status=202))
+    with page.expect_request(lambda r:r.url.endswith("/class-questions")) as request:
+        dialog.get_by_role("button",name="Generate questions").click()
+    assert request.value.post_data_json["questions_per_class"]==2
+    assert dialog.is_hidden()
+
+
+def test_document_length_histogram_has_quantitative_axes(studio_browser):
+    page,_,url=studio_browser
+    page.goto(url)
+    page.evaluate("renderLengthHistogram([1, 3, 5, 16, 16, 16])")
+    chart=page.locator("#length-chart")
+    assert "Documents" in chart.text_content()
+    assert "Words per document" in chart.text_content()
+    assert page.locator("#histogram-peak").text_content()=="3"
+    assert page.locator("#histogram-max").text_content()=="32"
+    assert page.locator("#histogram > span").nth(8).get_attribute("title")=="16–17 words: 3 documents"
+    page.evaluate("renderLengthHistogram([])")
+    assert chart.get_attribute("hidden") is not None

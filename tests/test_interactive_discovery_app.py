@@ -788,3 +788,57 @@ def test_seed_question_is_used_in_first_round_without_eligible_packets(tmp_path,
     frame=s["frames"][-1]
     assert frame["number"]==1 and frame["bank"][0]["id"]==seed
     assert frame["options"]["analysis"]["alpha"]==.9
+
+
+@pytest.mark.parametrize("review_pending",[False,True])
+def test_class_questions_use_training_contrasts_and_preserve_maps(tmp_path,modules,monkeypatch,review_pending):
+    _,engine,server,_=modules
+    from semantic_feature_discovery import ModelChoice
+    from semantic_feature_discovery.models import Question
+    studio=server.Studio(tmp_path/"studio")
+    docs=[dict(id=f"{c}-{n}",title=c,label=c,split=split,words=4,text=f"Central words about {c} {split}.")
+          for c in ("trains","rockets") for n,split in enumerate(("train","train","test"))]
+    state=studio.new("Labeled corpus",docs,[])
+    key=state["id"]
+    seen=[]
+    class Suite:
+        question=ModelChoice("ollama","fake")
+        @contextmanager
+        def question_session(self,**_):
+            def generate(examples,*,limit,mode,allow_empty):
+                assert limit==2 and mode=="class_profile" and allow_empty
+                assert all(" test." not in e["text"] for e in examples)
+                yes=[e["id"] for e in examples if e["role"]=="target"]
+                no=[e["id"] for e in examples if e["role"]=="contrast"]
+                topic=next(e["label"] for e in examples if e["role"]=="target")
+                assert len(yes)==len(no)==2
+                seen.append(topic)
+                return [Question(f"Is {topic} central?","Only consider the main topic.",tuple(yes),tuple(no)),
+                        Question("Is the cited evidence reversed?","Bad citation.",tuple(no),tuple(yes))]
+            yield generate
+    monkeypatch.setattr(server,"model_suite",lambda _:Suite())
+    if review_pending:
+        frame=dict(number=0,selected=list(range(6)),train=[0,1,3,4],bank=[],
+                   file="frame-"+"a"*32+".npz")
+        state.update(frames=[frame],filters=engine.validated("filters"),
+                     review={"questions":[],"merges":[],"round":1})
+        server.write_json(studio.path(key)/"state.json",state)
+    def run():
+        studio.start(key,"class-questions",{"questions_per_class":2})
+        for _ in range(200):
+            result=studio.inspect(key)
+            if result["job"]["status"]!="running":
+                assert result["job"]["status"]=="complete",result["job"]
+                return result
+            time.sleep(.02)
+        pytest.fail("Class question generation did not finish.")
+    result=run()
+    assert seen==["rockets","trains"]
+    assert result["frames"]==state["frames"]
+    bank=result["review"]["questions"] if review_pending else list(result["next_questions"].values())
+    assert [q["target_class"] for q in bank]==["rockets","trains"]
+    assert all(q["origin"]=="class question" and q["status"]=="ready" for q in bank)
+    assert result["job"]["phase"]=="Added 2 class questions · 2 of 2 classes represented"
+    result=run()
+    assert result["job"]["phase"]=="Added 0 class questions · 0 of 2 classes represented"
+    assert len(result["audit"])==2

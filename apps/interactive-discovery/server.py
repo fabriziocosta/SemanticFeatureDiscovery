@@ -26,6 +26,7 @@ sys.path.insert(0,str(ROOT))
 import numpy as np
 from scipy import sparse
 
+from class_questions import class_question_packets, question_identity
 from credentials import CredentialStore
 from corpus import MAX_UPLOAD, preview, read_directory, read_tgz, read_zip
 from exploration import PATIENCE
@@ -289,7 +290,7 @@ class Studio:
             entries=[*last.get("bank",[]),*(source_state.get("review") or {}).get("questions",[]),
                      *source_state.get("next_questions",{}).values()]
             state["next_questions"]={q["id"]:q for q in entries
-                                      if q.get("origin") in {"manual question","manual edit"}}
+                                      if q.get("origin") in {"manual question","manual edit","class question"}}
             state["next_questions"]={i:q for i,q in state["next_questions"].items() if q["status"]=="ready"}
         if dataset_path:
             state.update(dataset_path=dataset_path,dataset_fingerprint=fingerprint)
@@ -555,7 +556,7 @@ class Studio:
 
     def start(self,key,action,body):
         path=self.path(key)
-        if action not in {"baseline","display","cluster","features","round","advance","titles"}:
+        if action not in {"baseline","display","cluster","features","round","advance","titles","class-questions"}:
             raise ValueError("Unknown action.")
         count=body.get("round_count",1) if action=="advance" else 1
         if type(count) is not int or not 1<=count<=20:
@@ -720,6 +721,57 @@ class Studio:
         publish(frames=frames)
         return f"Saved titles for {len(profiles)} clusters in round {frame['number']}."
 
+    def _add_class_questions(self,key,state,body,options,phases,publish):
+        limit=body.get("questions_per_class",3)
+        if type(limit) is not int or not 1<=limit<=8:
+            raise ValueError("Choose 1 to 8 questions per class.")
+        discovery=options["discovery"]
+        suite=model_suite(discovery)
+        docs=load_json(self.path(key)/"documents.json")
+        review=state.get("review")
+        frame=state["frames"][-1] if state["frames"] else {}
+        saved=state.get("filters")
+        filters=validated("filters",saved if review else body.get("filters",saved))
+        phases.begin("prepare",f"Finding labeled training examples in {counted(len(docs),'document')}")
+        if review:
+            docs=self.docs(key)
+            rows=frame["train"]
+        else:
+            docs,_,summary=preview(docs,filters)
+            rows=summary["train"]
+        packets=list(class_question_packets(docs,scoring_texts(docs),rows))
+        history=(frame.get("candidate_review") or {}).get("questions",[])
+        queued=dict(state.get("next_questions",{}))
+        bank=list(review["questions"]) if review else []
+        existing=[*frame.get("bank",[]),*history,*bank,*queued.values(),*state["audit"]]
+        seen={question_identity(q["text"]) for q in existing if q.get("text")}
+        entries=[]
+        represented=set()
+        count=len(packets)
+        phases.begin("questions",f"Preparing {counted(limit,'question')} per class · {counted(count,'class','classes')}")
+        with suite.question_session(api_key=self.credentials.key(suite.question.provider)) as generate:
+            for j,(name,examples) in enumerate(packets):
+                phases.report(f"Writing questions for class {j+1:,} of {count:,} · {counted(len(entries),'draft')} kept",j,count)
+                target={example["id"] for example in examples if example["role"]=="target"}
+                contrast={example["id"] for example in examples if example["role"]=="contrast"}
+                for q in generate(examples,limit=limit,mode="class_profile",allow_empty=True)[:limit]:
+                    identity=question_identity(q.text)
+                    if not identity or identity in seen or not q.yes_ids or not q.no_ids:
+                        continue
+                    if not set(q.yes_ids)<=target or not set(q.no_ids)<=contrast:
+                        continue
+                    seen.add(identity)
+                    represented.add(name)
+                    entries.append(question_json(q,status="ready",priority=2,pinned=False,
+                                                 origin="class question",target_class=name,utility=0.))
+        phases.report(f"Generated {counted(len(entries),'distinct draft')} from {counted(count,'class','classes')}",count,count)
+        if entries:
+            added={"review":{**review,"questions":bank+entries}} if review else {
+                "next_questions":{**queued,**{q["id"]:q for q in entries}}}
+            publish(**added,audit=[*state["audit"],*(dict(q,action="add",at=time.time()) for q in entries)])
+        return (f"Added {counted(len(entries),'class question')} · "
+                f"{len(represented):,} of {counted(count,'class','classes')} represented")
+
     def _perform(self, key, action, body, progress, publish):
         state=self.state(key)
         saved=state.get("options",{})
@@ -729,6 +781,9 @@ class Studio:
         pause_for_review=(options["discovery"]["review_questions"]
                           and not state["review"] and action!="round")
         phases=self._round_progress(action, first_round, pause_for_review, progress)
+
+        if action=="class-questions":
+            return self._add_class_questions(key,state,body,options,phases,publish)
 
         if action=="titles":
             frame=self._frame(state,body.get("round"))
@@ -773,7 +828,7 @@ class Studio:
     @staticmethod
     def _round_progress(action, first_round, pause_for_review, progress):
         stages={"baseline":["baseline"],"display":["map","save"],
-                "cluster":["cluster"],"titles":["titles"]}.get(action)
+                "cluster":["cluster"],"titles":["titles"],"class-questions":["prepare","questions"]}.get(action)
         if stages is None:
             stages=(["baseline"] if first_round else [])+["prepare","questions"]
             if not pause_for_review:
@@ -914,7 +969,7 @@ class Studio:
             args=(inputs.path,prev,docs,opts,state["filters"]["mode"],state["audit"],
                   phases.report,self.credentials.key,self.cache_path(state))
             choices={q["id"]:q for q in (review or {}).get("questions",[])
-                     if q.get("origin") in {"manual question","manual edit"}}
+                     if q.get("origin") in {"manual question","manual edit","class question"}}
             choices.update(state.get("next_questions",{}))
             review=propose(*args,choices=choices) if choices else propose(*args)
             review["context"]=context

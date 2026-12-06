@@ -115,6 +115,14 @@ def generate_questions(client, examples, *, limit=12, model=None, mode="supervis
             "misses. Do not name the classes or use headers, signatures, identifiers, or "
             "source labels as shortcuts."
         ),
+        "class_profile": (
+            "The examples with role target all belong to the one class to characterize. "
+            "Use the contrast examples from other classes to avoid questions that fit the whole corpus. "
+            "Identify recurring distinctions in the target class's main topics, methods, or purpose. "
+            "Write features that generally answer yes on target texts, and cite target IDs for yes "
+            "and contrast IDs for no. Do not mention dataset categories as labels, filenames, "
+            "headers, signatures, or other shortcuts. Prefer different aspects over paraphrases."
+        ),
         "between_groups": "Distinguish the neighbouring groups by recurring differences.",
         "within_group": "Hold the parent theme fixed; distinguish concrete, recurring differences.",
         "blind_spot": (

@@ -322,7 +322,8 @@ const jobStageDescriptions={
 };
 const jobActions={
   baseline:'Build baseline',display:'Redraw map',cluster:'Cluster documents',
-  features:'Discover features',round:'Finish round',advance:'Discovery run',titles:'Name clusters'
+  features:'Discover features',round:'Finish round',advance:'Discovery run',titles:'Name clusters',
+  'class-questions':'Generate class questions'
 };
 let jobDetails=null;
 function renderJobDetails(){
@@ -398,6 +399,12 @@ function renderState(){
   const busy=startingJob||['running','cancelling'].includes(state.job.status);
   if(!startingJob)renderJob(state.job);
   $('seed-question').hidden=Boolean(latest);
+  $('seed-class-questions').hidden=Boolean(latest);
+  const classQuestionsAvailable=(state.class_count??0)>=2||$('folder_labels').checked;
+  for(const id of ['add-class-questions','seed-class-questions']){
+    $(id).disabled=busy||savingQuestion||!classQuestionsAvailable;
+    $(id).title=classQuestionsAvailable?'':'Requires at least two labeled classes';
+  }
   for(const id of ['advance','display','preview','reset','estimate','add-question','seed-question'])
     $(id).disabled=busy || (id==='advance'&&savingQuestion) || (id==='display'&&!latest) || (id==='estimate'&&!state.review) || (['add-question','seed-question'].includes(id)&&savingQuestion);
   $('frame').replaceChildren(...state.frames.map(f=>new Option(f.number===0?'Baseline':`Round ${f.number}`,f.number)));
@@ -431,7 +438,7 @@ function renderBank(busy){
   const frame=state.frames.find(f=>f.number===viewNumber)??state.frames.at(-1);
   const atLatest=frame===state.frames.at(-1);
   const review=atLatest?state.review:null, dst=$('questions');
-  const used=new Set((frame?.bank??[]).map(q=>q.id));
+  const used=new Set((frame?.bank??[]).map(q=>q.id)), frameRows=new Set(frame?.selected??[]);
   const original=review?.questions??frame?.candidate_review?.questions??frame?.bank??[];
   const merges=review?.merges??frame?.candidate_review?.merges??[];
   const mergeByReplacement=new Map(merges.map(m=>[m.replacement,m]));
@@ -502,7 +509,7 @@ function renderBank(busy){
       edit.setAttribute('aria-label','Edit question');edit.disabled=busy;edit.onclick=()=>openQuestionEditor(q);
       actions.append(toggle,edit);card.append(actions);
     }
-    const origin=({between_groups:'Boundary',within_group:'Within cluster',blind_spot:'Blind spot'})[q.origin]??q.origin??'Retained';
+    const origin=q.target_class?`Class: ${q.target_class}`:({between_groups:'Boundary',within_group:'Within cluster',blind_spot:'Blind spot'})[q.origin]??q.origin??'Retained';
     const proof=q.validation;
     const detail=proof?`${proof.reason}${Number.isFinite(proof.gain)?` · held-out gain ${proof.gain.toFixed(3)}`:""}`:`utility ${(+q.utility||0).toFixed(3)}`;
     article.append(head,el('small',`${origin} · ${detail}`),el('p',q.decision_rule));
@@ -512,8 +519,10 @@ function renderBank(busy){
       for(const [name,ids,icon] of [['Yes',q.yes_ids,'check-lg'],['No',q.no_ids,'x-lg']]){
         const group=el('section'), links=el('ul');links.className='document-links';
         for(const id of ids??[]){
-          const match=/^(?:row-)?(\d+)$/.exec(String(id));
-          const row=match?frame?.selected?.[Number(match[1])]:undefined;
+          const absolute=/^doc-(\d+)$/.exec(String(id));
+          const relative=/^(?:row-)?(\d+)$/.exec(String(id));
+          const row=absolute&&frameRows.has(Number(absolute[1]))?Number(absolute[1]):
+            relative?frame?.selected?.[Number(relative[1])]:undefined;
           if(row===undefined)continue;
           const link=el('button',undefined,'file-earmark-text');
           link.type='button';link.dataset.evidenceRow=row;
@@ -1013,9 +1022,9 @@ async function refresh(redraw=false){
   if(['running','cancelling'].includes(state.job.status))
     timer=setTimeout(()=>{if(current())refresh().catch(e=>{if(isCurrentWorkspace(session))notify(e.message,true);});},1000);
 }
-async function start(name){
+async function start(name,extra={}){
   if(!key||startingJob||['running','cancelling'].includes(state.job.status))return;
-  const old=key, session=workspaceSession, body=payload();
+  const old=key, session=workspaceSession, body={...payload(),...extra};
   if(name==='advance'){
     if(!$('analysis-alpha').checkValidity())throw Error('Choose a question weight between 0 and 1.');
     const input=$('round-count');
@@ -1277,6 +1286,22 @@ async function init(){
 
   action('add-question',()=>openQuestionEditor());
   action('seed-question',()=>openQuestionEditor());
+  for(const id of ['add-class-questions','seed-class-questions'])
+    action(id,()=>$('class-question-dialog').showModal());
+  action('class-question-cancel',()=>$('class-question-dialog').close());
+  $('class-question-form').onsubmit=event=>{
+    event.preventDefault();
+    const count=$('class-question-count');
+    if(!count.reportValidity())return;
+    if(currentProvider()!=='ollama'&&!$('allow_hosted').checked){
+      notify('Allow online model calls in Setup before generating class questions.',true);
+      $('class-question-dialog').close();return;
+    }
+    $('class-question-dialog').close();
+    $('bank-card').open=true;
+    start('class-questions',{questions_per_class:count.valueAsNumber}).catch(e=>notify(e.message,true));
+  };
+  $('folder_labels').addEventListener('change',()=>{if(state)renderState();});
   action('edit-rewrite',rewriteDraft);
   action('edit-cancel',()=>$('editor').close());
   $('editor').addEventListener('close',()=>{editorVersion++;});

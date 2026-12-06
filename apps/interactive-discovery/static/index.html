@@ -101,7 +101,7 @@
           <label class="dot-size-control"><span>Dot size <output id="dot-size-value" for="dot-size" aria-hidden="true">100%</output></span><input id="dot-size" type="range" min="50" max="300" step="5" value="100" aria-label="Dot size" aria-valuetext="100%"></label>
           <label>Color by<select id="colors"><option value="cluster">Cluster</option><option value="label">Label</option><option value="none">None</option></select></label>
           <label>Palette<select id="color-palette" aria-label="Color palette"><option value="studio">Studio</option><option value="contrast">High contrast</option><option value="okabe">Okabe–Ito</option><option value="viridis">Viridis</option><option value="plasma">Plasma</option><option value="turbo">Turbo</option></select></label>
-          <div class="actions map-actions"><button id="seed-question" data-icon="plus" hidden>Add question</button><button id="advance" data-icon="play" class="primary">Next</button><input id="round-count" type="number" min="1" max="20" step="1" value="1" required aria-label="Number of rounds" title="Number of rounds to run"></div>
+          <div class="actions map-actions"><button id="seed-question" data-icon="plus" hidden>Add question</button><button id="seed-class-questions" data-icon="collection" aria-haspopup="dialog" hidden>Add questions for classes</button><button id="advance" data-icon="play" class="primary">Next</button><input id="round-count" type="number" min="1" max="20" step="1" value="1" required aria-label="Number of rounds" title="Number of rounds to run"></div>
         </div></div>
         <div class="map-stage" id="map-stage">
           <div class="maps" id="maps">
@@ -123,7 +123,7 @@
       </details>
       <details class="bank-card" id="bank-card">
         <summary class="section-heading"><h2 data-icon="question-circle">Questions</h2><span class="hint" id="bank-summary"></span></summary>
-        <div class="actions estimate"><button id="add-question" data-icon="plus">Add question</button><button id="estimate" data-icon="database-check">Check score cache</button><span class="hint" id="estimate-result"></span></div><p class="hint" id="review-note">Use Next to build the map and generate questions.</p>
+        <div class="actions estimate"><button id="add-question" data-icon="plus">Add question</button><button id="add-class-questions" data-icon="collection" aria-haspopup="dialog">Add questions for classes</button><button id="estimate" data-icon="database-check">Check score cache</button><span class="hint" id="estimate-result"></span></div><p class="hint" id="review-note">Use Next to build the map and generate questions.</p>
         <div id="questions"></div>
       </details>
     </div>
@@ -240,6 +240,17 @@
   <p class="hint" role="status" id="picker-status"></p>
   <ul id="picker-files" aria-label="Folders and dataset archives"></ul>
   <div class="actions picker-footer"><button id="picker-cancel" data-icon="x-lg" type="button">Cancel</button><button type="button" class="primary" id="picker-open-folder" data-icon="folder-check" disabled>Select dataset</button></div>
+</dialog>
+<dialog id="class-question-dialog" aria-labelledby="class-question-title">
+  <h2 id="class-question-title">Add questions for classes</h2>
+  <p class="hint">Propose questions that describe each class and distinguish it from the others. Only labeled training examples are used. Added questions can be edited or turned off before scoring.</p>
+  <form id="class-question-form">
+    <label>Questions per class<input id="class-question-count" type="number" min="1" max="8" step="1" value="3" required autofocus></label>
+    <div class="actions editor-actions">
+      <button id="class-question-cancel" type="button" data-icon="x-lg">Cancel</button>
+      <button type="submit" class="primary" data-icon="stars">Generate questions</button>
+    </div>
+  </form>
 </dialog>
 <dialog id="editor" aria-labelledby="edit-heading">
   <form id="edit-form">

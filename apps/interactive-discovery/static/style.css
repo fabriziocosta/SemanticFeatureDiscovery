@@ -444,5 +444,7 @@ body:not(.has-workspace) .top{padding-block:clamp(1.05rem,2.5vw,1.45rem) .95rem}
 [data-icon="plus"]{--action-glyph:"+"}
 [data-icon="stars"]{--action-glyph:"✦"}
 .editor-actions{justify-content:flex-end}
+#class-question-count{max-width:7rem}
+#class-question-form .editor-actions{margin-top:.75rem}
 #edit-rewrite{margin-inline-end:auto}
 #edit-note.error{padding:.35rem .45rem}
