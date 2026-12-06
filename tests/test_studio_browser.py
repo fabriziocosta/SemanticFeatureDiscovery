@@ -247,3 +247,29 @@ def test_browse_then_choose_what_to_do_with_selected_dataset(studio_browser,tmp_
     assert (active_id!=old["id"])==(choice=="fresh")
     assert studio.docs(active_id)==studio.docs(old["id"])
     assert studio.state(old["id"])==old
+
+
+@pytest.mark.parametrize("width",[390,1440])
+def test_document_reader_groups_metadata_without_changing_document_text(studio_browser,width):
+    page,studio,url=studio_browser
+    run=studio.new("Test corpus",[{"text":"A short document."}],[])
+    page.set_viewport_size({"width":width,"height":900})
+    page.goto(f"{url}/?workspace={run['id']}")
+    page.locator("#studio").wait_for()
+    assert page.locator("#doc-meta").is_hidden()
+    page.route("**/doc?*",lambda route:route.fulfill(json={
+        "id":"228-the-fishermen.txt","title":"The Fishermen","words":128,"text":"The Fishermen\n\nA short document."
+    }))
+    page.evaluate("""async () => {
+        clusterByRound.set(1,new Map([[0,'Fables of Fishermen and Moral Lessons']]));
+        await loadDocument(0,1);
+    }""")
+    assert page.locator("#doc-meta").is_visible()
+    assert page.locator("#doc-cluster").text_content()=="Fables of Fishermen and Moral Lessons"
+    assert page.locator("#doc-title").text_content()=="228-the-fishermen.txt"
+    assert page.locator("#doc-word-count").text_content()=="128 words"
+    assert page.locator("#doc-text").text_content()=="The Fishermen\n\nA short document."
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+    page.evaluate("clearDocument()")
+    assert page.locator("#doc-meta").is_hidden()
+    assert page.locator("#reader-empty").is_visible()

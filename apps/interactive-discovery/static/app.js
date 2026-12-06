@@ -572,14 +572,14 @@ function pinReader(pinned){
 function clearDocument(){
   pinReader(false);
   readerDocument=null;readerPoint=null;readerScores=[];hoverToken++;
-  $('doc-cluster').hidden=true;$('doc-cluster').textContent='';
+  $('doc-meta').hidden=true;$('doc-cluster-info').hidden=true;$('doc-cluster').textContent='';
   $('doc-title').textContent='';$('doc-title').removeAttribute('title');
   $('doc-text').textContent='';
   $('doc-features').replaceChildren();
   $('doc-scores').hidden=true;
   $('reader-features-empty').hidden=false;
   $('reader-features-empty').textContent='Select a document to see its feature scores.';
-  $('doc-word-count').hidden=true;
+  $('doc-word-count').textContent='';
   $('reader-empty').hidden=false;
 }
 function revealDocument(row,num){
@@ -620,7 +620,7 @@ function renderDocumentScores(){
 }
 function renderReaderCluster(){
   const name=readerPoint&&clusterByRound.get(readerPoint.num)?.get(readerPoint.row);
-  $('doc-cluster').textContent=name||'';$('doc-cluster').hidden=!name;
+  $('doc-cluster').textContent=name||'';$('doc-cluster-info').hidden=!name;
 }
 async function loadDocument(row,num){
   const selection=`${key}/${num}/${row}`;
@@ -637,7 +637,7 @@ async function loadDocument(row,num){
   $('doc-title').title=item.title||item.id||'';
   $('doc-text').textContent=item.text;
   $('doc-word-count').textContent=`${item.words.toLocaleString()} ${item.words===1?'word':'words'}`;
-  $('doc-word-count').hidden=false;
+  $('doc-meta').hidden=false;
   readerScores=item.features??[];renderDocumentScores();
   $('reader-document-scroll').scrollTop=0;
   $('reader-features-scroll').scrollTop=0;
