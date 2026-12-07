@@ -27,7 +27,8 @@ from semantic_feature_discovery.question_merging import (
 
 from experiments.news20.benchmark_models import read_profiles
 from exploration import exploratory_reserve, plan_exploration, evaluate_candidates
-from tree_clusters import InfeasibleTreeCut, cut_tree, density_tree, euclidean_tree
+from hierarchical_density import hierarchical_density_tree
+from tree_clusters import InfeasibleTreeCut, cut_tree, cut_tree_coarse, density_tree, euclidean_tree
 
 PROFILES = read_profiles(Path(__file__).resolve().parents[2] / "notebooks/00_configure_experiment.ipynb")
 ONLINE_DECISION = PROFILES["openrouter"]["decision"]
@@ -53,7 +54,7 @@ def decision_signature(options):
 MODEL_WORKERS = {"ollama": {"fast": 4, "accurate": 1},
                  "openai": {"fast": 6, "accurate": 6},
                  "openrouter": {"fast": 6, "accurate": 6}}
-TREE_METHODS = {"mst", "density_tree"}
+TREE_METHODS = {"mst", "density_tree", "density_tree_hierarchical"}
 
 VIEW = {"n_msts":3, "gravity_strength":0., "mean_shift_iterations":0, "n_epochs":60}
 DEFAULTS = {
@@ -259,6 +260,9 @@ def cluster(x, opts, *, progress=None):
             return np.zeros(len(x), dtype=int)
         if count == len(x):
             return np.arange(len(x), dtype=int)
+        if algorithm == "density_tree_hierarchical":
+            tree = hierarchical_density_tree(x, progress=progress)
+            return cut_tree_coarse(*tree, count, minimum, progress=progress)
         if algorithm == "density_tree":
             tree = density_tree(x, progress=progress)
             return cut_tree(*tree, count, minimum, progress=progress)

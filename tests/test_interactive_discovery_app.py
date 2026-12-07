@@ -1089,3 +1089,48 @@ def test_umap_display_projects_without_using_imste_or_clusters(modules, monkeypa
             engine.validated("display",{key:value})
     with pytest.raises(ValueError,match="Invalid analysis"):
         engine.validated("analysis",{"method":"umap"})
+
+
+def test_hierarchical_density_retains_cross_basin_edges(modules):
+    _, engine, _, _ = modules
+    rng = np.random.default_rng(43)
+    x = np.vstack([rng.normal(loc=(i * 40, 0, 0), size=(100, 3)) for i in range(3)])
+    parent, distances = engine.hierarchical_density_tree(x, neighbors=8)
+    rows = np.flatnonzero(parent >= 0)
+    assert len(rows) == len(x) - 1
+    np.testing.assert_allclose(distances[rows], np.linalg.norm(x[rows] - x[parent[rows]], axis=1))
+    for i in range(len(x)):
+        for _ in range(len(x)):
+            i = parent[i]
+            if i < 0:
+                break
+        else:
+            pytest.fail("Cycle in density tree")
+    assert np.sort(distances)[-2] > 30  # Impossible with only local 8-NN links.
+    labels = engine.cluster(x, {"algorithm": "density_tree_hierarchical",
+                                 "n_clusters": 3, "mst_min_size": 50})
+    np.testing.assert_array_equal(labels, np.repeat(np.arange(3), 100))
+    assert engine.cluster_parameters({"algorithm": "density_tree_hierarchical"})["algorithm"] == "density_tree_hierarchical"
+
+
+def test_hierarchical_density_exact_parameter_limit_and_duplicates(modules):
+    _, engine, _, _ = modules
+    x = np.random.default_rng(9).normal(size=(130, 3))
+    p, w = engine.hierarchical_density_tree(x, opening=0, parent_eps=0, neighbors=4)
+    exact_p, exact_w = engine.density_tree(x)
+    np.testing.assert_array_equal(p, exact_p)
+    np.testing.assert_allclose(w, exact_w)
+    p, w = engine.hierarchical_density_tree(np.zeros((80, 3)), neighbors=4)
+    assert p[0] == -1 and np.all((p[1:] >= 0) & (p[1:] < np.arange(1, 80)))
+    np.testing.assert_array_equal(w, np.zeros(80))
+
+
+def test_coarse_cut_reopens_edges_and_checks_minimum_size(modules):
+    _, engine, _, _ = modules
+    p = np.arange(12) - 1
+    w = np.array([0, 100, 90, 80, 10, 6, 5, 4, 9, 3, 2, 1])
+    calls = []
+    labels = engine.cut_tree_coarse(p, w, 3, 4, initial_budget=2,
+                                     progress=lambda text, *_: calls.append(text))
+    assert len(calls) >= 2
+    np.testing.assert_array_equal(labels, np.repeat(np.arange(3), 4))

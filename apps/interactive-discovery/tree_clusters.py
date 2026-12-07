@@ -1,5 +1,7 @@
 """Euclidean MST and density-parent trees with minimum-size cuts."""
 import numpy as np
+from scipy.sparse import csr_matrix
+from scipy.sparse.csgraph import connected_components
 from scipy.spatial.distance import cdist
 
 
@@ -74,7 +76,7 @@ def density_tree(x, *, progress=None):
     return parent, weight
 
 
-def cut_tree(parent, weight, count, minimum, *, progress=None):
+def cut_tree(parent, weight, count, minimum, *, progress=None, sizes=None):
     """Take the longest available cuts that still allow the full partition.
 
     A rooted tree's maximum number of groups is found by peeling a subtree
@@ -100,11 +102,12 @@ def cut_tree(parent, weight, count, minimum, *, progress=None):
     if minimum == 1:
         for v in edges[:count-1]:
             cut[v] = True
+    group_sizes = [1] * n if sizes is None else list(map(int, sizes))
     for step in range(1, count if minimum > 1 else 1):
         if progress:
             progress(message, step-1, count-1)
         down_count, down_rest = [0] * n, [0] * n
-        inside_count, inside_size = [0] * n, [1] * n
+        inside_count, inside_size = [0] * n, group_sizes.copy()
         for u in reversed(order):
             c, r = inside_count[u], inside_size[u]
             down_count[u], down_rest[u] = (c+1, 0) if r >= minimum else (c, r)
@@ -148,3 +151,47 @@ def cut_tree(parent, weight, count, minimum, *, progress=None):
             labels[v] = labels[parent[v]]
     _, first = np.unique(labels, return_index=True)
     return np.argsort(np.argsort(first))[labels]
+
+
+def cut_tree_coarse(parent, weight, count, minimum, *, progress=None, initial_budget=None):
+    """Contract short edges first; reopen more edges if the coarse cut fails.
+
+    The first feasible coarse cut preserves count and size, but need not pick
+    the identical edges as the unrestricted, longest-feasible cut.
+    """
+    n = len(parent)
+    budget = max(count - 1, initial_budget if initial_budget is not None else max(1024, 16 * count))
+    if budget >= n - 1:
+        return cut_tree(parent, weight, count, minimum, progress=progress)
+    children = np.flatnonzero(parent >= 0)
+    while budget < len(children):
+        if progress:
+            progress(f"Checking {budget:,} candidate cuts for {count:,} clusters from {n:,} documents", 0, count - 1)
+        values = weight[children]
+        threshold = np.partition(values, len(children) - budget)[len(children) - budget]
+        longer = children[values > threshold]
+        ties = children[values == threshold][:budget - len(longer)]
+        candidates = np.concatenate((longer, ties))
+        contract = parent >= 0
+        contract[candidates] = False
+        rows = np.flatnonzero(contract)
+        graph = csr_matrix((np.ones(len(rows), dtype=np.int8), (rows, parent[rows])), shape=(n, n))
+        groups, membership = connected_components(graph, directed=True, connection="weak")
+        branch = membership[candidates]
+        coarse_parent = np.full(groups, -1, dtype=np.int64)
+        coarse_weight = np.zeros(groups)
+        coarse_parent[branch] = membership[parent[candidates]]
+        coarse_weight[branch] = weight[candidates]
+        sizes = np.bincount(membership, minlength=groups)
+        try:
+            coarse_labels = cut_tree(coarse_parent, coarse_weight, count, minimum, sizes=sizes)
+        except InfeasibleTreeCut:
+            budget *= 2
+            continue
+        labels = coarse_labels[membership]
+        _, first = np.unique(labels, return_index=True)
+        labels = np.argsort(np.argsort(first))[labels]
+        if len(first) != count or np.bincount(labels).min() < minimum:
+            raise RuntimeError("Coarse tree cut violated the requested cluster constraints.")
+        return labels
+    return cut_tree(parent, weight, count, minimum, progress=progress)

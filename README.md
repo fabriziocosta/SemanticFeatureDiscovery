@@ -9,6 +9,8 @@ For example, a question such as **“Does this post describe a hardware compatib
 
 **Browser app:** [Run the local interactive studio](apps/interactive-discovery/README.md) for local text folders or ZIPs, full-width 2D maps, and human-reviewed discovery rounds.
 
+Studio also offers a [hierarchical density tree](docs/hierarchical_density_tree.md) for larger datasets, with cross-basin parent search and minimum-size cuts.
+
 For reusable cluster interpretation, `ClusterSummarizer` accepts cluster labels, the interleaved applicability and yes-product features, questions, and documents. It averages yes/no/insufficient-evidence probabilities without turning missing scores into “no,” and finds documents nearest the centroid in the semantic feature space. Studio uses the same class when proposing cluster titles.
 
 ## How it works
