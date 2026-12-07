@@ -599,3 +599,32 @@ def test_header_shows_running_version(studio_browser,width):
     assert badge.text_content()==f"v{__version__}"
     assert page.request.get(f"{url}/api/config").json()["version"]==__version__
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+
+
+@pytest.mark.parametrize("width",[390,1440])
+def test_map_appearance_collapses_without_hiding_main_controls(studio_browser,width):
+    page,studio,url=studio_browser
+    run=studio.new("Map corpus",[{"text":"A short document."}],[])
+    page.set_viewport_size({"width":width,"height":760})
+    page.goto(f"{url}/?workspace={run['id']}")
+    toolbar=page.get_by_role("group",name="Map controls")
+    toolbar.wait_for()
+    appearance=toolbar.locator("#map-appearance")
+    disclosure=appearance.locator("summary")
+    controls=[toolbar.locator(f"#{field}") for field in ("marker-outline","dot-size","color-palette")]
+    main=[toolbar.locator(f"#{field}") for field in ("frame","compare","colors","advance","round-count")]
+    assert all(control.is_visible() for control in main)
+    assert all(control.is_hidden() for control in controls)
+    assert disclosure.bounding_box()["y"] >= max(
+        control.bounding_box()["y"]+control.bounding_box()["height"] for control in main)
+    disclosure.focus()
+    page.keyboard.press("Enter")
+    assert all(control.is_visible() for control in controls+main)
+    controls[0].select_option("white")
+    controls[2].select_option("plasma")
+    disclosure.click()
+    assert all(control.is_hidden() for control in controls)
+    assert all(control.is_visible() for control in main)
+    disclosure.click()
+    assert controls[0].input_value()=="white"
+    assert controls[2].input_value()=="plasma"

@@ -205,12 +205,17 @@ body:not(.has-workspace) .app-status:not(:has(#notice:is(.error,.setup-progress)
 /* Keep the map, legend, and next review surface together on normal laptop screens. */
 .plot{border:1px solid #e0e7ef;border-radius:.21rem;background:white}
 #map-toolbar{
-  --map-control-height:2.2rem;gap:.4rem .6rem;align-items:end;
+  --map-control-height:2.2rem;
   margin-inline:calc(var(--studio-gutter) + var(--studio-side-width) + var(--studio-column-gap));
   padding:.7rem .85rem;background:var(--card);border:1px solid var(--line);border-radius:.275rem;
 }
 body:not(.has-workspace) #map-toolbar{display:none}
 @media(max-width:819px){#map-toolbar{margin-inline:var(--studio-gutter)}}
+#map-toolbar .toolbar{gap:.4rem .6rem;align-items:end}
+#map-appearance{margin-top:.48rem}
+#map-appearance>summary{color:var(--shade);font-size:.78rem;margin:0;padding:.16rem 0}
+#map-appearance[open]>summary{color:var(--accent)}
+.map-appearance-controls{padding:.45rem 0 .1rem}
 #map-toolbar label{flex:1 1 7rem;min-width:0;max-width:12rem}
 #map-toolbar :is(select,#dot-size,#advance,#round-count){height:var(--map-control-height);min-height:var(--map-control-height)}
 #map-toolbar select{display:block;appearance:none;margin-top:.14rem;padding:.35rem 1.55rem .35rem .48rem;background:
