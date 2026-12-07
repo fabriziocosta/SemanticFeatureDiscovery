@@ -216,7 +216,7 @@ def test_saved_workflow_review_and_reclustering(tmp_path, monkeypatch, modules):
     assert "Scoring documents · 1 question × 28 documents" in phase_messages
     assert "Clusters available before map" in phase_messages
     assert not complete.get("cluster_preview") and not complete.get("question_preview")
-    assert "Titling 2 clusters · 2 complete" in phase_messages
+    assert "Inducing titles for 2 clusters · 2 complete" in phase_messages
     assert [r["id"] for r in complete["frames"][1]["bank"]]==[q.id]
     assert "evaluation" not in complete["frames"][1]["metrics"]
     auto_profiles=studio.view(key,1)["cluster_profiles"]

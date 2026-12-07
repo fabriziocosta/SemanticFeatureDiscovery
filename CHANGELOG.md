@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.1.3
+
+- Use “Inducing titles” in cluster-title progress.
+- Keep Color by in the main toolbar and collapse Marker outline, Dot size, and Palette under Map appearance.
+- Default new runs to hierarchical density clustering while preserving saved runs' methods.
+
 ## v0.1.2
 
 - Automatically open new runs with a local TF-IDF and 2D IMSTE dataset preview. Labeled datasets show class counts and a map colored by label. Discovery still starts with Next.

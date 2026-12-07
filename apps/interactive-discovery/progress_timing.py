@@ -7,7 +7,7 @@ _TERMINAL_OPERATIONS = {
     "score": ("Scoring documents",),
     "cluster": ("Cutting the tree into",),
     "map": ("Tuning the 2D map", "Optimising 2D layout"),
-    "titles": ("Titling ",),
+    "titles": ("Inducing titles for ",),
 }
 
 

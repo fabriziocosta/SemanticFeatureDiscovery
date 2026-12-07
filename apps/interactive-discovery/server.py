@@ -819,7 +819,7 @@ class Studio:
             raise ValueError("This round has no assigned clusters to title.")
         with suite.cluster_title_session(api_key=self.credentials.key(suite.question.provider)) as generate:
             summarizer.title_profiles(profiles,prompt_docs,generate,
-                                      lambda done,total: progress(f"Titling {counted(total,'cluster')} · {done:,} complete",done,total))
+                                      lambda done,total: progress(f"Inducing titles for {counted(total,'cluster')} · {done:,} complete",done,total))
         file=f"titles-{uuid4().hex}.json"
         write_json(path/file,{"signature":signature,"profiles":profiles})
         frames=[{**f,"title_failed":False,"titles":{"signature":signature,"file":file}} if f["number"]==frame["number"] else f
@@ -1216,7 +1216,7 @@ class Studio:
         except Cancelled:
             raise
         except Exception:
-            # Titling adds display metadata only. It must not roll back the completed map.
+            # Inducing titles adds display metadata only. It must not roll back the completed map.
             publish(frames=state["frames"]+[{**frame,"title_failed":True}])
             return f"{complete}. Cluster titles could not be saved."
         return complete

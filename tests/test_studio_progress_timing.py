@@ -28,7 +28,7 @@ def test_finished_round_timings_feed_next_round(modules):
     timing=server.ProgressForecast()
     timing.begin_round(0,2)
     timing.report(10,"Scoring documents",0,20,stage="score",plan=["score","titles"])
-    timing.report(18,"Titling 3 clusters · 0 complete",0,3,stage="titles",plan=["score","titles"])
+    timing.report(18,"Inducing titles for 3 clusters · 0 complete",0,3,stage="titles",plan=["score","titles"])
     timing.finish_round(24)
     assert list(timing.history)==[{"score":8,"titles":6}]
     timing.begin_round(1,2)
@@ -40,6 +40,6 @@ def test_finished_round_timings_feed_next_round(modules):
 def test_updates_with_moving_counts_keep_one_operation_clock(modules):
     _,_,server,_=modules
     timing=server.ProgressForecast()
-    timing.report(10,"Titling 5 clusters · 0 complete",0,5,stage="titles",plan=["titles"])
-    _,eta=timing.report(12,"Titling 5 clusters · 1 complete",1,5)
+    timing.report(10,"Inducing titles for 5 clusters · 0 complete",0,5,stage="titles",plan=["titles"])
+    _,eta=timing.report(12,"Inducing titles for 5 clusters · 1 complete",1,5)
     assert eta["step"]==8
