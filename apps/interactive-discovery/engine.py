@@ -64,7 +64,7 @@ DEFAULTS = {
     "display":{"method":"imste",**VIEW,"n_msts":5,"num_tries":20,"tuning_scope":"all",
                "umap_neighbors":15,"umap_min_dist":.1,"umap_metric":"euclidean"},
     "analysis":{**VIEW,"n_components":3,"mst_neighbors":15,"reference_components":50,"reference_kind":"hybrid","alpha":.5},
-    "cluster":{"algorithm":"density_tree","n_clusters":5,"n_clusters_increment":0,"mst_min_size":1,"min_cluster_size":5,"min_samples":3,"cluster_selection_method":"eom"},
+    "cluster":{"algorithm":"density_tree_hierarchical","n_clusters":5,"n_clusters_increment":0,"mst_min_size":1,"min_cluster_size":5,"min_samples":3,"cluster_selection_method":"eom"},
     "discovery":{"profile":"ollama","tier":"fast","workers":4,"review_questions":False,"question_cap":100,"packets":3,
                  "questions_per_packet":3,"merge_threshold":.92,"allow_hosted":False,"title_representatives":5},
 }

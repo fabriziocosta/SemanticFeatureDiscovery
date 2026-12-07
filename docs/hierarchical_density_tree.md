@@ -3,8 +3,9 @@
 In Studio, choose **Settings → Clustering → Density tree (hierarchical)**.
 It clusters the same analysis embedding as the exact Density tree, not the
 separate 2D display or the feature-space graph IMSTE may use during embedding.
-Both methods accept a requested cluster count and minimum cluster size. The
-existing Density tree remains the default and the reference for comparisons.
+Both methods accept a requested cluster count and minimum cluster size. New
+runs use the hierarchical method by default. Choose **Density tree** for an
+exact comparison. Saved runs retain their selected method.
 
 ## Estimate global density without all pairs
 

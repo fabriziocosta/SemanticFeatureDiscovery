@@ -638,17 +638,18 @@ def test_cluster_parameters_ignore_inactive_settings_and_read_old_runs(modules):
         params({"algorithm": "other"})
 
 
-def test_density_tree_default_preserves_legacy_and_explicit_methods(tmp_path, modules):
+def test_hierarchical_density_tree_default_preserves_legacy_and_explicit_methods(tmp_path, modules):
     _, engine, server, _ = modules
-    assert engine.DEFAULTS["cluster"]["algorithm"] == "density_tree"
-    assert engine.validated("cluster")["algorithm"] == "density_tree"
+    assert engine.DEFAULTS["cluster"]["algorithm"] == "density_tree_hierarchical"
+    assert engine.validated("cluster")["algorithm"] == "density_tree_hierarchical"
     studio = server.Studio(tmp_path/"settings")
     dataset = tmp_path/"corpus.zip"
     dataset.write_bytes(docs_zip())
     state, _ = studio.open_dataset(str(dataset))
     key = state["id"]
     assert "options" not in studio.state(key)
-    for legacy, expected in [({"min_samples":4}, "hdbscan"), ({"algorithm":"mst"}, "mst")]:
+    for legacy, expected in [({"min_samples":4}, "hdbscan"), ({"algorithm":"mst"}, "mst"),
+                             ({"algorithm":"density_tree"}, "density_tree")]:
         state["frames"] = [{"file":"frame-"+("a"*32)+".npz", "options":{"cluster":legacy}}]
         server.write_json(studio.path(key)/"state.json",state)
         saved = studio.state(key)
