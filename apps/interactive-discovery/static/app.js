@@ -360,25 +360,11 @@ function jobStepPlan(job){
   if(fixed[job.action])return fixed[job.action];
   const discovery=['prepare','questions','score','cluster','map','save','titles'];
   if(['advance','features','round'].includes(job.action)){
+    if(!job.phase_count)return discovery;
     const plan=job.phase_count===8||job.phase_key==='baseline'?['baseline',...discovery]:discovery;
     if(plan[job.phase_index-1]===job.phase_key)return plan.slice(0,job.phase_count);
   }
   return Array.from({length:job.phase_count??0},(_,i)=>i+1===job.phase_index?job.phase_key:null);
-}
-function jobSequence(kind, labels, current, completed, firstNumber=1){
-  const list=el('ol');
-  list.className=`job-sequence job-sequence-${kind.toLowerCase()}`;
-  list.setAttribute('role','list');
-  list.setAttribute('aria-label',kind==='Round'?'Rounds':'Steps');
-  for(const [i,description] of labels.entries()){
-    const item=el('li');
-    item.append(el('span',`${kind} ${firstNumber+i}`));
-    if(description)item.append(el('strong',description));
-    if(i<completed)item.classList.add('is-complete');
-    if(i+1===current)item.setAttribute('aria-current','step');
-    list.append(item);
-  }
-  return list;
 }
 function remainingTime(seconds){
   const units=[[86400,'day'],[3600,'hour'],[60,'minute'],[1,'second']];
@@ -398,17 +384,84 @@ function estimatedFinish(job,scope,now=new Date()){
   };
   return `~${remainingTime(seconds)} left · finishes ${new Intl.DateTimeFormat(undefined,format).format(finish)}`;
 }
-function jobDetailSection(title,description,sequence=null,eta=null){
-  const row=el('li');row.append(el('h3',title));
-  if(sequence)row.append(sequence);
-  if(description)row.append(typeof description==='string'?el('p',description):description);
-  if(eta?.[1]){
-    const estimate=el('p',undefined,'clock-history');
-    estimate.className='job-estimate';
-    estimate.append(el('strong',eta[0]+':'),document.createTextNode(' '+eta[1]));
-    row.append(estimate);
+const discoveryActions=new Set(['advance','features','round']);
+const discoveryOutputSteps=['score','cluster','map','save','titles'];
+function progressGroups(job,reviewPause){
+  const plan=jobStepPlan(job);
+  const steps=plan.map((id,index)=>({id,number:index+1}));
+  if(discoveryActions.has(job.action)){
+    // The worker runs only question preparation when review is enabled. Show what follows, without
+    // treating those steps as queued work or including them in a countdown during a review.
+    const questionOnly=plan.at(-1)==='questions'&&(job.manual_review_eta||reviewPause);
+    if(questionOnly)steps.push(...discoveryOutputSteps.map((id,index)=>({id,number:plan.length+index+1})));
+    const split=steps.findIndex(step=>['cluster','map','save','titles'].includes(step.id));
+    if(split>0)return [
+      {name:'Discover and score',description:'Prepare the analysis, discover useful questions, and score the selected documents.',steps:steps.slice(0,split)},
+      {name:'Build and publish the map',description:'Update the groups, draw the map, and save the results with cluster names.',steps:steps.slice(split)}
+    ];
+    return [{name:'Discover and score',description:'Prepare the analysis, discover useful questions, and score the selected documents.',steps}];
   }
-  return row;
+  const descriptions={
+    'dataset-preview':'Filter the collection and draw an initial map without semantic scoring.',
+    baseline:'Build the starting representation for the selected documents.',
+    display:'Draw and save a new 2D view from the existing analysis.',
+    cluster:'Group documents using the current analysis embedding.',
+    titles:'Summarize clusters and give each one a descriptive title.',
+    'class-questions':'Prepare labeled examples and create questions that distinguish classes.'
+  };
+  return [{name:jobActions[job.action]??'Studio job',description:descriptions[job.action],steps}];
+}
+function stepStatus(step,job,busy,reviewPause){
+  if(step.number<=(job.phases_done??0)){
+    // Older saved jobs have positions but no measurements. Do not invent timings for them.
+    return job.phase_durations&&step.id&&!Object.hasOwn(job.phase_durations,step.id)?'not-needed':'completed';
+  }
+  if(step.number===job.phase_index){
+    if(job.status==='failed')return 'failed';
+    if(job.status==='cancelled')return 'cancelled';
+    if(busy&&!reviewPause)return 'current';
+  }
+  return 'upcoming';
+}
+const stepStatuses={completed:'Completed',current:'Current',upcoming:'Upcoming','not-needed':'Not needed',
+  failed:'Failed',cancelled:'Cancelled','in-progress':'In progress'};
+function progressStatus(status){
+  const label=el('span',stepStatuses[status]);
+  label.className='job-step-status';
+  return label;
+}
+function renderProgressGroup(group,groupIndex,groupCount,job,busy,reviewPause){
+  const statuses=group.steps.map(step=>stepStatus(step,job,busy,reviewPause));
+  const phaseStatus=statuses.includes('failed')?'failed':statuses.includes('cancelled')?'cancelled':
+    statuses.includes('current')?'in-progress':!statuses.length||statuses.every(value=>value==='upcoming')?'upcoming':
+    statuses.includes('upcoming')?'in-progress':statuses.includes('completed')?'completed':'not-needed';
+  const phase=el('section'); phase.className=`job-phase is-${phaseStatus}`;
+  const head=el('div');head.className='job-card-heading';
+  const title=el('h4');
+  const sequence=el('span',`Phase ${groupIndex+1} of ${groupCount}`);sequence.className='job-card-number';
+  title.append(sequence,document.createTextNode(' ' + group.name));head.append(title,progressStatus(phaseStatus));
+  phase.append(head);
+  if(group.description)phase.append(el('p',group.description));
+  const items=el('ol');items.className='job-step-list';items.setAttribute('aria-label',`${group.name} steps`);
+  for(const [i,step] of group.steps.entries()){
+    const status=statuses[i];
+    const [label,description]=jobStageDescriptions[step.id]??['Step details unavailable'];
+    const card=el('li');card.className=`job-step is-${status}`;
+    if(status==='current')card.setAttribute('aria-current','step');
+    const heading=el('div');heading.className='job-card-heading';
+    const title=el('h5');
+    const number=el('span',`Step ${step.number}`);number.className='job-card-number';
+    title.append(number,document.createTextNode(' ' + label));heading.append(title,progressStatus(status));card.append(heading);
+    if(description)card.append(el('p',description));
+    const seconds=job.phase_durations?.[step.id];
+    if(status==='completed'&&Number.isFinite(seconds)&&seconds>=0){
+      const elapsed=el('small',seconds<1?'<1s':elapsedLabel(seconds));
+      elapsed.className='job-step-duration';elapsed.title='Measured elapsed time';card.append(elapsed);
+    }
+    items.append(card);
+  }
+  if(group.steps.length)phase.append(items);
+  return phase;
 }
 function renderJobDetails(){
   if(!jobDetails)return;
@@ -416,32 +469,50 @@ function renderJobDetails(){
   const batch=state?.review?state.round_batch:null;
   const total=job.round_count??batch?.count;
   const index=job.round_index??(batch?.completed??0)+1;
+  const reviewPause=Boolean(state?.review&&!busy&&discoveryActions.has(job.action));
+  const groups=progressGroups(job,reviewPause);
+  const groupIndex=groups.findIndex(group=>group.steps.some(step=>step.number===job.phase_index));
   const result=job.status==='failed'?'Failed':job.status==='cancelled'?'Cancelled':
-    state?.review&&!busy?'Paused for question review':busy?(job.status==='cancelling'?'Cancelling':'In progress'):'Finished';
+    reviewPause?'Paused for question review':busy?(job.status==='cancelling'?'Cancelling':'In progress'):'Finished';
   const round=job.discovery_round>0?` · Round ${job.discovery_round}`:'';
   const batchLabel=total>1?` · ${index} of ${total} in this batch`:'';
-  const hasRounds=total>0||job.discovery_round>0||['advance','features','round'].includes(job.action);
-  const firstRound=job.discovery_round>=index?job.discovery_round-index+1:1;
-  const rounds=hasRounds?jobSequence('Round',Array(total||1).fill(null),index,index-1,firstRound):null;
-  const outer=jobDetailSection(`${jobActions[job.action]??'Studio job'}${round}${batchLabel}`,
-    hasRounds?`${result}. Each round can update the questions, clusters, and map.`:`${result}.`,rounds,
-    [hasRounds?'Batch ETA':'Job ETA',estimatedFinish(job,'batch')]);
-  const plan=jobStepPlan(job).map(id=>jobStageDescriptions[id]?.[0]??'');
-  const phaseIndex=job.phase_index??0;
-  const step=jobStageDescriptions[job.phase_key];
-  const middle=jobDetailSection('Steps',
-    step?.[1]??(starting?'Studio is starting this job.':'Each step describes a part of the current job.'),
-    plan.length?jobSequence('Step',plan,phaseIndex,job.phases_done??0):null,
-    [hasRounds?'Round ETA':'Job ETA',estimatedFinish(job,'round')]);
+  const phaseLabel=groups.length>1&&groupIndex>=0?` · Phase ${groupIndex+1} of ${groups.length}`:'';
+  const summary=el('section');summary.className='job-overview';
+  const heading=el('div');heading.className='job-card-heading';
+  heading.append(el('h3',`${jobActions[job.action]??'Studio job'}${round}${batchLabel}${phaseLabel}`));
+  const stepCount=groups.reduce((n,group)=>n+group.steps.length,0);
+  const chip=el('span',busy&&job.phase_index>0?`Step ${job.phase_index} of ${stepCount}`:result);
+  chip.className='job-overview-badge';heading.append(chip);summary.append(heading);
   const measured=busy&&job.total>0&&Number.isFinite(job.done);
   const detail=measured?`${Math.floor(job.done).toLocaleString()} of ${job.total.toLocaleString()} complete.`:
-    busy?'This step has no measured completion count yet.':state?.review?'Choose Finish round when you’re ready to continue.':'';
-  const operationText=[job.phase,detail].filter(Boolean).join(' · ');
-  const operation=el('div',operationText);
-  operation.className='job-operation';
-  const inner=jobDetailSection(busy?'Operation':'Last update',operationText?operation:null,
-    null,['Step ETA',estimatedFinish(job,'step')]);
-  $('job-details-list').replaceChildren(outer,middle,inner);
+    reviewPause?'Choose Finish round to continue with the reviewed questions.':'';
+  const operationText=[job.phase??(starting?'Starting this job…':''),detail].filter(Boolean).join(' · ');
+  if(operationText){
+    const operation=el('div',operationText);operation.className='job-operation';summary.append(operation);
+  }
+  const estimates=el('div');estimates.className='job-estimates';
+  const elapsed=Number.isFinite(job.elapsed)?`Elapsed: ${elapsedLabel(job.elapsed)}`:'';
+  if(elapsed)estimates.append(el('span',elapsed));
+  if(job.status==='running'){
+    const opSeconds=phaseEta(job);
+    if(opSeconds>0)estimates.append(el('span',`Operation ETA ~${remainingTime(opSeconds)}`));
+    const scopes=total>1?[['Batch ETA','batch'],['Round ETA','round'],['Step ETA','step']]:
+      [[round?'Round ETA':'Job ETA','round'],['Step ETA','step']];
+    for(const [label,scope] of scopes){
+      const estimate=el('span');estimate.className='job-estimate';
+      estimate.append(el('strong',label+':'),document.createTextNode(' '+estimatedFinish(job,scope)));
+      estimates.append(estimate);
+    }
+  }
+  if(estimates.childElementCount)summary.append(estimates);
+  const roadmap=el('section');roadmap.className='job-roadmap';roadmap.append(el('h3','What to expect'));
+  const grid=el('div');grid.className='job-roadmap-grid';
+  if(groups.length===1)grid.classList.add('single-phase');
+  groups.forEach((group,i)=>grid.append(renderProgressGroup(group,i,groups.length,job,busy,reviewPause)));
+  roadmap.append(grid);
+  const note=el('p','The lowest progress bar tracks the current operation and may reset at the next one. Its ETA is not the time left for the full run. Times shown on completed steps are measured, not estimated.');
+  note.className='job-timing-note';
+  $('job-details-content').replaceChildren(summary,roadmap,note);
 }
 function renderJob(job,starting=false){
   const busy=starting||['running','cancelling'].includes(job.status);

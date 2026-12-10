@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.1.4
+
+- Explain progress with phase cards, step states, measured durations, and clearer ETA scope.
+
 ## v0.1.3
 
 - Use “Inducing titles” in cluster-title progress.

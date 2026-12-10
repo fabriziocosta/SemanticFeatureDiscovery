@@ -43,3 +43,16 @@ def test_updates_with_moving_counts_keep_one_operation_clock(modules):
     timing.report(10,"Inducing titles for 5 clusters · 0 complete",0,5,stage="titles",plan=["titles"])
     _,eta=timing.report(12,"Inducing titles for 5 clusters · 1 complete",1,5)
     assert eta["step"]==8
+
+
+def test_step_snapshot_records_only_elapsed_completed_stages(modules):
+    _, _, server, _ = modules
+    timing = server.ProgressForecast()
+    timing.report(10, "Preparing", None, None, stage="prepare", plan=["prepare","score","save"])
+    timing.report(13, "Saving", None, None, stage="save")
+    assert timing.durations == {"prepare": 3}
+    timing.finish_stage(14)
+    timing.finish_stage(20)
+    assert timing.durations == {"prepare": 3, "save": 1}
+    timing.begin_round(1,2)
+    assert timing.durations == {}

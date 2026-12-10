@@ -714,7 +714,8 @@ class Studio:
                 s=self.state(key)
                 s["job"].update(phase=phase,done=done,total=total,eta=eta,
                                 finish_estimates={scope:now+seconds for scope,seconds in estimates.items() if seconds is not None},
-                                manual_review_eta=forecast.manual_review,elapsed=now-s["job"]["started"])
+                                manual_review_eta=forecast.manual_review,elapsed=now-s["job"]["started"],
+                                phase_durations=dict(forecast.durations))
                 if overall is not None:
                     index,count=overall
                     s["job"].update(phase_index=index,phase_count=count,phases_done=index-1,phase_key=stage,phase_plan=plan)
@@ -739,7 +740,7 @@ class Studio:
                         opening="Starting round" if target is None else f"Target: {counted(target,'cluster')}"
                         s["job"].update(round_index=index+1,discovery_round=number,phase=opening,
                                         done=None,total=None,eta=None,finish_estimates={},
-                                        phase_index=0,phase_count=0,phases_done=0,phase_key=None,phase_plan=[])
+                                        phase_index=0,phase_count=0,phases_done=0,phase_key=None,phase_plan=[],phase_durations={})
                         write_json(path/"state.json",s)
                 try:
                     message=self._perform(key,action,round_body,progress,publish)
@@ -781,7 +782,9 @@ class Studio:
                 s.pop("cluster_preview",None)
                 s["job"].update(status=status,phase=msg,elapsed=time.time()-s["job"]["started"])
                 if status=="complete" and "phase_count" in s["job"]:
+                    forecast.finish_stage(time.monotonic())
                     s["job"]["phases_done"]=s["job"]["phase_count"]
+                    s["job"]["phase_durations"]=dict(forecast.durations)
                 write_json(path/"state.json",s)
                 self.jobs.pop(key,None)
 

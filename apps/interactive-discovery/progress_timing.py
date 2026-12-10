@@ -63,15 +63,19 @@ class ProgressForecast:
         return rate_eta,{"step":step,"round":round_eta,"batch":batch_eta}
 
     def _close_stage(self, now):
-        if self.stage is not None and now>self.stage_start:
+        if self.stage is not None and self.stage_start is not None and now>=self.stage_start:
             self.durations[self.stage]=self.durations.get(self.stage,0)+now-self.stage_start
+        self.stage_start=None
 
     def _typical(self, stage):
         measured=[sample[stage] for sample in self.history if stage in sample and sample[stage]>0]
         return median(measured) if measured else None
 
-    def finish_round(self, now):
+    def finish_stage(self, now):
         self._close_stage(now)
+
+    def finish_round(self, now):
+        self.finish_stage(now)
         if (not self.manual_review and self.stage and self.plan
                 and all(phase in self.durations for phase in self.plan)):
             self.history=(*self.history[-3:],dict(self.durations))

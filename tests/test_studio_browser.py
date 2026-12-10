@@ -299,7 +299,8 @@ def test_progress_info_explains_live_round_phase_and_step(studio_browser,width):
     job=dict(status="running",action="advance",discovery_round=6,round_count=3,round_index=2,
              phase_key="score",phase_index=4,phase_count=8,phases_done=3,done=24,total=313,
              phase_plan=["baseline","prepare","questions","score","cluster","map","save","titles"],
-             phase="Scoring documents · 8 questions × 313 documents")
+             phase="Scoring documents · 8 questions × 313 documents",elapsed=42,
+             phase_durations={"baseline":0.5,"prepare":3,"questions":35})
     start=page.evaluate("Date.now()/1000")
     job["finish_estimates"]={scope:start+seconds for scope,seconds in {"batch":172800,"round":7200,"step":600}.items()}
     page.evaluate("job => renderJob(job)",job)
@@ -327,25 +328,32 @@ def test_progress_info_explains_live_round_phase_and_step(studio_browser,width):
     dialog=page.get_by_role("dialog",name="Progress explained")
     assert dialog.is_visible()
     assert dialog.locator("h3").all_text_contents()==[
-        "Discovery run · Round 6 · 2 of 3 in this batch","Steps","Operation"
+        "Discovery run · Round 6 · 2 of 3 in this batch · Phase 1 of 2","What to expect"
     ]
-    rounds=dialog.get_by_role("list",name="Rounds")
-    steps=dialog.get_by_role("list",name="Steps")
-    assert rounds.locator("li").all_text_contents()==["Round 5","Round 6","Round 7"]
-    assert rounds.locator("[aria-current=step]").text_content()=="Round 6"
-    assert steps.locator("strong").all_text_contents()==[
+    assert dialog.locator(".job-overview-badge").text_content()=="Step 4 of 8"
+    phases=dialog.locator(".job-phase")
+    steps=dialog.locator(".job-step")
+    assert steps.count()==8
+    assert phases.locator("h4").all_text_contents()==[
+        "Phase 1 of 2 Discover and score","Phase 2 of 2 Build and publish the map"
+    ]
+    assert [t.split(" ",2)[-1] for t in steps.locator("h5").all_text_contents()]==[
         "Baseline","Prepare analysis","Discover questions","Score documents","Update clusters","Draw the map","Save results","Name clusters"
     ]
-    assert steps.locator("[aria-current=step] strong").text_content()=="Score documents"
+    assert dialog.locator(".job-step.is-current h5").text_content()=="Step 4 Score documents"
+    assert steps.locator(".job-step-duration").all_text_contents()==["<1s","3s","35s"]
+    assert steps.first.locator(".job-step-status").text_content()=="Completed"
+    assert steps.last.locator(".job-step-status").text_content()=="Upcoming"
+    first,second=phases.first.bounding_box(),phases.last.bounding_box()
     if width==1440:
-        assert steps.locator("li").first.bounding_box()["y"]==steps.locator("li").last.bounding_box()["y"]
+        assert second["y"]==pytest.approx(first["y"],abs=1)
+        assert second["x"]>first["x"]+first["width"]
+    else:
+        assert second["y"]>first["y"]+first["height"]
     operation_text=dialog.locator("div.job-operation")
     assert operation_text.text_content()=="Scoring documents · 8 questions × 313 documents · 24 of 313 complete."
     assert operation_text.evaluate("el => getComputedStyle(el).backgroundColor")=="rgb(243, 246, 250)"
-    assert operation_text.evaluate("el => getComputedStyle(el.parentElement).backgroundColor")=="rgba(0, 0, 0, 0)"
-    headings=dialog.locator("h3")
-    assert headings.nth(2).bounding_box()["x"]==pytest.approx(headings.nth(1).bounding_box()["x"],abs=1)
-    assert dialog.locator(".job-operation .job-estimate").count()==0
+    assert "Elapsed: 42s" in dialog.locator(".job-estimates").inner_text()
     rows=dialog.locator(".job-estimate").all_text_contents()
     assert len(rows)==3 and all(" finishes " in row for row in rows)
     assert "2 days" in rows[0] and "2 hr" in rows[1] and "10 min" in rows[2]
@@ -355,13 +363,14 @@ def test_progress_info_explains_live_round_phase_and_step(studio_browser,width):
     page.evaluate("job => renderJob(job)",{**job,"done":48})
     assert "48 of 313 complete" in dialog.inner_text()
     page.evaluate("job => renderJob(job)",{**job,"phase_key":"cluster","phase_index":5,"round_index":3,"discovery_round":7,
-                                           "phase":"Updating clusters","phases_done":4})
-    assert rounds.locator("[aria-current=step]").text_content()=="Round 7"
-    assert steps.locator("[aria-current=step] strong").text_content()=="Update clusters"
+                                           "phase":"Updating clusters","phases_done":4,"phase_durations":{"score":42}})
+    assert "Round 7" in dialog.locator("h3").first.text_content()
+    assert dialog.locator(".job-step.is-current h5").text_content()=="Step 5 Update clusters"
+    assert phases.last.locator(".job-step-status").first.text_content()=="In progress"
     close=dialog.get_by_role("button",name="Close")
     assert close.get_attribute("data-icon")=="x-lg"
     assert close.evaluate("el => getComputedStyle(el, '::before').content !== 'none'")
-    dialog.get_by_role("heading",name="Steps").click()
+    dialog.get_by_role("heading",name="What to expect").click()
     assert dialog.is_visible()
     page.mouse.click(1,1)
     assert dialog.is_hidden()
@@ -628,3 +637,32 @@ def test_map_appearance_collapses_without_hiding_main_controls(studio_browser,wi
     disclosure.click()
     assert controls[0].input_value()=="white"
     assert controls[2].input_value()=="plasma"
+
+
+def test_progress_roadmap_distinguishes_finished_reused_and_awaiting_review(studio_browser):
+    page, studio, url = studio_browser
+    run = studio.new("Progress fixture", [{"text": "A document."}], [])
+    page.goto(f"{url}/?workspace={run['id']}")
+    page.locator("#studio").wait_for()
+    finished = dict(status="complete", action="advance", discovery_round=2, elapsed=105,
+                    phase="Round 2 complete · map unchanged", phase_count=7, phase_index=6, phases_done=7,
+                    phase_plan=["prepare","questions","score","cluster","map","save","titles"],
+                    phase_durations={"prepare":1.5,"questions":98,"save":0.5})
+    page.evaluate("job => renderJob(job)", finished)
+    page.get_by_role("button", name="Explain progress").click()
+    dialog = page.get_by_role("dialog", name="Progress explained")
+    assert dialog.locator(".job-overview-badge").inner_text() == "Finished"
+    assert dialog.locator(".job-step.is-current").count() == 0
+    assert dialog.locator(".job-step.is-completed").count() == 3
+    assert dialog.locator(".job-step.is-not-needed").count() == 4
+    assert dialog.locator(".job-step-duration").count() == 3
+    assert dialog.locator(".job-estimate").count() == 0
+
+    paused = dict(status="complete", action="advance", discovery_round=3, elapsed=65, phase="Review 10 questions",
+                  phase_count=2, phase_index=2, phases_done=2, phase_plan=["prepare","questions"],
+                  phase_durations={"prepare":2,"questions":62}, manual_review_eta=True)
+    page.evaluate("job => { state.review = {questions: []}; renderJob(job); }", paused)
+    assert dialog.locator(".job-overview-badge").inner_text() == "Paused for question review"
+    assert dialog.locator(".job-step.is-upcoming").count() == 5
+    assert dialog.locator(".job-step.is-current").count() == 0
+    assert "Choose Finish round" in dialog.locator(".job-operation").inner_text()
