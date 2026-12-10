@@ -620,7 +620,7 @@ def test_map_appearance_collapses_without_hiding_main_controls(studio_browser,wi
     toolbar.wait_for()
     appearance=toolbar.locator("#map-appearance")
     disclosure=appearance.locator("summary")
-    controls=[toolbar.locator(f"#{field}") for field in ("marker-outline","dot-size","color-palette")]
+    controls=[toolbar.locator(f"#{field}") for field in ("marker-outline","dot-size","color-palette","dot-contrast")]
     main=[toolbar.locator(f"#{field}") for field in ("frame","compare","colors","advance","round-count")]
     assert all(control.is_visible() for control in main)
     assert all(control.is_hidden() for control in controls)
@@ -637,6 +637,50 @@ def test_map_appearance_collapses_without_hiding_main_controls(studio_browser,wi
     disclosure.click()
     assert controls[0].input_value()=="white"
     assert controls[2].input_value()=="plasma"
+
+
+def test_document_size_contrast_updates_both_maps_without_resetting_zoom(studio_browser):
+    page, studio, url = studio_browser
+    run = studio.new("Map corpus", [{"text": "One document."}], [])
+    page.goto(f"{url}/?workspace={run['id']}")
+    page.locator("#map-appearance summary").click()
+    page.evaluate("""() => {
+        document.querySelector('#colors').value='label';
+        $('comparison-pane').hidden=$('comparison').hidden=false;
+        const points=[15,200,4000,null].map((words,row)=>({
+            words, row, title:'Document '+row, label:row===3?'B':'A', x:row, y:row%2
+        }));
+        draw('plot',{number:1,points},false,()=>true);
+        draw('comparison',{number:0,points},false,()=>true);
+    }""")
+    page.wait_for_function("['plot','comparison'].every(id=>$(id).data?.length===2)")
+    page.evaluate("""() => Plotly.relayout($('plot'),{
+        'xaxis.range':[-2,6],'yaxis.range':[-3,5]
+    })""")
+    zoom = page.evaluate("() => $('plot').layout.xaxis.range")
+    sizes = """() => ['plot','comparison'].map(id=>$(id).data.flatMap(t=>t.marker.size))"""
+    before = page.evaluate(sizes)
+    assert before[0] == before[1]
+    assert before[0][0] < 8 < before[0][2]
+    assert before[0][1] == before[0][3] == 8
+
+    slider = page.get_by_role("slider",name="Size contrast")
+    slider.press("End")
+    page.wait_for_function("['plot','comparison'].every(id=>$(id).data[0].marker.size[2]>20)")
+    after = page.evaluate(sizes)
+    assert after[0] == after[1]
+    assert after[0][0] < before[0][0]
+    assert after[0][1] == after[0][3] == 8
+    slider.press("Home")
+    page.wait_for_function("['plot','comparison'].every(id=>$(id).data[0].marker.size.every(n=>n===8))")
+    assert slider.get_attribute("aria-valuetext") == "Equal sizes"
+    page.get_by_role("slider",name="Dot size",exact=True).press("End")
+    page.wait_for_function("['plot','comparison'].every(id=>$(id).data[0].marker.size.every(n=>n===24))")
+    assert page.evaluate("() => $('plot').layout.xaxis.range") == zoom
+    page.reload()
+    page.locator("#map-appearance summary").click()
+    assert slider.input_value() == "0"
+    assert page.get_by_role("slider",name="Dot size",exact=True).input_value() == "300"
 
 
 def test_progress_roadmap_distinguishes_finished_reused_and_awaiting_review(studio_browser):

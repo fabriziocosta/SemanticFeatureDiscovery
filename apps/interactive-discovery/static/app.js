@@ -955,29 +955,37 @@ function mapLegend(id, entries, mode, scope){
   updateButtons();
   return selection.isolated;
 }
-function documentDotSize(words){
-  // Log-scaled diameter in pixels, shared across rounds and color modes.
-  return Number.isFinite(words)&&words>=0?Math.max(3,8*Math.log1p(words)/Math.log1p(200)):8;
+function documentLogLength(words){
+  // A 200-word document stays at the reference size at every contrast.
+  return Number.isFinite(words)&&words>=0?Math.log1p(words)/Math.log1p(200):1;
+}
+function markerDiameters(lengths,scale,contrast){
+  // Bound the diameter before applying the independent overall size control.
+  return lengths.map(length=>scale*Math.min(28,Math.max(3,8*length**contrast)));
 }
 function dotScale(){return $('dot-size').valueAsNumber/100;}
-function showDotSize(){
-  const slider=$('dot-size'), value=`${slider.value}%`;
-  $('dot-size-value').textContent=value;
-  slider.setAttribute('aria-valuetext',value);
+function dotContrast(){return $('dot-contrast').valueAsNumber;}
+function showMarkerSizing(){
+  const size=$('dot-size'), sizeText=`${size.value}%`;
+  $('dot-size-value').textContent=sizeText;
+  size.setAttribute('aria-valuetext',sizeText);
+  const contrast=$('dot-contrast'), power=dotContrast().toFixed(1);
+  $('dot-contrast-value').textContent=dotContrast()===0?'Equal':power;
+  contrast.setAttribute('aria-valuetext',dotContrast()===0?'Equal sizes':`Exponent ${power}`);
 }
 let markerSizeFrame=0;
-function applyDotSize(){
-  showDotSize();
+function applyMarkerSizing(){
+  showMarkerSizing();
   if(markerSizeFrame)return;
   markerSizeFrame=requestAnimationFrame(()=>{
     markerSizeFrame=0;
-    const scale=dotScale();
+    const scale=dotScale(), contrast=dotContrast();
     for(const id of ['plot','comparison']){
       const plot=$(id);
       if(!plot.data?.length||plot.hidden)continue;
-      const base=plot.data.map(trace=>plot.dotDiameters?.get(trace.uid));
-      if(base.every(Boolean))
-        Plotly.restyle(plot,{'marker.size':base.map(sizes=>sizes.map(size=>size*scale))})
+      const lengths=plot.data.map(trace=>plot.dotLengths?.get(trace.uid));
+      if(lengths.every(Boolean))
+        Plotly.restyle(plot,{'marker.size':lengths.map(values=>markerDiameters(values,scale,contrast))})
           .catch(e=>notify(e.message,true));
     }
   });
@@ -1019,18 +1027,18 @@ function draw(id,frame,showTitle,isCurrent){
   const legendMode=byCluster?'cluster':kind==='label'?'label':null;
   const isolated=mapLegend(id,entries,legendMode,`${key}/${frame.number}/${legendMode}`);
   const line=markerOutline();
-  const data=entries.map(({group,points:p,label,short,color})=>({
+  const scale=dotScale(), contrast=dotContrast();
+  const lengths=entries.map(entry=>entry.points.map(d=>documentLogLength(d.words)));
+  const data=entries.map(({group,points:p,label,short,color},i)=>({
     type:'scattergl',mode:'markers',name:safe(byCluster?short:label),uid:`${kind}-${Array.from(String(group),c=>c.codePointAt(0).toString(16)).join("-")}`,
     visible:isolated===null||isolated===group,
     x:p.map(d=>d.x),y:p.map(d=>d.y),text:p.map(d=>[
       d.title,pointClusters.get(d.row),Number.isFinite(d.words)?`${d.words.toLocaleString()} ${d.words===1?'word':'words'}`:null
     ].filter(Boolean).map(safe).join('<br>')),customdata:p.map(d=>d.row),
-    hovertemplate:'%{text}<extra></extra>',marker:{size:p.map(d=>documentDotSize(d.words)),sizemode:'diameter',
+    hovertemplate:'%{text}<extra></extra>',marker:{size:markerDiameters(lengths[i],scale,contrast),sizemode:'diameter',
     color,opacity:.84,line}
   }));
-  ui.dotDiameters=new Map(data.map(trace=>[trace.uid,trace.marker.size]));
-  const scale=dotScale();
-  for(const trace of data)trace.marker.size=trace.marker.size.map(size=>size*scale);
+  ui.dotLengths=new Map(data.map((trace,i)=>[trace.uid,lengths[i]]));
   // The CSS canvas and the axis area are square, with equal scales.
   Plotly.react(ui,data,{paper_bgcolor:'#ffffff',plot_bgcolor:'#ffffff',margin:{t:38,b:38,l:38,r:38,autoexpand:false},
     ...(showTitle?{title:{text:frame.lexical_preview?'TF-IDF preview':frame.number===0?'Baseline':`Round ${frame.number}`,font:{size:13}}}:{}),
@@ -1557,11 +1565,14 @@ async function init(){
   const outline=localStorage.getItem('sfd-marker-outline');
   if(['none','white','black'].includes(outline))$('marker-outline').value=outline;
   $('marker-outline').addEventListener('change',applyMarkerOutline);
-  const savedDotSize=localStorage.getItem('sfd-dot-size');
-  if(savedDotSize!==null)$('dot-size').value=savedDotSize;
-  showDotSize();
-  $('dot-size').addEventListener('input',applyDotSize);
-  $('dot-size').addEventListener('change',()=>localStorage.setItem('sfd-dot-size',$('dot-size').value));
+  for(const id of ['dot-size','dot-contrast']){
+    const slider=$(id), setting=`sfd-${id}`;
+    const saved=localStorage.getItem(setting);
+    if(saved!==null&&saved.trim()!==''&&Number.isFinite(Number(saved)))slider.value=saved;
+    slider.addEventListener('input',applyMarkerSizing);
+    slider.addEventListener('change',()=>localStorage.setItem(setting,slider.value));
+  }
+  showMarkerSizing();
   $('discovery-question_cap').addEventListener('change',()=>{
     if(state?.review&&!['running','cancelling'].includes(state.job.status))renderBank(false);
   });
