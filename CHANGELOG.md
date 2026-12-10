@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.1.6
+
+- Show elapsed time on each completed progress step, or explain when the run did not record it.
+
 ## v0.1.5
 
 - Adjust how strongly word count affects map dot sizes, independently of overall dot size.

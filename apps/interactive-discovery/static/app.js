@@ -454,9 +454,12 @@ function renderProgressGroup(group,groupIndex,groupCount,job,busy,reviewPause){
     title.append(number,document.createTextNode(' ' + label));heading.append(title,progressStatus(status));card.append(heading);
     if(description)card.append(el('p',description));
     const seconds=job.phase_durations?.[step.id];
-    if(status==='completed'&&Number.isFinite(seconds)&&seconds>=0){
-      const elapsed=el('small',seconds<1?'<1s':elapsedLabel(seconds));
-      elapsed.className='job-step-duration';elapsed.title='Measured elapsed time';card.append(elapsed);
+    if(status==='completed'){
+      const measured=Number.isFinite(seconds)&&seconds>=0;
+      const elapsed=el('small',measured?`Took ${seconds<1?'<1s':elapsedLabel(seconds)}`:'Time not recorded');
+      elapsed.className='job-step-duration';
+      elapsed.title=measured?'Measured elapsed time':'This run did not record a duration for this step.';
+      card.append(elapsed);
     }
     items.append(card);
   }

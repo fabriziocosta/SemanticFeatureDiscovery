@@ -341,7 +341,7 @@ def test_progress_info_explains_live_round_phase_and_step(studio_browser,width):
         "Baseline","Prepare analysis","Discover questions","Score documents","Update clusters","Draw the map","Save results","Name clusters"
     ]
     assert dialog.locator(".job-step.is-current h5").text_content()=="Step 4 Score documents"
-    assert steps.locator(".job-step-duration").all_text_contents()==["<1s","3s","35s"]
+    assert steps.locator(".job-step-duration").all_text_contents()==["Took <1s","Took 3s","Took 35s"]
     assert steps.first.locator(".job-step-status").text_content()=="Completed"
     assert steps.last.locator(".job-step-status").text_content()=="Upcoming"
     first,second=phases.first.bounding_box(),phases.last.bounding_box()
@@ -699,7 +699,8 @@ def test_progress_roadmap_distinguishes_finished_reused_and_awaiting_review(stud
     assert dialog.locator(".job-step.is-current").count() == 0
     assert dialog.locator(".job-step.is-completed").count() == 3
     assert dialog.locator(".job-step.is-not-needed").count() == 4
-    assert dialog.locator(".job-step-duration").count() == 3
+    assert dialog.locator(".job-step-duration").all_text_contents() == ["Took 1s", "Took 1m 38s", "Took <1s"]
+    assert dialog.locator(".job-step.is-not-needed .job-step-duration").count() == 0
     assert dialog.locator(".job-estimate").count() == 0
 
     paused = dict(status="complete", action="advance", discovery_round=3, elapsed=65, phase="Review 10 questions",
@@ -710,3 +711,21 @@ def test_progress_roadmap_distinguishes_finished_reused_and_awaiting_review(stud
     assert dialog.locator(".job-step.is-upcoming").count() == 5
     assert dialog.locator(".job-step.is-current").count() == 0
     assert "Choose Finish round" in dialog.locator(".job-operation").inner_text()
+
+
+def test_completed_progress_step_without_measurement_says_time_not_recorded(studio_browser):
+    page, studio, url = studio_browser
+    run = studio.new("Progress fixture", [{"text": "A document."}], [])
+    page.goto(f"{url}/?workspace={run['id']}")
+    page.locator("#studio").wait_for()
+    job = dict(status="running", action="round", phase="Discovering questions",
+               phase_count=3, phase_index=2, phases_done=1, phase_key="questions",
+               phase_plan=["prepare","questions","score"])
+    page.evaluate("job => renderJob(job)", job)
+    page.get_by_role("button", name="Explain progress").click()
+    dialog = page.get_by_role("dialog", name="Progress explained")
+    completed = dialog.locator(".job-step.is-completed")
+    assert completed.locator(".job-step-duration").inner_text() == "Time not recorded"
+    page.evaluate("job => renderJob(job)", {**job, "phase_durations":{"prepare":17}})
+    assert completed.locator(".job-step-duration").inner_text() == "Took 17s"
+    assert dialog.locator(".job-step-duration").count() == 1

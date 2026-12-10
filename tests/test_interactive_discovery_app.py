@@ -139,6 +139,7 @@ def test_saved_workflow_review_and_reclustering(tmp_path, monkeypatch, modules):
 
     phase_history=[]
     embedding_phases=[]
+    step_times={}
     phase_messages=[]
     real_write=server.write_json
     def record_progress(path,value):
@@ -155,6 +156,7 @@ def test_saved_workflow_review_and_reclustering(tmp_path, monkeypatch, modules):
             position=(job["phase_index"],job["phase_count"],job["phases_done"])
             if not phase_history or phase_history[-1]!=position:
                 phase_history.append(position)
+                step_times[position]=job["phase_durations"]
         real_write(path,value)
     monkeypatch.setattr(server,"write_json",record_progress)
 
@@ -211,6 +213,10 @@ def test_saved_workflow_review_and_reclustering(tmp_path, monkeypatch, modules):
     assert complete["job"]["phases_done"]==7
     assert complete["job"]["phase_key"]=="titles"
     assert complete["job"]["phase_plan"]==["prepare","questions","score","cluster","map","save","titles"]
+    assert step_times[(2,7,1)]["prepare"] > 0
+    durations=complete["job"]["phase_durations"]
+    assert set(durations)==set(complete["job"]["phase_plan"])
+    assert all(seconds>0 for seconds in durations.values())
     assert complete["job"]["discovery_round"]==1
     assert complete["job"]["phase"]=="Round 1 complete · 28 documents · 2 clusters · 1 question"
     assert "Scoring documents · 1 question × 28 documents" in phase_messages
