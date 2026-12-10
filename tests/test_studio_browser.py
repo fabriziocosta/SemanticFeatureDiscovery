@@ -410,6 +410,23 @@ def test_new_run_opens_with_imste_dataset_preview(studio_browser, modules, monke
     assert not studio.state(old["id"])["frames"]
 
 
+def test_imste_epoch_fields_accept_thousands(studio_browser):
+    page,studio,url=studio_browser
+    run=studio.new("Example corpus", [{"text":"A document."}], [])
+    page.goto(f"{url}/?workspace={run['id']}")
+    page.locator("#display-settings summary").click()
+    page.locator("#analysis-panel summary").click()
+    for section, count in (("display", "5000"), ("analysis", "10000")):
+        field=page.locator(f"#{section}-n_epochs")
+        assert field.is_visible()
+        assert field.get_attribute("max") is None
+        field.fill("0")
+        assert not field.evaluate("el => el.checkValidity()")
+        field.fill(count)
+        assert field.evaluate("el => el.checkValidity()")
+        assert page.evaluate("section => payload()[section].n_epochs", section) == int(count)
+
+
 def test_class_question_dialog_uses_requested_count(studio_browser):
     page,studio,url=studio_browser
     run=studio.new("Labeled corpus",[{"text":"A short document.","label":c} for c in ("A","B")],[])

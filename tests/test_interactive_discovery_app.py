@@ -595,6 +595,16 @@ def test_tuning_scope_controls_which_imste_parameters_can_vary(modules,monkeypat
         engine.validated("display",{"tuning_scope":"unknown"})
 
 
+@pytest.mark.parametrize("section", ["display", "analysis"])
+def test_imste_epoch_count_has_no_upper_cap(modules, section):
+    _, engine, _, _ = modules
+    for count in (1, 401, 5_000, 100_000):
+        assert engine.validated(section, {"n_epochs": count})["n_epochs"] == count
+    for invalid in (0, -1, 5_000.5, True, "5000"):
+        with pytest.raises(ValueError, match="n_epochs must be a positive whole number"):
+            engine.validated(section, {"n_epochs": invalid})
+
+
 def test_one_display_try_uses_manual_settings(modules, monkeypatch):
     _, engine, _, _ = modules
     settings = engine.validated("display", {"num_tries": 1, "n_msts": 7})

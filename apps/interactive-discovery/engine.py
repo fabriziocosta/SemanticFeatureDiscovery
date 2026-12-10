@@ -83,7 +83,7 @@ def validated(section, custom=None):
     ranges = {
         "min_words":(0,1000000), "max_words":(0,1000000), "outlier_percent":(0,50),
         "max_documents":(0,25000),"per_class":(0,25000),"max_classes":(0,25000),"seed":(0,2**32-1),
-        "n_msts":(1,30),"gravity_strength":(0,5),"mean_shift_iterations":(0,25),"n_epochs":(1,400),
+        "n_msts":(1,30),"gravity_strength":(0,5),"mean_shift_iterations":(0,25),
         "umap_neighbors":(2,300),"umap_min_dist":(0,1),
         "num_tries":(1,100),"n_components":(2,24),"mst_neighbors":(2,300),"reference_components":(2,200),
         "n_clusters":(1,25000),"n_clusters_increment":(0,25000),"mst_min_size":(1,25000),"min_cluster_size":(2,25000),"min_samples":(1,25000),"workers":(1,32),
@@ -94,6 +94,8 @@ def validated(section, custom=None):
         d = defaults[k]
         if type(d) is bool and type(v) is not bool:
             raise ValueError(f"{k} must be a checkbox.")
+        if k=="n_epochs" and (type(v) is not int or v<1):
+            raise ValueError("n_epochs must be a positive whole number.")
         if k in ranges:
             a,b = ranges[k]
             allowed = (float,int) if type(d) is float else (int,)

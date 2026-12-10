@@ -65,6 +65,7 @@ function field(section,k,value){
   if(['n_clusters','mst_min_size'].includes(k)){input.min=1;input.max=25000;input.required=true;}
   if(k==='n_clusters_increment'){input.min=0;input.max=25000;input.required=true;input.setAttribute('aria-describedby','cluster-increment-help');}
   if(k==='alpha'){input.min=0;input.max=1;input.step=.01;input.required=true;input.setAttribute('aria-describedby','alpha-help');}
+  if(k==='n_epochs'){input.min=1;input.step=1;input.required=true;}
   if(k==='num_tries'){input.min=1;input.max=100;input.required=true;}
   if(k==='umap_neighbors'){input.min=2;input.max=300;input.required=true;}
   if(k==='umap_min_dist'){input.min=0;input.max=1;input.step=.01;input.required=true;}
@@ -1292,6 +1293,7 @@ async function start(name,extra={}){
   const old=key, session=workspaceSession, body={...payload(),...extra};
   if(['advance','display'].includes(name)&&!validDisplay())return;
   if(name==='advance'){
+    if(!$('analysis-n_epochs').reportValidity())return;
     if(!$('analysis-alpha').checkValidity())throw Error('Choose a question weight between 0 and 1.');
     const input=$('round-count');
     if(!input.checkValidity()||!input.value)throw Error('Choose between 1 and 20 rounds.');

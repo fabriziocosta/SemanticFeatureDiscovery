@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.1.7
+
+- Remove the optimisation epoch cap for both IMSTE display and analysis embeddings.
+
 ## v0.1.6
 
 - Show elapsed time on each completed progress step, or explain when the run did not record it.
