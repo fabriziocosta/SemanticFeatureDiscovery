@@ -3,6 +3,7 @@ import numpy as np
 from scipy.sparse import csr_matrix
 from scipy.sparse.csgraph import connected_components
 from scipy.spatial.distance import cdist
+from scipy.spatial import cKDTree
 
 
 class InfeasibleTreeCut(ValueError):
@@ -32,7 +33,7 @@ def euclidean_tree(x):
     return parent, weight
 
 
-def density_tree(x, *, progress=None):
+def _exact_density_tree(x, *, progress=None):
     """Connect each point to its nearest predecessor in descending density order.
 
     Density is the sum of inverse Euclidean distances to all other points.
@@ -73,6 +74,70 @@ def density_tree(x, *, progress=None):
         keep = rank[rows] != 0
         parent[rows[keep]] = nearest[keep]
         weight[rows[keep]] = distance[np.arange(len(rows))[keep], nearest[keep]]
+    return parent, weight
+
+
+def density_tree(x, *, progress=None, neighbors=64, exact_threshold=2048):
+    """Build a density-parent tree, using local density for large inputs.
+
+    Small inputs retain the original global inverse-distance density.
+    Larger inputs use the sum of inverse distances to k nearest neighbors.
+    A divide-and-conquer search over density ranks finds the exact nearest
+    higher-ranked point under that local density, even at local maxima.
+    KD-tree performance depends on dimensionality and data distribution.
+    """
+    x = np.asarray(x, dtype=float, order="C")
+    n = len(x)
+    if not n:
+        raise ValueError("A density tree needs at least one point.")
+    if neighbors < 1:
+        raise ValueError("neighbors must be positive.")
+    if n <= exact_threshold or n == 1:
+        return _exact_density_tree(x, progress=progress)
+    k = min(neighbors, n - 1)
+    span = float(np.ptp(x, axis=0).max())
+    floor = max(span * 1e-12, np.finfo(float).tiny) if span else np.finfo(float).eps
+    index = cKDTree(x)
+    density = np.empty(n, dtype=float)
+    block = max(1, min(8192, (1 << 20) // (k + 1)))
+    for start in range(0, n, block):
+        if progress:
+            progress(f"Measuring local density for {n:,} documents", start, n)
+        stop = min(n, start + block)
+        distances, indices = index.query(x[start:stop], k=k + 1)
+        # Remove self explicitly; ties can place self anywhere or omit it.
+        distances[indices == np.arange(start, stop)[:, None]] = np.inf
+        distances = np.partition(distances, k - 1, axis=1)[:, :k]
+        density[start:stop] = (1.0 / np.maximum(distances, floor)).sum(axis=1)
+    del index
+    order = np.lexsort((np.arange(n), -density))
+    parent = np.full(n, -1, dtype=int)
+    weight = np.full(n, np.inf)
+    weight[order[0]] = 0.0
+    if progress:
+        progress(f"Linking {n:,} documents by local density", 0, n)
+    # Each pair of ranks belongs to exactly one left/right split.
+    # Query only earlier ranks; every non-root gets a valid parent.
+    def link(lo, hi):
+        if hi - lo <= 1:
+            return
+        mid = (lo + hi) // 2
+        left = order[lo:mid]
+        tree = cKDTree(x[left])
+        for start in range(mid, hi, 8192):
+            rows = order[start:min(start + 8192, hi)]
+            d, j = tree.query(x[rows], k=1)
+            p = left[j]
+            improve = (d < weight[rows]) | (
+                (d == weight[rows]) & (p < parent[rows]))
+            parent[rows[improve]] = p[improve]
+            weight[rows[improve]] = d[improve]
+        del tree
+        link(lo, mid)
+        link(mid, hi)
+    link(0, n)
+    if progress:
+        progress(f"Linking {n:,} documents by local density", n, n)
     return parent, weight
 
 

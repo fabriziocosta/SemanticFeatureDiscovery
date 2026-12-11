@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.1.11
+
+- Speed up the standard Density tree on larger inputs using local k-nearest-neighbor
+  density. The default hierarchical method is unchanged.
+
 ## v0.1.10
 
 - Add opt-in lexical and hybrid shortlists for document scoring and a TF-IDF-only text baseline.
