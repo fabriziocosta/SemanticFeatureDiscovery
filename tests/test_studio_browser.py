@@ -637,7 +637,7 @@ def test_map_appearance_collapses_without_hiding_main_controls(studio_browser,wi
     toolbar.wait_for()
     appearance=toolbar.locator("#map-appearance")
     disclosure=appearance.locator("summary")
-    controls=[toolbar.locator(f"#{field}") for field in ("marker-outline","dot-size","color-palette","dot-contrast")]
+    controls=[toolbar.locator(f"#{field}") for field in ("marker-outline","dot-size","color-palette","dot-contrast","dot-transparency")]
     main=[toolbar.locator(f"#{field}") for field in ("frame","compare","colors","advance","round-count")]
     assert all(control.is_visible() for control in main)
     assert all(control.is_hidden() for control in controls)
@@ -698,6 +698,43 @@ def test_document_size_contrast_updates_both_maps_without_resetting_zoom(studio_
     page.locator("#map-appearance summary").click()
     assert slider.input_value() == "0"
     assert page.get_by_role("slider",name="Dot size",exact=True).input_value() == "300"
+
+
+def test_point_transparency_updates_both_maps_without_resetting_zoom(studio_browser):
+    page, studio, url = studio_browser
+    run = studio.new("Map corpus", [{"text": "One document."}], [])
+    page.goto(f"{url}/?workspace={run['id']}")
+    page.locator("#map-appearance summary").click()
+    draw_maps = """() => {
+        $('colors').value='label';
+        $('comparison-pane').hidden=$('comparison').hidden=false;
+        const points=[0,1,2].map(row=>({
+            words:100, row, title:'Document '+row, label:row===2?'B':'A', x:row, y:row%2
+        }));
+        draw('plot',{number:1,points},false,()=>true);
+        draw('comparison',{number:0,points},false,()=>true);
+    }"""
+    opacity_is = """opacity => ['plot','comparison'].every(id=>
+        $(id).data?.length===2 && $(id).data.every(t=>Math.abs(t.marker.opacity-opacity)<1e-8)
+    )"""
+    page.evaluate(draw_maps)
+    page.wait_for_function(opacity_is,arg=.84)
+    page.evaluate("""() => Promise.all(['plot','comparison'].map(id=>Plotly.relayout($(id),{
+        'xaxis.range':[-2,6],'yaxis.range':[-3,5]
+    })))""")
+    ranges = """() => ['plot','comparison'].map(id=>['xaxis','yaxis'].map(axis=>$(id).layout[axis].range))"""
+    before = page.evaluate(ranges)
+    slider = page.get_by_role("slider",name="Point transparency")
+    slider.fill("94")
+    page.wait_for_function(opacity_is,arg=.06)
+    assert page.locator("#dot-transparency-value").inner_text()=="94%"
+    assert slider.get_attribute("aria-valuetext")=="94% transparent"
+    assert page.evaluate(ranges)==before
+    page.reload()
+    page.locator("#map-appearance summary").click()
+    assert slider.input_value()=="94"
+    page.evaluate(draw_maps)
+    page.wait_for_function(opacity_is,arg=.06)
 
 
 def test_progress_roadmap_distinguishes_finished_reused_and_awaiting_review(studio_browser):

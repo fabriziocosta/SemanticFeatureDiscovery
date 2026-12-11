@@ -994,6 +994,27 @@ function applyMarkerSizing(){
     }
   });
 }
+function markerOpacity(){return (100-$('dot-transparency').valueAsNumber)/100;}
+function showMarkerTransparency(){
+  const input=$('dot-transparency'), value=`${input.value}%`;
+  $('dot-transparency-value').textContent=value;
+  input.setAttribute('aria-valuetext',`${value} transparent`);
+}
+let markerOpacityFrame=0;
+function applyMarkerTransparency(){
+  showMarkerTransparency();
+  localStorage.setItem('sfd-dot-transparency',$('dot-transparency').value);
+  if(markerOpacityFrame)return;
+  markerOpacityFrame=requestAnimationFrame(()=>{
+    markerOpacityFrame=0;
+    const opacity=markerOpacity();
+    for(const id of ['plot','comparison']){
+      const plot=$(id);
+      if(plot.data?.length&&!plot.hidden)
+        Plotly.restyle(plot,{'marker.opacity':opacity}).catch(e=>notify(e.message,true));
+    }
+  });
+}
 function markerOutline(){
   const color=$('marker-outline').value;
   return {color:color==='white'?'#ffffff':'#000000',width:color==='none'?0:1};
@@ -1040,7 +1061,7 @@ function draw(id,frame,showTitle,isCurrent){
       d.title,pointClusters.get(d.row),Number.isFinite(d.words)?`${d.words.toLocaleString()} ${d.words===1?'word':'words'}`:null
     ].filter(Boolean).map(safe).join('<br>')),customdata:p.map(d=>d.row),
     hovertemplate:'%{text}<extra></extra>',marker:{size:markerDiameters(lengths[i],scale,contrast),sizemode:'diameter',
-    color,opacity:.84,line}
+    color,opacity:markerOpacity(),line}
   }));
   ui.dotLengths=new Map(data.map((trace,i)=>[trace.uid,lengths[i]]));
   // The CSS canvas and the axis area are square, with equal scales.
@@ -1570,6 +1591,10 @@ async function init(){
   const outline=localStorage.getItem('sfd-marker-outline');
   if(['none','white','black'].includes(outline))$('marker-outline').value=outline;
   $('marker-outline').addEventListener('change',applyMarkerOutline);
+  const transparency=localStorage.getItem('sfd-dot-transparency');
+  if(transparency!==null&&transparency.trim()!==''&&Number.isFinite(Number(transparency)))$('dot-transparency').value=transparency;
+  showMarkerTransparency();
+  $('dot-transparency').addEventListener('input',applyMarkerTransparency);
   for(const id of ['dot-size','dot-contrast']){
     const slider=$(id), setting=`sfd-${id}`;
     const saved=localStorage.getItem(setting);

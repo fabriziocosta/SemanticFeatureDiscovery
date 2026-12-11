@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.1.8
+
+- Add live point transparency to both Semantic Studio maps without resetting zoom.
+
 ## v0.1.7
 
 - Remove the optimisation epoch cap for both IMSTE display and analysis embeddings.
