@@ -566,7 +566,7 @@ def summarize_score_cache(backend, documents, questions, *, cache_path, max_char
 
 def score_with_backend(backend: DecisionBackend, documents, questions, *, cache_path: Path,
                        workers=4, max_chars=12000, allow_requests=True, progress_callback=None,
-                       adaptive_workers=True):
+                       adaptive_workers=True, candidate_mask=None):
     """Return (documents, questions, 3), batching exact scoring-input duplicates.
 
     Group by the clipped text used in the request and cache key, then restore
@@ -576,6 +576,11 @@ def score_with_backend(backend: DecisionBackend, documents, questions, *, cache_
     if (not 1 <= len(questions) <= 400 or len({q.id for q in questions}) != len(questions)
             or type(workers) is not int or workers < 1 or max_chars < 1):
         raise ValueError("Use 1–400 unique questions and positive workers/max_chars.")
+    documents = list(documents) if candidate_mask is not None else documents
+    if candidate_mask is not None:
+        candidate_mask = np.asarray(candidate_mask,dtype=bool)
+        if candidate_mask.shape != (len(documents),len(questions)):
+            raise ValueError("Candidate mask must have one entry per document and question.")
     rows_by_text = {}
     n_docs = 0
     for i, document in enumerate(documents):
@@ -603,7 +608,10 @@ def score_with_backend(backend: DecisionBackend, documents, questions, *, cache_
                 advance(rows)
                 continue
             missing = []
+            requested = None if candidate_mask is None else candidate_mask[rows].any(axis=0)
             for j, q_id in enumerate(question_ids):
+                if requested is not None and not requested[j]:
+                    continue
                 key = _digest((*identity, text, q_id))
                 cached = db.execute("SELECT value FROM scores WHERE key=?", (key,)).fetchone()
                 if cached is None:
@@ -635,4 +643,6 @@ def score_with_backend(backend: DecisionBackend, documents, questions, *, cache_
                 db.execute("INSERT OR REPLACE INTO scores VALUES (?, ?)", (key, json.dumps(value)))
             db.commit()
             advance(rows)
+    if candidate_mask is not None:
+        matrix[~candidate_mask] = np.nan
     return matrix

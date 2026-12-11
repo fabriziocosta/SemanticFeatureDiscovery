@@ -70,3 +70,36 @@ For a labeled dataset, **Add questions for classes** generates up to three quest
 For every Studio change, bump the patch version in `src/semantic_feature_discovery/_version.py`
 unless releasing a new minor or major version, and record the change in the changelog.
 The running version is shown in the Studio header.
+
+### Shortlist scoring
+
+In **Settings → Document scoring**, choose **Exhaustive** (the default), **Lexical
+shortlist**, or **Hybrid shortlist**. Each question is projected through the
+document baseline's fitted TF-IDF and SVD. Hybrid also embeds the question with
+the baseline's embedding model, applies the same semantic SVD, and combines the
+two normalized cosine scores with the **Semantic share of ranking** (default
+0.5). If the lexical query has no terms in the fitted vocabulary, lexical
+retrieval skips it and hybrid falls back to semantic similarity.
+
+Only the top K per question go to the existing decision model. Questions with
+overlapping shortlists can still be batched for the same document. Unchecked
+pairs contribute zero to the map but are marked **Not checked** in the reader
+and retained as a `checked` mask in the exported frame. Question discovery's
+held-out validation is unchanged. For a run without a baseline embedding
+model, select **Text baseline → TF-IDF only** and **Lexical shortlist**. That
+baseline also skips embedding-based question merge suggestions. Changing the
+baseline starts a new saved run; adjusting the shortlist does not.
+
+To compare modes, build a hybrid baseline and complete an exhaustive round on
+a manageable data sample, then run:
+
+```sh
+python apps/interactive-discovery/benchmark_shortlists.py \
+  --root /path/to/workspaces --workspace WORKSPACE_ID --round 1 --top-k 50 100 500
+```
+
+Use `--allow-hosted` only if the run used a hosted embedding provider and you
+want to send the questions to it. The benchmark does not make new decision
+calls. It reports recall of exhaustive yes decisions (yes probability ≥ 0.5),
+confirmed yeses per shortlisted pair, and missing exhaustive decisions.
+These are retrieval metrics, not measures of the decision model's accuracy.

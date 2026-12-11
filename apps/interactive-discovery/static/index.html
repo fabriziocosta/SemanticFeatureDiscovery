@@ -251,7 +251,7 @@
       <details id="analysis-panel"><summary data-icon="layers">Embedding</summary>
         <div class="form-grid" id="analysis-fields"></div>
         <p class="hint" id="alpha-help">Question weight is the share of squared vector norm from question answers, averaged across documents. Both blocks keep their columns; at 0 the question columns have zero weight, and at 1 the text columns have zero weight once the answers vary. Apply with Next.</p>
-        <p class="hint" id="reference-components-help">The baseline always combines TF-IDF and document embeddings, with up to 50 SVD components each by default. Each round reuses both text blocks and adds scores for that round’s active questions. Changing the baseline settings starts a new run on Next. IMSTE output dimensions is separate (3D by default).</p>
+        <p class="hint" id="reference-components-help">The text baseline uses TF-IDF, with optional model embeddings and up to 50 SVD components per block by default. Each round reuses the text baseline and adds scores for that round’s active questions. Changing the baseline settings starts a new run on Next. IMSTE output dimensions is separate (3D by default).</p>
       </details>
       <details id="clustering-panel"><summary data-icon="diagram-3">Clustering</summary>
         <div class="form-grid" id="cluster-fields"></div>
@@ -264,6 +264,7 @@
         <p class="hint" id="active-model-note"></p>
         <div class="form-grid" id="discovery-fields"></div>
         <label>Title examples per cluster<input id="title_representatives" type="number" min="1" max="20" step="1" value="5"></label>
+        <p class="hint" id="scoring-help">Shortlists only send the highest-ranked documents per question to the decision model. Unchecked pairs contribute zero to the map and are marked in the document reader. Hybrid uses cached model embeddings as well as TF-IDF. For no embedding model in the main pipeline, choose the TF-IDF-only text baseline and lexical scoring.</p>
         <label class="check"><input type="checkbox" id="review_questions"> Review questions before scoring</label>
         <p class="hint">Turn on review to pause before scoring and rebuilding the map.</p>
       </details>

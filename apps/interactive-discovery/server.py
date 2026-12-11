@@ -31,13 +31,16 @@ from credentials import CredentialStore
 from progress_timing import ProgressForecast
 from corpus import MAX_UPLOAD, preview, read_directory, read_tgz, read_zip
 from exploration import PATIENCE
+from shortlist import candidate_mask
 from engine import (
     DEFAULTS, MODEL_PRESETS, MODEL_WORKERS, TREE_METHODS, atomic_npz, bank_selection, blend, cluster, cluster_metrics, cluster_parameters, counted, decision_signature,
-    display_layout, init_reference, layout, lexical_reference, load_json, make_reference, model_suite, propose,
+    display_layout, init_reference, layout, lexical_reference, load_json, model_suite, propose,
+    fit_tfidf, load_retrieval, reference_blocks, save_retrieval,
     question_json, read_question, reference_signature, score, scoring_texts, validated, write_json,
 )
 from semantic_feature_discovery import ClusterSummarizer, __version__
 from semantic_feature_discovery.features import feature_matrix
+from semantic_feature_discovery.document_embeddings import embed_documents
 from semantic_feature_discovery.models import summarize_score_cache
 
 STATIC = Path(__file__).resolve().parent/"static"
@@ -360,6 +363,8 @@ class Studio:
         docs=self.docs(key)
         selected=[docs[i] for i in current["selected"]]
         bank=[read_question(q) for q in bank_selection(s["review"]["questions"],opts["question_cap"])]
+        if opts["scoring_mode"]!="exhaustive":
+            return {"pair_budget":min(len(selected),opts["scoring_top_k"])*len(bank)}
         backend=model_suite(opts).decision_backend()
         try:
             return summarize_score_cache(backend,scoring_texts(selected),bank,cache_path=self.cache_path(s))
@@ -456,10 +461,13 @@ class Studio:
             frame=self._frame(state,num)
             if i in frame["selected"]:
                 with np.load(self.path(key)/frame["file"]) as data:
-                    features=data["features"][frame["selected"].index(i)]
+                    position=frame["selected"].index(i)
+                    features=data["features"][position]
+                    checked=data["checked"][position] if "checked" in data else None
                     result["features"]=[{"text":q["text"],"applicability":float(a) if np.isfinite(a) else None,
-                                         "product":float(b) if np.isfinite(b) else None}
-                                        for q,a,b in zip(frame["bank"],features[::2],features[1::2])]
+                                         "product":float(b) if np.isfinite(b) else None,
+                                         **({"checked":bool(checked[j])} if checked is not None else {})}
+                                        for j,(q,a,b) in enumerate(zip(frame["bank"],features[::2],features[1::2]))]
         return result
 
     def inspect(self,key):
@@ -641,8 +649,8 @@ class Studio:
                 key=s["id"]
                 path=self.path(key)
             if action in {"features","round"} and s["frames"] and (
-                    (s.get("reference") or {}).get("kind")!="hybrid" or not (path/"reference.npz").is_file()):
-                raise ValueError("Choose Next to start a new run with TF-IDF and document embeddings.")
+                    (s.get("reference") or {}).get("kind") not in {"hybrid","lexical_only"} or not (path/"reference.npz").is_file()):
+                raise ValueError("Choose Next to build the text baseline first.")
             completed=0
             schedule=None
             if action=="advance":
@@ -890,6 +898,10 @@ class Studio:
         saved=state.get("options",{})
         options={section:validated(section,body.get(section,saved.get(section)))
                  for section in ("display","analysis","cluster","discovery")}
+        if action in {"advance","baseline","features","round"} and (
+                options["discovery"]["scoring_mode"]=="hybrid" and options["discovery"]["scoring_semantic_weight"]
+                and options["analysis"]["reference_kind"]=="lexical_only"):
+            raise ValueError("Hybrid scoring requires the hybrid text baseline.")
         first_round=action=="advance" and (not state["frames"] or state["frames"][-1].get("lexical_preview"))
         pause_for_review=(options["discovery"]["review_questions"]
                           and not state["review"] and action!="round")
@@ -981,20 +993,10 @@ class Studio:
         if len(selection)<4:
             raise ValueError("At least four documents must remain after filtering.")
         progress(f"Building TF-IDF for {counted(len(selection),'included document')}")
-        x=init_reference(path,docs,selection)
+        texts=[docs[i]["text"] for i in selection]
         signature=reference_signature(opts["analysis"],opts["discovery"])
-        embedding_phase=f"Embedding {len(selection):,} documents for the baseline"
-        progress(embedding_phase)
-        suite=model_suite(opts["discovery"])
-        cache=self.cache_path(state)
-        embedded=suite.embed_documents(
-            [docs[i]["text"] for i in selection],
-            cache_path=cache.with_name(cache.stem+"-document-embeddings.sqlite"),
-            api_key=self.credentials.key(suite.embedding.provider),
-            progress=lambda done,total: progress(embedding_phase,done,total),
-        )
-        progress(f"Reducing the baseline for {counted(len(selection),'document')} with SVD")
-        z=make_reference(x,signature["components_per_block"],filters["seed"],np.arange(len(selection)),embedded)
+        suite=model_suite(opts["discovery"]) if signature["kind"]=="hybrid" else None
+        z=self._fit_retrieval(path,state,texts,signature,filters["seed"],opts["discovery"],progress,suite=suite)
         atomic_npz(path/"reference.npz",matrix=z)
         display=display_layout(z,opts["display"],filters["seed"],progress,cluster_options=opts["cluster"])
         file=f"frame-{uuid4().hex}.npz"
@@ -1005,6 +1007,36 @@ class Studio:
                "seed":filters["seed"],"train":summary["train"],"test":summary["test"],
                "test_original":summary["test_original"],"metrics":{},"options":opts}
         publish(frames=[frame],filters=filters,summary=summary,options=opts,view=None,reference=signature)
+
+    def _embedding_function(self, state, signature, discovery):
+        provider,model=signature["provider"],signature["model"]
+        if provider!="ollama" and not discovery["allow_hosted"]:
+            raise ValueError("Enable hosted model calls for the saved embedding provider first.")
+        cache=self.cache_path(state)
+        return lambda texts,progress=None: embed_documents(texts,provider,model,
+            cache_path=cache.with_name(cache.stem+"-document-embeddings.sqlite"),
+            api_key=self.credentials.key(provider),progress=progress)
+
+    def _fit_retrieval(self,path,state,texts,signature,seed,discovery,progress, *, suite=None):
+        vectorizer,x=fit_tfidf(texts)
+        if suite is not None or signature["kind"]=="lexical_only" or not (path/"lexical.npz").is_file():
+            sparse.save_npz(path/"lexical.npz",x)
+        embedded=None
+        if signature["kind"]=="hybrid":
+            phase=f"Embedding {len(texts):,} documents for the baseline"
+            progress(phase)
+            if suite is not None:
+                cache=self.cache_path(state)
+                embedded=suite.embed_documents(texts,cache_path=cache.with_name(cache.stem+"-document-embeddings.sqlite"),
+                    api_key=self.credentials.key(suite.embedding.provider),
+                    progress=lambda done,total: progress(phase,done,total))
+            else:
+                embedded=self._embedding_function(state,signature,discovery)(
+                    texts,lambda done,total: progress(phase,done,total))
+        progress(f"Reducing the baseline for {counted(len(texts),'document')} with SVD")
+        blocks=reference_blocks(x,signature["components_per_block"],seed,np.arange(len(texts)),embedded)
+        save_retrieval(path,vectorizer,blocks)
+        return np.asarray(np.column_stack([values for values,_ in blocks])/np.sqrt(len(blocks)),dtype=np.float32)
 
     @staticmethod
     def _load_round_inputs(path, state, opts):
@@ -1071,7 +1103,9 @@ class Studio:
                             opts["analysis"],opts["analysis"]["n_components"],inputs.seed,progress)
         labels=cluster(analysis,opts["cluster"],progress=progress)
         file=f"frame-{uuid4().hex}.npz"
-        atomic_npz(inputs.path/file,display=inputs.display,analysis=analysis,features=inputs.features,clusters=labels)
+        with np.load(inputs.path/prev["file"]) as archived:
+            extra={"checked":archived["checked"]} if "checked" in archived else {}
+        atomic_npz(inputs.path/file,display=inputs.display,analysis=analysis,features=inputs.features,clusters=labels,**extra)
         profiles=Studio._write_cluster_profiles(inputs.path,prev["selected"],docs,labels,analysis,
                                                 inputs.features,prev["bank"],opts["discovery"])
         frame={**prev,"file":file,"clustered":True,"options":opts,"profiles":profiles,
@@ -1161,12 +1195,27 @@ class Studio:
         question_count=counted(len(questions),"question")
         phases.begin("score",f"Preparing to score {question_count} × {documents}")
         bank=[read_question(q) for q in questions]
+        checked=None
         if bank:
             suite=model_suite(discovery)
             key_value=self.credentials.key(suite.decision.provider)
             texts=scoring_texts([docs[i] for i in prev["selected"]])
-            scores=score(suite,texts,bank,self.cache_path(state),discovery["workers"],progress,key=key_value)
-            features=feature_matrix(scores)
+            if discovery["scoring_mode"]=="exhaustive":
+                scores=score(suite,texts,bank,self.cache_path(state),discovery["workers"],progress,key=key_value)
+                features=feature_matrix(scores)
+            else:
+                checked=self._shortlist(state,inputs,docs,discovery,bank,progress)
+                features=np.zeros((len(texts),2*len(bank)),dtype=np.float32)
+                active=np.flatnonzero(checked.any(axis=1))
+                phase=f"Scoring shortlist · {int(checked.sum()):,} selected pairs"
+                for start in range(0,len(active),96):
+                    rows=active[start:start+96]
+                    scores=score(suite,[texts[i] for i in rows],bank,self.cache_path(state),discovery["workers"],
+                        lambda _phase,done,total: progress(phase,start+(done or 0),len(active)),
+                        key=key_value,candidate_mask=checked[rows])
+                    values=feature_matrix(scores)
+                    features[rows]=np.where(np.repeat(checked[rows],2,axis=1),values,0)
+                progress(phase,len(active),len(active))
         else:
             features=np.empty((len(prev["selected"]),0))
         phases.begin("cluster",f"Updating the analysis embedding for {documents}")
@@ -1186,15 +1235,43 @@ class Studio:
             metrics["exploration"]=review["exploration"]
         metrics["question_coverage"]=[{"id":q.id,"assessable_fraction":float((np.nan_to_num(features[:,2*j])>=.5).mean())}
                                       for j,q in enumerate(bank)]
+        if checked is not None:
+            for report,count in zip(metrics["question_coverage"],checked.sum(axis=0)):
+                report.update(checked_documents=int(count),total_documents=len(checked))
         return self._persist_scored_round(state,inputs,opts,review,questions,scorer,publish,
-                                          visual,analysis,features,labels,metrics,profiles)
+                                          visual,analysis,features,labels,metrics,profiles,checked)
+
+    def _shortlist(self,state,inputs,docs,discovery,bank,progress):
+        path=inputs.path
+        signature=state.get("reference") or {}
+        if not (path/"retrieval.npz").is_file():
+            if not signature:
+                raise ValueError("Choose Next to build the text baseline first.")
+            # Upgrade older baselines lazily using the same documents, seed and cached embeddings.
+            texts=[docs[i]["text"] for i in inputs.frame["selected"]]
+            self._fit_retrieval(path,state,texts,signature,inputs.seed,discovery,progress)
+        index=load_retrieval(path)
+        if len(index.lexical)!=len(inputs.frame["selected"]):
+            raise ValueError("The saved shortlist index does not match this dataset selection.")
+        weight=discovery["scoring_semantic_weight"] if discovery["scoring_mode"]=="hybrid" else 0
+        embed=self._embedding_function(state,signature,discovery) if weight and signature.get("kind")=="hybrid" else None
+        if weight and embed is None:
+            raise ValueError("Hybrid scoring requires the hybrid text baseline.")
+        progress("Ranking documents for the question shortlist")
+        rankings=index.rankings([q.text for q in bank],discovery["scoring_top_k"],embed=embed,semantic_weight=weight)
+        def tracked():
+            for j, rows in enumerate(rankings):
+                progress("Ranking documents for the question shortlist",j+1,len(bank))
+                yield rows
+        return candidate_mask(len(index.lexical),len(bank),tracked())
 
     @staticmethod
     def _persist_scored_round(state, inputs, opts, review, questions, scorer, publish,
-                              visual, analysis, features, labels, metrics, profiles):
+                              visual, analysis, features, labels, metrics, profiles, checked=None):
         prev=inputs.frame
         file=f"frame-{uuid4().hex}.npz"
-        atomic_npz(inputs.path/file,display=visual,analysis=analysis,features=features,clusters=labels)
+        extra={"checked":checked} if checked is not None else {}
+        atomic_npz(inputs.path/file,display=visual,analysis=analysis,features=features,clusters=labels,**extra)
         frame={**prev,"file":file,"clustered":True,"number":prev["number"]+1,"options":opts,
               "metrics":metrics,"bank":questions,"candidate_review":review,"scorer":scorer,"profiles":profiles}
         frame.pop("source_file",None)

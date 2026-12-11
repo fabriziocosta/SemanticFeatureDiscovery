@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.1.10
+
+- Add opt-in lexical and hybrid shortlists for document scoring and a TF-IDF-only text baseline.
+- Keep checked pairs separate from zero-filled features and provide an exhaustive-round recall benchmark.
+
 ## v0.1.9
 
 - Select multiple legend entries with Shift-click without changing the map scale.

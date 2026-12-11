@@ -9,9 +9,10 @@ const palettes = {
  turbo:['#30123b','#3f9bfd','#77fe69','#fac626','#c92903','#4962dc','#18d5cc','#b6f536','#f36b19','#7a0403','#4657c9','#c8ef34']
 };
 const labels = {method:'2D map method',umap_neighbors:'Neighbors',umap_min_dist:'Minimum distance',umap_metric:'Metric',n_msts:'Spanning trees',gravity_strength:'Gravity strength',mean_shift_iterations:'Mean-shift iterations',
- n_epochs:'Optimisation epochs',num_tries:'Num tries',tuning_scope:'Tuning scope',n_components:'IMSTE output dimensions',mst_neighbors:'MST neighbors',reference_components:'SVD components per block',alpha:'Question weight (α)',
+ n_epochs:'Optimisation epochs',num_tries:'Num tries',tuning_scope:'Tuning scope',n_components:'IMSTE output dimensions',mst_neighbors:'MST neighbors',reference_components:'SVD components per block',reference_kind:'Text baseline',alpha:'Question weight (α)',
  algorithm:'Method',n_clusters:'Number of clusters',n_clusters_increment:'Cluster increment',mst_min_size:'Minimum cluster size',min_cluster_size:'Min cluster size',min_samples:'Min samples',cluster_selection_method:'Selection method',workers:'Workers',
  question_cap:'Question cap',packets:'Comparison packets',questions_per_packet:'Questions per packet',
+ scoring_mode:'Document scoring',scoring_top_k:'Shortlist size per question',scoring_semantic_weight:'Semantic share of ranking',
  merge_threshold:'Merge cosine threshold'};
 let config, credentials, key, state, viewNumber=null, compareNumber=null, readerDocument=null, hoverToken=0, timer=null, editId=null;
 let preferredPreset=false, selectedDataset=null, editorVersion=0;
@@ -56,7 +57,7 @@ function notify(text,error=false,{setupProgress=false}={}){
 function action(id,fn){$(id).addEventListener('click',()=>Promise.resolve().then(fn).catch(e=>notify(e.message,true)));}
 function field(section,k,value){
   const node=el('label',labels[k]??k);
-  const choices={tuning_scope:[['all','Tune all layout parameters'],['internal','Keep manual settings fixed']],method:[['imste','IMSTE'],['umap','UMAP']],umap_metric:[['euclidean','Euclidean'],['cosine','Cosine'],['manhattan','Manhattan']],cluster_selection_method:[['eom','eom'],['leaf','leaf']],algorithm:[['hdbscan','HDBSCAN'],['mst','MST cut'],['density_tree','Density tree'],['density_tree_hierarchical','Density tree (hierarchical)']]};
+  const choices={reference_kind:[['hybrid','TF-IDF + model embeddings'],['lexical_only','TF-IDF only']],scoring_mode:[['exhaustive','Exhaustive'],['lexical','Lexical shortlist'],['hybrid','Hybrid shortlist']],tuning_scope:[['all','Tune all layout parameters'],['internal','Keep manual settings fixed']],method:[['imste','IMSTE'],['umap','UMAP']],umap_metric:[['euclidean','Euclidean'],['cosine','Cosine'],['manhattan','Manhattan']],cluster_selection_method:[['eom','eom'],['leaf','leaf']],algorithm:[['hdbscan','HDBSCAN'],['mst','MST cut'],['density_tree','Density tree'],['density_tree_hierarchical','Density tree (hierarchical)']]};
   const input=choices[k]?el('select'):el('input');
   input.id=`${section}-${k}`;
   if(k==='reference_components')input.setAttribute('aria-describedby','reference-components-help');
@@ -66,6 +67,10 @@ function field(section,k,value){
   if(k==='n_clusters_increment'){input.min=0;input.max=25000;input.required=true;input.setAttribute('aria-describedby','cluster-increment-help');}
   if(k==='alpha'){input.min=0;input.max=1;input.step=.01;input.required=true;input.setAttribute('aria-describedby','alpha-help');}
   if(k==='n_epochs'){input.min=1;input.step=1;input.required=true;}
+  if(k==='scoring_top_k'){input.min=1;input.step=1;input.required=true;}
+  if(k==='scoring_semantic_weight'){input.min=0;input.max=1;input.step=.01;input.required=true;}
+  if(k==='scoring_mode')input.setAttribute('aria-describedby','scoring-help');
+  if(k==='reference_kind')input.setAttribute('aria-describedby','reference-components-help');
   if(k==='num_tries'){input.min=1;input.max=100;input.required=true;}
   if(k==='umap_neighbors'){input.min=2;input.max=300;input.required=true;}
   if(k==='umap_min_dist'){input.min=0;input.max=1;input.step=.01;input.required=true;}
@@ -107,12 +112,21 @@ function syncClusterMethod(){
   $('density-tree-help').hidden=method!=='density_tree';
   if($('hierarchical-density-help'))$('hierarchical-density-help').hidden=method!=='density_tree_hierarchical';
 }
+function syncScoringMode(){
+  const mode=$('discovery-scoring_mode')?.value;
+  if(!mode)return;
+  for(const [key,visible] of [['scoring_top_k',mode!=='exhaustive'],['scoring_semantic_weight',mode==='hybrid']]){
+    const input=$(`discovery-${key}`);
+    input.parentElement.hidden=!visible;input.disabled=!visible;
+  }
+}
 function copyForm(section, values){
   for(const [k,v] of Object.entries(values)){
     const input=section==='filters'||['allow_hosted','review_questions','title_representatives'].includes(k)?$(k):$(`${section}-${k}`);
     if(!input)continue;
-    if(typeof v==='boolean')input.checked=v; else input.value=v;
+    if(typeof v==='boolean')input.checked=v; else input.value=k==='reference_kind'&&v==='lexical'?'hybrid':v;
   }
+  if(section==='discovery')syncScoringMode();
   if(section==='cluster')syncClusterMethod();
   if(section==='display')syncDisplayMethod();
   if(section==='filters'){
@@ -122,11 +136,12 @@ function copyForm(section, values){
   }
 }
 function readForm(section) {
-  return Object.fromEntries(Object.entries(config.defaults[section]).filter(([k])=>k!=='reference_kind').map(([k,v])=>{
+  return Object.fromEntries(Object.entries(config.defaults[section]).map(([k,v])=>{
     if(section==='filters'&&k==='mode')return [k,state?.filters?.mode??v]; // Running pre-update server.
     const input=section==='filters'||['allow_hosted','review_questions','title_representatives'].includes(k)?$(k):$(`${section}-${k}`);
     if(section==='discovery'&&k==='profile')return [k,currentProvider()];
     if(section==='discovery'&&k==='tier')return [k,$('tier').value];
+    if(section==='discovery'&&input.disabled)return [k,v];
     if(section==='cluster'&&input.disabled)return [k,v];
     if(section==='display'&&input.parentElement.hidden&&!input.checkValidity())return [k,v];
     if(section==='filters'&&['max_documents','per_class'].includes(k)&&input.disabled)return [k,0];
@@ -848,6 +863,7 @@ function renderDocumentScores(){
   $('doc-features').replaceChildren(...features.map(q=>{
     const item=el('li');
     item.append(el('p',q.text));
+    if(q.checked===false){item.append(el('p','Not checked · outside shortlist'));return item;}
     for(const [key,letter,label] of [['applicability','A','Applicability'],['product','P','Product (yes probability)']]){
       const row=el('div'), tag=el('span',letter), track=el('span'), fill=el('span');
       row.className=`doc-score ${key}`;tag.title=label;tag.setAttribute('aria-hidden','true');
@@ -1167,7 +1183,7 @@ function renderMetrics(m={}){
   if(m.question_coverage?.length){
     const list=el('details'),ul=el('ul');list.append(el('summary','Assessable evidence by question','list-check'),ul);
     const bank=state.frames.find(f=>f.number===viewNumber)?.bank??[];
-    for(const q of m.question_coverage)ul.append(el('li',`${bank.find(item=>item.id===q.id)?.text??q.id} · ${(100*q.assessable_fraction).toFixed(1)}%`));
+    for(const q of m.question_coverage)ul.append(el('li',`${bank.find(item=>item.id===q.id)?.text??q.id} · ${(100*q.assessable_fraction).toFixed(1)}% assessable${q.checked_documents===undefined?'':` · ${q.checked_documents.toLocaleString()} of ${q.total_documents.toLocaleString()} checked`}`));
     dst.append(list);
   }
   $('map-metrics').hidden=!dst.childElementCount;
@@ -1377,6 +1393,12 @@ async function start(name,extra={}){
     if(!input.checkValidity()||!input.value)throw Error('Choose between 1 and 20 representative documents.');
     body.round=viewNumber;body.representatives=input.valueAsNumber;
   }
+  if(['advance','round','features'].includes(name)){
+    for(const name of ['scoring_top_k','scoring_semantic_weight']){
+      const input=$(`discovery-${name}`);
+      if(input&&!input.disabled&&!input.reportValidity())return;
+    }
+  }
   notify('');
   startingJob=true;renderState();
   const batch=name==='advance'&&state.review?state.round_batch:null;
@@ -1553,7 +1575,9 @@ async function init(){
     observer.observe($('plot'));observer.observe($('comparison'));
   }
   for(const section of ['display','analysis','cluster','discovery'])for(const [k,v] of Object.entries(config.defaults[section]))
-    if(!['profile','tier','allow_hosted','review_questions','title_representatives','reference_kind'].includes(k))$(`${section}-fields`).append(field(section,k,v));
+    if(!['profile','tier','allow_hosted','review_questions','title_representatives'].includes(k))$(`${section}-fields`).append(field(section,k,v));
+  $('discovery-scoring_mode')?.addEventListener('change',syncScoringMode);
+  syncScoringMode();
   $('display-method')?.addEventListener('change',syncDisplayMethod);
   syncDisplayMethod();
   $('cluster-algorithm').addEventListener('change',syncClusterMethod);
@@ -1626,7 +1650,8 @@ async function init(){
   });
   action('estimate',async()=>{
     const e=await workspaceResult('estimate',readForm('discovery'));
-    if(e)$('estimate-result').textContent=`${e.cached} cached · ${e.new} new pairs across ${e.unique_inputs} unique texts.`;
+    if(e)$('estimate-result').textContent=e.pair_budget!==undefined?
+      `Up to ${e.pair_budget.toLocaleString()} pairs before cache reuse; candidates are ranked during scoring.`:`${e.cached} cached · ${e.new} new pairs across ${e.unique_inputs} unique texts.`;
   });
   const previewFilters=async()=>{
     const result=await workspaceResult('preview',readForm('filters'));

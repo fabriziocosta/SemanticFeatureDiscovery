@@ -28,6 +28,7 @@ from semantic_feature_discovery.question_merging import (
 from experiments.news20.benchmark_models import read_profiles
 from exploration import exploratory_reserve, plan_exploration, evaluate_candidates
 from hierarchical_density import hierarchical_density_tree
+from shortlist import RetrievalIndex, project
 from tree_clusters import InfeasibleTreeCut, cut_tree, cut_tree_coarse, density_tree, euclidean_tree
 
 PROFILES = read_profiles(Path(__file__).resolve().parents[2] / "notebooks/00_configure_experiment.ipynb")
@@ -66,7 +67,8 @@ DEFAULTS = {
     "analysis":{**VIEW,"n_components":3,"mst_neighbors":15,"reference_components":50,"reference_kind":"hybrid","alpha":.5},
     "cluster":{"algorithm":"density_tree_hierarchical","n_clusters":5,"n_clusters_increment":0,"mst_min_size":1,"min_cluster_size":5,"min_samples":3,"cluster_selection_method":"eom"},
     "discovery":{"profile":"ollama","tier":"fast","workers":4,"review_questions":False,"question_cap":100,"packets":3,
-                 "questions_per_packet":3,"merge_threshold":.92,"allow_hosted":False,"title_representatives":5},
+                 "questions_per_packet":3,"scoring_mode":"exhaustive","scoring_top_k":500,
+                 "scoring_semantic_weight":.5,"merge_threshold":.92,"allow_hosted":False,"title_representatives":5},
 }
 
 
@@ -88,12 +90,14 @@ def validated(section, custom=None):
         "num_tries":(1,100),"n_components":(2,24),"mst_neighbors":(2,300),"reference_components":(2,200),
         "n_clusters":(1,25000),"n_clusters_increment":(0,25000),"mst_min_size":(1,25000),"min_cluster_size":(2,25000),"min_samples":(1,25000),"workers":(1,32),
         "question_cap":(1,100),"packets":(1,10),"questions_per_packet":(1,8),
-        "merge_threshold":(.5,1),"title_representatives":(1,20),"alpha":(0,1),
+        "merge_threshold":(.5,1),"title_representatives":(1,20),"alpha":(0,1),"scoring_semantic_weight":(0,1),
     }
     for k,v in out.items():
         d = defaults[k]
         if type(d) is bool and type(v) is not bool:
             raise ValueError(f"{k} must be a checkbox.")
+        if k=="scoring_top_k" and (type(v) is not int or v<1):
+            raise ValueError("Shortlist size must be a positive whole number.")
         if k=="n_epochs" and (type(v) is not int or v<1):
             raise ValueError("n_epochs must be a positive whole number.")
         if k in ranges:
@@ -102,10 +106,10 @@ def validated(section, custom=None):
             if type(v) not in allowed or not a <= v <= b:
                 raise ValueError(f"{k} must be between {a} and {b}.")
     for k, allowed in {"method":{"imste","umap"},"tuning_scope":{"all","internal"},"umap_metric":{"euclidean","cosine","manhattan"},"cluster_selection_method":{"eom","leaf"},
-                       "reference_kind":{"hybrid","lexical"},"algorithm":{"hdbscan",*TREE_METHODS},"profile":set(PROFILES),"tier":{"fast","accurate"}}.items():
+                       "scoring_mode":{"exhaustive","lexical","hybrid"},"reference_kind":{"hybrid","lexical","lexical_only"},"algorithm":{"hdbscan",*TREE_METHODS},"profile":set(PROFILES),"tier":{"fast","accurate"}}.items():
         if k in out and (not isinstance(out[k], str) or out[k] not in allowed):
             raise ValueError(f"Invalid {k}.")
-    if section=="analysis":
+    if section=="analysis" and out["reference_kind"]=="lexical":
         out["reference_kind"]="hybrid"  # Accept the old lexical setting without using it for new work.
     if section=="discovery" and "workers" not in custom:
         out["workers"]=MODEL_WORKERS[out["profile"]][out["tier"]]
@@ -140,13 +144,17 @@ def atomic_npz(path, **data):
     Path(t.name).replace(path)
 
 
+def fit_tfidf(texts):
+    vectorizer = TfidfVectorizer(ngram_range=(1,2),min_df=1,max_features=60_000,
+                                sublinear_tf=True,dtype=np.float32)
+    return vectorizer, vectorizer.fit_transform(texts)
+
+
 def init_reference(path, docs, selected):
     texts = [docs[i]["text"] for i in selected]
     if len(texts)<4:
         raise ValueError("Need at least four included documents to make a map.")
-    vectorizer = TfidfVectorizer(ngram_range=(1,2),min_df=1,max_features=60_000,
-                                sublinear_tf=True,dtype=np.float32)
-    x = vectorizer.fit_transform(texts)
+    _, x = fit_tfidf(texts)
     sparse.save_npz(path/"lexical.npz",x)
     return x
 
@@ -159,22 +167,50 @@ def lexical_reference(x, components, seed, fit_rows=None):
     return normalize(TruncatedSVD(n_components=k,random_state=seed).fit(fit).transform(x))
 
 
-def make_reference(x, components, seed, fit_rows, embedded):
-    """Fit independent SVDs on the same rows, then give both blocks equal norm."""
+def reference_blocks(x, components, seed, fit_rows, embedded=None):
+    """Fit the baseline blocks and retain the projections for future questions."""
     fit_rows = np.asarray(fit_rows, dtype=int)
-    blocks = (x, embedded)
+    blocks = (x,) if embedded is None else (x, embedded)
     width = min(components, len(fit_rows), *(block.shape[1] for block in blocks))
     def reduce(block):
         if block.shape[1] == 1:
-            return normalize(block.toarray() if sparse.issparse(block) else block)
-        svd = TruncatedSVD(n_components=width, random_state=seed)
-        return normalize(svd.fit(block[fit_rows]).transform(block))
-    reduced = [reduce(block) for block in blocks]
-    return np.asarray(np.column_stack(reduced)/np.sqrt(len(reduced)), dtype=np.float32)
+            basis = np.empty((0,1),dtype=np.float32)
+        else:
+            basis = TruncatedSVD(n_components=width, random_state=seed).fit(block[fit_rows]).components_
+        return project(block,basis), basis
+    return [reduce(block) for block in blocks]
+
+
+def make_reference(x, components, seed, fit_rows, embedded):
+    blocks = reference_blocks(x,components,seed,fit_rows,embedded)
+    return np.asarray(np.column_stack([z for z,_ in blocks])/np.sqrt(len(blocks)),dtype=np.float32)
+
+
+def save_retrieval(path, vectorizer, blocks):
+    lexical, lexical_components = blocks[0]
+    arrays = dict(vocabulary=np.asarray(list(vectorizer.vocabulary_)),
+                  indices=np.asarray(list(vectorizer.vocabulary_.values())),
+                  idf=vectorizer.idf_, lexical=lexical, lexical_components=lexical_components)
+    if len(blocks)==2:
+        arrays["semantic"],arrays["semantic_components"]=blocks[1]
+    atomic_npz(path/"retrieval.npz",**arrays)
+
+
+def load_retrieval(path):
+    with np.load(path/"retrieval.npz",allow_pickle=False) as arrays:
+        vocabulary = dict(zip(arrays["vocabulary"].tolist(), arrays["indices"].tolist(), strict=True))
+        vectorizer = TfidfVectorizer(ngram_range=(1,2),sublinear_tf=True,dtype=np.float32,vocabulary=vocabulary)
+        # fit one synthetic document to initialise sklearn's fixed vocabulary, then restore the fitted IDF.
+        vectorizer.fit(["placeholder"])
+        vectorizer.idf_ = arrays["idf"]
+        return RetrievalIndex(vectorizer,arrays["lexical_components"],arrays["lexical"],
+                              arrays.get("semantic_components"),arrays.get("semantic"))
 
 
 def reference_signature(analysis, discovery):
     """Changing these settings starts a new baseline, not an in-place rewrite."""
+    if analysis.get("reference_kind")=="lexical_only":
+        return {"kind":"lexical_only","components_per_block":analysis["reference_components"]}
     profile=discovery["profile"]
     return {"kind":"hybrid","components_per_block":analysis["reference_components"],
             "provider":profile,"model":MODEL_PRESETS[profile][discovery.get("tier", "fast")]["embedding"]}
@@ -387,7 +423,7 @@ def read_question(row):
     return Question(row["text"],row["decision_rule"],tuple(row.get("yes_ids",[])),tuple(row.get("no_ids",[])))
 
 
-def score(suite, texts, bank, cache_path, workers, progress, phase="Scoring documents", *, key=None):
+def score(suite, texts, bank, cache_path, workers, progress, phase="Scoring documents", *, key=None, candidate_mask=None):
     phase=f"{phase} · {counted(len(bank),'question')} × {counted(len(texts),'document')}"
     parts = []
     for start in range(0,len(texts),24):
@@ -397,6 +433,7 @@ def score(suite, texts, bank, cache_path, workers, progress, phase="Scoring docu
             result=score_with_backend(
                 backend,texts[start:start+24],bank, cache_path=cache_path, workers=workers,
                 max_chars=12_000,adaptive_workers=True,allow_requests=True,
+                **({"candidate_mask":candidate_mask[start:start+24]} if candidate_mask is not None else {}),
                 progress_callback=lambda n,total: progress(phase,start+n,len(texts)),
             )
         finally:
@@ -614,8 +651,10 @@ def propose(path, current, docs, opts, audit, progress, credentials, cache_path,
     services=QuestionServices.from_options(settings,credentials,cache_path)
     pool,origins=_generate_question_candidates(plan,texts,settings["questions_per_packet"],bank,dropped,services,progress,on_drafts)
     screened,exploration=_screen_question_candidates(pool,origins,bank,plan,texts,services,progress)
-    merges,replacements=_propose_validated_merges(pool,screened,dropped,plan,texts,
-        settings["merge_threshold"],services,path/"model_cache",progress)
+    merges,replacements=[],[]
+    if opts["analysis"].get("reference_kind")!="lexical_only":
+        merges,replacements=_propose_validated_merges(pool,screened,dropped,plan,texts,
+            settings["merge_threshold"],services,path/"model_cache",progress)
     return {**details,"questions":[*pool,*replacements,*removed],"merges":merges,
             "screen_count":len(plan.screen_rows),"validation_count":len(plan.held_rows),
             "exploration":exploration}
