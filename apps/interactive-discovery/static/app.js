@@ -113,8 +113,13 @@ function syncClusterMethod(){
   if($('hierarchical-density-help'))$('hierarchical-density-help').hidden=method!=='density_tree_hierarchical';
 }
 function syncScoringMode(){
-  const mode=$('discovery-scoring_mode')?.value;
-  if(!mode)return;
+  const selector=$('discovery-scoring_mode');
+  if(!selector)return;
+  const lexicalOnly=$('analysis-reference_kind')?.value==='lexical_only';
+  const hybrid=Array.from(selector.options).find(option=>option.value==='hybrid');
+  if(hybrid)hybrid.disabled=lexicalOnly;
+  if(lexicalOnly&&selector.value==='hybrid')selector.value='lexical';
+  const mode=selector.value;
   for(const [key,visible] of [['scoring_top_k',mode!=='exhaustive'],['scoring_semantic_weight',mode==='hybrid']]){
     const input=$(`discovery-${key}`);
     input.parentElement.hidden=!visible;input.disabled=!visible;
@@ -1577,6 +1582,7 @@ async function init(){
   for(const section of ['display','analysis','cluster','discovery'])for(const [k,v] of Object.entries(config.defaults[section]))
     if(!['profile','tier','allow_hosted','review_questions','title_representatives'].includes(k))$(`${section}-fields`).append(field(section,k,v));
   $('discovery-scoring_mode')?.addEventListener('change',syncScoringMode);
+  $('analysis-reference_kind')?.addEventListener('change',syncScoringMode);
   syncScoringMode();
   $('display-method')?.addEventListener('change',syncDisplayMethod);
   syncDisplayMethod();

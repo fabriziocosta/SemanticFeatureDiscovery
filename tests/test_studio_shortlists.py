@@ -104,13 +104,14 @@ def test_round_checks_only_shortlist_and_exports_mask(tmp_path, modules, monkeyp
     monkeypatch.setattr(server,"cluster",lambda x,*a,**k:np.arange(len(x))//2)
     monkeypatch.setattr(studio,"_title_clusters",lambda *a,**k:None)
     studio.start(key,"advance",{"analysis":{"reference_kind":"lexical_only" if mode=="lexical" else "hybrid"},
-                                "discovery":{"scoring_mode":mode,"scoring_top_k":2}})
+                                "discovery":{"scoring_top_k":2,**({"scoring_mode":"exhaustive"} if mode=="exhaustive" else {})}})
     deadline=time.monotonic()+10
     while studio.inspect(key)["job"]["status"]=="running" and time.monotonic()<deadline:
         time.sleep(.02)
     result=studio.inspect(key)
     assert result["job"]["status"]=="complete",result["job"]
     frame=result["frames"][-1]
+    assert frame["options"]["discovery"]["scoring_mode"]==mode
     assert len(frame["bank"])==1
     assert len(calls)==(6 if mode=="exhaustive" else 2)
     assert [len(a) for a in embedding_calls]=={"lexical":[],"hybrid":[6,1],"exhaustive":[6]}[mode]

@@ -73,8 +73,9 @@ The running version is shown in the Studio header.
 
 ### Shortlist scoring
 
-In **Settings → Document scoring**, choose **Exhaustive** (the default), **Lexical
-shortlist**, or **Hybrid shortlist**. Each question is projected through the
+In **Settings → Document scoring**, choose **Hybrid shortlist** (the default), **Lexical
+shortlist**, or **Exhaustive**. A TF-IDF-only baseline uses the lexical shortlist
+instead of hybrid. Each question is projected through the
 document baseline's fitted TF-IDF and SVD. Hybrid also embeds the question with
 the baseline's embedding model, applies the same semantic SVD, and combines the
 two normalized cosine scores with the **Semantic share of ranking** (default

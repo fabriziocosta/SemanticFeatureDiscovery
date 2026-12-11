@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.1.12
+
+- Default to Hybrid shortlist scoring, or Lexical shortlist with a TF-IDF-only baseline.
+  Exhaustive remains available.
+
 ## v0.1.11
 
 - Speed up the standard Density tree on larger inputs using local k-nearest-neighbor

@@ -898,10 +898,9 @@ class Studio:
         saved=state.get("options",{})
         options={section:validated(section,body.get(section,saved.get(section)))
                  for section in ("display","analysis","cluster","discovery")}
-        if action in {"advance","baseline","features","round"} and (
-                options["discovery"]["scoring_mode"]=="hybrid" and options["discovery"]["scoring_semantic_weight"]
-                and options["analysis"]["reference_kind"]=="lexical_only"):
-            raise ValueError("Hybrid scoring requires the hybrid text baseline.")
+        if options["analysis"]["reference_kind"]=="lexical_only" and options["discovery"]["scoring_mode"]=="hybrid":
+            # Hybrid is the default only when the text baseline has model vectors.
+            options["discovery"]["scoring_mode"]="lexical"
         first_round=action=="advance" and (not state["frames"] or state["frames"][-1].get("lexical_preview"))
         pause_for_review=(options["discovery"]["review_questions"]
                           and not state["review"] and action!="round")

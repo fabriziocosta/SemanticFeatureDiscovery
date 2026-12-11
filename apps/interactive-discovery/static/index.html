@@ -264,7 +264,7 @@
         <p class="hint" id="active-model-note"></p>
         <div class="form-grid" id="discovery-fields"></div>
         <label>Title examples per cluster<input id="title_representatives" type="number" min="1" max="20" step="1" value="5"></label>
-        <p class="hint" id="scoring-help">Shortlists only send the highest-ranked documents per question to the decision model. Unchecked pairs contribute zero to the map and are marked in the document reader. Hybrid uses cached model embeddings as well as TF-IDF. For no embedding model in the main pipeline, choose the TF-IDF-only text baseline and lexical scoring.</p>
+        <p class="hint" id="scoring-help">Hybrid shortlist is the default, with up to 500 documents per question. Use Exhaustive to score every document. Unchecked pairs contribute zero to the map and are marked in the document reader. Hybrid uses cached model embeddings as well as TF-IDF. For no embedding model in the main pipeline, choose the TF-IDF-only text baseline and lexical scoring.</p>
         <label class="check"><input type="checkbox" id="review_questions"> Review questions before scoring</label>
         <p class="hint">Turn on review to pause before scoring and rebuilding the map.</p>
       </details>

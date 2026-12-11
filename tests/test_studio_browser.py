@@ -876,21 +876,26 @@ def test_completed_progress_step_without_measurement_says_time_not_recorded(stud
 def test_shortlist_settings_and_unchecked_reader(studio_browser):
     page,_,url=studio_browser
     page.goto(url)
-    page.wait_for_function("document.getElementById('discovery-scoring_mode')?.value === 'exhaustive'")
+    page.wait_for_function("document.getElementById('discovery-scoring_mode')?.value === 'hybrid'")
     result=page.evaluate("""() => {
       const mode=$('discovery-scoring_mode'), top=$('discovery-scoring_top_k'),
         weight=$('discovery-scoring_semantic_weight');
       const hidden=()=>[top.parentElement.hidden,weight.parentElement.hidden];
+      const defaultMode=mode.value, defaultTop=top.valueAsNumber;
+      mode.value='exhaustive'; mode.dispatchEvent(new Event('change'));
       const exhaustive=hidden();
       copyForm('discovery',{...config.defaults.discovery,scoring_mode:'lexical',scoring_top_k:12000});
       const lexical=hidden(), lexicalValue=readForm('discovery').scoring_top_k;
       mode.value='hybrid'; mode.dispatchEvent(new Event('change'));
       const hybrid=hidden();
+      const baseline=$('analysis-reference_kind');
+      baseline.value='lexical_only'; baseline.dispatchEvent(new Event('change'));
+      const lexicalFallback=mode.value;
       readerScores=[{text:'Does it discuss trains?',checked:false,applicability:0,product:0}];
       renderDocumentScores();
-      return {exhaustive,lexical,hybrid,lexicalValue,baseline:$('analysis-reference_kind').options.length,
+      return {defaultMode,defaultTop,lexicalFallback,exhaustive,lexical,hybrid,lexicalValue,baseline:$('analysis-reference_kind').options.length,
         note:$('doc-features').textContent,meters:$('doc-features').querySelectorAll('[role=meter]').length};
     }""")
-    assert result=={"exhaustive":[True,True],"lexical":[False,True],"hybrid":[False,False],
+    assert result=={"defaultMode":"hybrid","defaultTop":500,"lexicalFallback":"lexical","exhaustive":[True,True],"lexical":[False,True],"hybrid":[False,False],
                    "lexicalValue":12000,"baseline":2,"note":"Does it discuss trains?Not checked · outside shortlist",
                    "meters":0}

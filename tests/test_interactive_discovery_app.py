@@ -162,6 +162,8 @@ def test_saved_workflow_review_and_reclustering(tmp_path, monkeypatch, modules):
 
     def run(cmd,body):
         phase_history.clear()
+        if "discovery" in body:
+            body={**body,"discovery":{"scoring_mode":"exhaustive",**body["discovery"]}}
         state=studio.start(key,cmd,body)
         for _ in range(400):
             s=studio.inspect(state["id"])
@@ -200,7 +202,7 @@ def test_saved_workflow_review_and_reclustering(tmp_path, monkeypatch, modules):
     studio.review(key,{"action":"use","id":q.id,"use":True})
     studio.review(key,{"action":"pin","id":q.id})
     studio.review(key,{"action":"remove","id":other.id})
-    estimate=studio.estimate(key,{"question_cap":3})
+    estimate=studio.estimate(key,{"question_cap":3,"scoring_mode":"exhaustive"})
     assert estimate["cached"]>0 and estimate["new"]>0
     layout_inputs.clear()
     complete=run("round",{})
@@ -387,7 +389,8 @@ def test_saved_workflow_review_and_reclustering(tmp_path, monkeypatch, modules):
         return result
     with monkeypatch.context() as patch:
         patch.setattr(studio,"_perform",stop_after_first)
-        studio.start(key,"advance",{"round_count":3,"filters":{"mode":"supervised"},"discovery":{"question_cap":3}})
+        studio.start(key,"advance",{"round_count":3,"filters":{"mode":"supervised"},
+                                     "discovery":{"question_cap":3,"scoring_mode":"exhaustive"}})
         for _ in range(400):
             stopped=studio.inspect(key)
             if stopped["job"]["status"] not in {"running","cancelling"}:
@@ -903,7 +906,7 @@ def test_seed_question_is_used_in_first_round_without_eligible_packets(tmp_path,
     assert studio.view(key)["lexical_preview"]
     assert len(studio.view(key)["points"])==12
     assert len(studio.redraw_preview(key,{"round":0})["coordinates"])==12
-    frame=advance(analysis={"reference_kind":"lexical","alpha":.9})
+    frame=advance(analysis={"reference_kind":"lexical","alpha":.9},discovery={"scoring_mode":"exhaustive"})
     assert frame["number"]==1 and frame["bank"][0]["id"]==seed
     assert frame["options"]["analysis"]["alpha"]==.9
     original_baseline=(studio.path(key)/"reference.npz").read_bytes()
