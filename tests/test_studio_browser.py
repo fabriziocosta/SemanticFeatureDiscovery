@@ -656,6 +656,52 @@ def test_map_appearance_collapses_without_hiding_main_controls(studio_browser,wi
     assert controls[2].input_value()=="plasma"
 
 
+def test_shift_click_labels_preserves_both_map_cameras(studio_browser):
+    page,studio,url=studio_browser
+    run=studio.new("Legend fixture",[{"text":"One document."}],[])
+    page.goto(f"{url}/?workspace={run['id']}")
+    page.wait_for_function("!$('studio').hidden && $('top-summary').textContent==='1 documents'")
+    page.evaluate("""async () => {
+        $('colors').value='label';
+        $('comparison-pane').hidden=$('comparison').hidden=false;
+        const points=['A','B','B','C','B'].map((label,row)=>({
+            label,row,words:100+50*row,title:label,x:row*20,y:row%2
+        }));
+        await draw('plot',{number:1,points},false,()=>true);
+        await draw('comparison',{number:0,points},true,()=>true);
+        await Plotly.relayout($('plot'),{'xaxis.range':[5,35],'yaxis.range':[-10,20]});
+        await Plotly.relayout($('comparison'),{'xaxis.range':[15,65],'yaxis.range':[-20,30]});
+    }""")
+    snapshot="""() => ['plot','comparison'].map(id=>{
+        const p=$(id), axes=p._fullLayout;
+        return [axes.xaxis.range.slice(),axes.yaxis.range.slice(),axes.width,axes.height,
+            p.data.map(t=>[t.meta,t.x.slice(),t.y.slice(),t.marker.size.slice()])];
+    })"""
+    before=page.evaluate(snapshot)
+    legend=page.locator("#plot-selectors")
+    a,b,c=[legend.get_by_role("button",name=name,exact=True) for name in "ABC"]
+
+    def verify(groups):
+        page.wait_for_function("""groups => $('plot').data.filter(t=>t.visible).map(t=>t.meta).sort().join()===groups""",arg=groups)
+        assert page.evaluate(snapshot)==before
+        assert page.evaluate("$('comparison').data.every(t=>t.visible)")
+
+    c.click()
+    verify("A,B")
+    a.click(modifiers=["Shift"])
+    verify("A")
+    b.click(modifiers=["Shift"])
+    verify("A,B")
+    a.click(modifiers=["Shift"])
+    verify("B")
+    b.click(modifiers=["Shift"])
+    verify("")
+    page.locator("#plot-show-all-labels").click()
+    verify("A,B,C")
+    a.dblclick()
+    verify("A,B,C")
+
+
 def test_document_size_contrast_updates_both_maps_without_resetting_zoom(studio_browser):
     page, studio, url = studio_browser
     run = studio.new("Map corpus", [{"text": "One document."}], [])
@@ -727,7 +773,7 @@ def test_point_transparency_updates_both_maps_without_resetting_zoom(studio_brow
     slider = page.get_by_role("slider",name="Point transparency")
     slider.fill("94")
     page.wait_for_function(opacity_is,arg=.06)
-    assert page.locator("#dot-transparency-value").inner_text()=="94%"
+    assert page.locator("#dot-transparency-number").input_value()=="94"
     assert slider.get_attribute("aria-valuetext")=="94% transparent"
     assert page.evaluate(ranges)==before
     page.reload()
@@ -735,6 +781,48 @@ def test_point_transparency_updates_both_maps_without_resetting_zoom(studio_brow
     assert slider.input_value()=="94"
     page.evaluate(draw_maps)
     page.wait_for_function(opacity_is,arg=.06)
+
+
+@pytest.mark.parametrize("width",[390,1440])
+def test_map_sliders_have_synced_numeric_steppers(studio_browser,width):
+    page,studio,url=studio_browser
+    run=studio.new("Numeric controls",[{"text":"One document."}],[])
+    page.set_viewport_size({"width":width,"height":880})
+    page.goto(f"{url}/?workspace={run['id']}")
+    page.locator("#map-appearance summary").click()
+
+    for id,name,entry,step_in,step_up,slide in (
+        ("dot-size","dot size","125","125","130","145"),
+        ("dot-contrast","size contrast","2.8","2.8","2.9","3"),
+        ("dot-transparency","point transparency","94","94","95","96"),
+    ):
+        slider=page.locator("#"+id)
+        number=page.locator("#"+id+"-number")
+        assert number.is_visible()
+        number.fill(entry)
+        number.press("Enter")
+        assert slider.input_value()==step_in
+        page.get_by_role("button",name="Increase "+name,exact=True).click()
+        assert slider.input_value()==step_up
+        page.get_by_role("button",name="Decrease "+name,exact=True).click()
+        assert slider.input_value()==step_in
+        number.press("ArrowUp")
+        assert slider.input_value()==step_up
+        slider.fill(slide)
+        assert float(number.input_value())==float(slide)
+
+    transparency=page.locator("#dot-transparency-number")
+    transparency.fill("120")
+    transparency.press("Enter")
+    assert transparency.input_value()=="100"
+    transparency.fill("")
+    transparency.blur()
+    assert transparency.input_value()=="100"
+    page.reload()
+    page.locator("#map-appearance summary").click()
+    assert page.locator("#dot-size-number").input_value()=="145"
+    assert page.locator("#dot-contrast-number").input_value()=="3.0"
+    assert transparency.input_value()=="100"
 
 
 def test_progress_roadmap_distinguishes_finished_reused_and_awaiting_review(studio_browser):

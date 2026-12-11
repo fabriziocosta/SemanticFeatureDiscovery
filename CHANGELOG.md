@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.1.9
+
+- Select multiple legend entries with Shift-click without changing the map scale.
+- Add editable numeric values and step arrows to all three map appearance sliders.
+
 ## v0.1.8
 
 - Add live point transparency to both Semantic Studio maps without resetting zoom.
