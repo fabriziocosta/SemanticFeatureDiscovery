@@ -1,11 +1,17 @@
 # Hierarchical density tree
 
-In Studio, choose **Settings → Clustering → Density tree (hierarchical)**.
-It clusters the same analysis embedding as the exact Density tree, not the
-separate 2D display or the feature-space graph IMSTE may use during embedding.
-Both methods accept a requested cluster count and minimum cluster size. New
-runs use the hierarchical method by default. Choose **Density tree** for an
-exact comparison. Saved runs retain their selected method.
+In **Settings → Clustering**, new Studio runs default to
+**Density tree (hierarchical, local density)**. It measures density using
+the inverse distances to up to 64 nearest other documents, then uses the
+hierarchical parent search and cut described below. **Density tree
+(hierarchical)** instead includes distant contributions to density.
+Both use the analysis embedding, not the separate 2D display.
+
+Plain **Density tree** uses exact global density through 2,048 documents,
+then switches to local 64-neighbor density; its cut is not hierarchical.
+Saved maps and method choices are unchanged. Recomputing an old plain
+Density tree run above 2,048 can produce different labels because it now
+uses local density. See [all clustering methods](../apps/interactive-discovery/README.md#clustering-methods).
 
 ## Estimate global density without all pairs
 
@@ -49,16 +55,24 @@ both constraints.
 
 ## Verify accuracy and speed
 
-Run `python experiments/benchmark_density_tree.py` for repeatable separated
-3D basins or pass `--coordinates analysis.npy` with the analysis coordinates
-of a saved run. The benchmark reports end-to-end time, cluster sizes, adjusted
-Rand index against the exact method, and matching endpoints among the longest
-links. Longest links are diagnostic candidates, not necessarily the selected
-cuts when a minimum size is imposed. Check exact-vs-hierarchical comparisons
-on overlapping groups and real embeddings, not just separated test basins.
-Use `--exact-limit` to cap quadratic reference runs.
+Run `python experiments/benchmark_density_tree.py` for separated basins,
+add `--profile unequal` for overlapping, unequal-density basins, or pass
+`--coordinates analysis.npy` to reuse saved analysis coordinates. The
+benchmark distinguishes the exact global reference, the standard production
+method, and both hierarchical methods. `--exact-limit` skips the quadratic
+reference above the given row count; it does not change any production method.
 
-### Initial measurements
+It reports tree build time, total time, cluster sizes, adjusted Rand index,
+the weakest best-matched cluster overlap (Jaccard), and shared longest links.
+Longest links are diagnostic candidates, not necessarily the selected cuts.
+Compare the two hierarchical modes directly to isolate the change in density,
+since they use the same parent search and cut.
+
+### Initial measurements for global hierarchical density
+
+The table predates the local-hierarchical method. Its exact arm used the original
+all-pairs kernel, as in [the pre-merge source](https://github.com/fabriziocosta/SemanticFeatureDiscovery/tree/21b519d63c07004b6a8a0a9c5ac1f1b85f708933).
+The table does not describe the new default.
 
 Single cloud CPU, five requested clusters. Synthetic minimum size 100; Aesop
 minimum size 10. Aesop used the 313 bundled fables, TF-IDF reduced to 50

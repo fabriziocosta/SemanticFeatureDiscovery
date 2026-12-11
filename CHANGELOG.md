@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.1.14
+
+- Update the standalone density guide and benchmark to distinguish the exact
+  reference, standard production method, and both hierarchical modes.
+
 ## v0.1.13
 
 - Default new runs to hierarchical density trees with local 64-neighbor density.
