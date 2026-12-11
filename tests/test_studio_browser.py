@@ -899,3 +899,19 @@ def test_shortlist_settings_and_unchecked_reader(studio_browser):
     assert result=={"defaultMode":"hybrid","defaultTop":500,"lexicalFallback":"lexical","exhaustive":[True,True],"lexical":[False,True],"hybrid":[False,False],
                    "lexicalValue":12000,"baseline":2,"note":"Does it discuss trains?Not checked · outside shortlist",
                    "meters":0}
+
+
+def test_new_runs_default_to_local_hierarchical_density(studio_browser):
+    page,_,url=studio_browser
+    page.goto(url)
+    page.wait_for_function("document.getElementById('cluster-algorithm')?.value === 'density_tree_hierarchical_local'")
+    result=page.evaluate("""() => {
+      const method=$('cluster-algorithm');
+      const initial={name:method.selectedOptions[0].textContent,help:$('local-hierarchical-density-help').hidden,
+                     count:$('cluster-n_clusters').disabled};
+      copyForm('cluster',{...config.defaults.cluster,algorithm:'density_tree_hierarchical'});
+      return {initial,after:method.value,legacyHelp:$('hierarchical-density-help').hidden,
+              localHelp:$('local-hierarchical-density-help').hidden};
+    }""")
+    assert result=={"initial":{"name":"Density tree (hierarchical, local density)","help":False,"count":False},
+                   "after":"density_tree_hierarchical","legacyHelp":False,"localHelp":True}

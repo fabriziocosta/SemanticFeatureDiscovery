@@ -659,8 +659,8 @@ def test_cluster_parameters_ignore_inactive_settings_and_read_old_runs(modules):
 
 def test_hierarchical_density_tree_default_preserves_legacy_and_explicit_methods(tmp_path, modules):
     _, engine, server, _ = modules
-    assert engine.DEFAULTS["cluster"]["algorithm"] == "density_tree_hierarchical"
-    assert engine.validated("cluster")["algorithm"] == "density_tree_hierarchical"
+    assert engine.DEFAULTS["cluster"]["algorithm"] == "density_tree_hierarchical_local"
+    assert engine.validated("cluster")["algorithm"] == "density_tree_hierarchical_local"
     studio = server.Studio(tmp_path/"settings")
     dataset = tmp_path/"corpus.zip"
     dataset.write_bytes(docs_zip())
@@ -668,7 +668,8 @@ def test_hierarchical_density_tree_default_preserves_legacy_and_explicit_methods
     key = state["id"]
     assert "options" not in studio.state(key)
     for legacy, expected in [({"min_samples":4}, "hdbscan"), ({"algorithm":"mst"}, "mst"),
-                             ({"algorithm":"density_tree"}, "density_tree")]:
+                             ({"algorithm":"density_tree"}, "density_tree"),
+                             ({"algorithm":"density_tree_hierarchical"}, "density_tree_hierarchical")]:
         state["frames"] = [{"file":"frame-"+("a"*32)+".npz", "options":{"cluster":legacy}}]
         server.write_json(studio.path(key)/"state.json",state)
         saved = studio.state(key)
@@ -1111,11 +1112,12 @@ def test_umap_display_projects_without_using_imste_or_clusters(modules, monkeypa
         engine.validated("analysis",{"method":"umap"})
 
 
-def test_hierarchical_density_retains_cross_basin_edges(modules):
+@pytest.mark.parametrize("local",[False,True])
+def test_hierarchical_density_retains_cross_basin_edges(modules,local):
     _, engine, _, _ = modules
     rng = np.random.default_rng(43)
     x = np.vstack([rng.normal(loc=(i * 40, 0, 0), size=(100, 3)) for i in range(3)])
-    parent, distances = engine.hierarchical_density_tree(x, neighbors=8)
+    parent, distances = engine.hierarchical_density_tree(x, neighbors=8, density_neighbors=64 if local else None)
     rows = np.flatnonzero(parent >= 0)
     assert len(rows) == len(x) - 1
     np.testing.assert_allclose(distances[rows], np.linalg.norm(x[rows] - x[parent[rows]], axis=1))
@@ -1127,8 +1129,8 @@ def test_hierarchical_density_retains_cross_basin_edges(modules):
         else:
             pytest.fail("Cycle in density tree")
     assert np.sort(distances)[-2] > 30  # Impossible with only local 8-NN links.
-    labels = engine.cluster(x, {"algorithm": "density_tree_hierarchical",
-                                 "n_clusters": 3, "mst_min_size": 50})
+    algorithm = "density_tree_hierarchical_local" if local else "density_tree_hierarchical"
+    labels = engine.cluster(x, {"algorithm": algorithm, "n_clusters": 3, "mst_min_size": 50})
     np.testing.assert_array_equal(labels, np.repeat(np.arange(3), 100))
     assert engine.cluster_parameters({"algorithm": "density_tree_hierarchical"})["algorithm"] == "density_tree_hierarchical"
 
@@ -1154,3 +1156,26 @@ def test_coarse_cut_reopens_edges_and_checks_minimum_size(modules):
                                      progress=lambda text, *_: calls.append(text))
     assert len(calls) >= 2
     np.testing.assert_array_equal(labels, np.repeat(np.arange(3), 4))
+
+
+def test_local_hierarchical_density_matches_exact_local_reference(modules, monkeypatch):
+    _,engine,_,_=modules
+    import hierarchical_density as tree
+    from scipy.spatial.distance import cdist
+    x=np.random.default_rng(12).normal(size=(150,3))
+    d=cdist(x,x)
+    np.fill_diagonal(d,np.inf)
+    density=np.reciprocal(np.sort(d,axis=1)[:,:12]).sum(axis=1)
+    order=np.lexsort((np.arange(len(x)),-density))
+    expected=np.full(len(x),-1)
+    for j,row in enumerate(order[1:],1):
+        prefix=order[:j]
+        expected[row]=prefix[np.argmin(d[row,prefix])]
+    monkeypatch.setattr(tree,"_density",lambda *_:pytest.fail("Local mode must bypass global density"))
+    parent,weights=engine.hierarchical_density_tree(x,density_neighbors=12,parent_eps=0)
+    np.testing.assert_array_equal(parent,expected)
+    nonroot=parent>=0
+    np.testing.assert_allclose(weights[nonroot],d[np.flatnonzero(nonroot),parent[nonroot]])
+    assert weights[~nonroot].tolist()==[0]
+    tied,_=engine.hierarchical_density_tree(np.zeros((80,3)),density_neighbors=64)
+    assert tied[0]==-1 and (tied[1:]>=0).all() and (tied[1:]<np.arange(1,80)).all()

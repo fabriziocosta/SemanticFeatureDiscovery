@@ -5,6 +5,8 @@ from scipy.sparse.csgraph import connected_components
 from scipy.spatial.distance import cdist
 from scipy.spatial import cKDTree
 
+from hierarchical_density import local_knn_density
+
 
 class InfeasibleTreeCut(ValueError):
     """The requested count and minimum size cannot both be met."""
@@ -94,22 +96,9 @@ def density_tree(x, *, progress=None, neighbors=64, exact_threshold=2048):
         raise ValueError("neighbors must be positive.")
     if n <= exact_threshold or n == 1:
         return _exact_density_tree(x, progress=progress)
-    k = min(neighbors, n - 1)
     span = float(np.ptp(x, axis=0).max())
     floor = max(span * 1e-12, np.finfo(float).tiny) if span else np.finfo(float).eps
-    index = cKDTree(x)
-    density = np.empty(n, dtype=float)
-    block = max(1, min(8192, (1 << 20) // (k + 1)))
-    for start in range(0, n, block):
-        if progress:
-            progress(f"Measuring local density for {n:,} documents", start, n)
-        stop = min(n, start + block)
-        distances, indices = index.query(x[start:stop], k=k + 1)
-        # Remove self explicitly; ties can place self anywhere or omit it.
-        distances[indices == np.arange(start, stop)[:, None]] = np.inf
-        distances = np.partition(distances, k - 1, axis=1)[:, :k]
-        density[start:stop] = (1.0 / np.maximum(distances, floor)).sum(axis=1)
-    del index
+    density = local_knn_density(cKDTree(x), floor, neighbors, progress)
     order = np.lexsort((np.arange(n), -density))
     parent = np.full(n, -1, dtype=int)
     weight = np.full(n, np.inf)

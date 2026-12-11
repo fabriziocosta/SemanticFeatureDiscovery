@@ -55,7 +55,9 @@ def decision_signature(options):
 MODEL_WORKERS = {"ollama": {"fast": 4, "accurate": 1},
                  "openai": {"fast": 6, "accurate": 6},
                  "openrouter": {"fast": 6, "accurate": 6}}
-TREE_METHODS = {"mst", "density_tree", "density_tree_hierarchical"}
+HIERARCHICAL_TREE_METHODS = {"density_tree_hierarchical", "density_tree_hierarchical_local"}
+TREE_METHODS = {"mst", "density_tree", *HIERARCHICAL_TREE_METHODS}
+LOCAL_DENSITY_NEIGHBORS = 64
 
 VIEW = {"n_msts":3, "gravity_strength":0., "mean_shift_iterations":0, "n_epochs":60}
 DEFAULTS = {
@@ -65,7 +67,7 @@ DEFAULTS = {
     "display":{"method":"imste",**VIEW,"n_msts":5,"num_tries":20,"tuning_scope":"all",
                "umap_neighbors":15,"umap_min_dist":.1,"umap_metric":"euclidean"},
     "analysis":{**VIEW,"n_components":3,"mst_neighbors":15,"reference_components":50,"reference_kind":"hybrid","alpha":.5},
-    "cluster":{"algorithm":"density_tree_hierarchical","n_clusters":5,"n_clusters_increment":0,"mst_min_size":1,"min_cluster_size":5,"min_samples":3,"cluster_selection_method":"eom"},
+    "cluster":{"algorithm":"density_tree_hierarchical_local","n_clusters":5,"n_clusters_increment":0,"mst_min_size":1,"min_cluster_size":5,"min_samples":3,"cluster_selection_method":"eom"},
     "discovery":{"profile":"ollama","tier":"fast","workers":4,"review_questions":False,"question_cap":100,"packets":3,
                  "questions_per_packet":3,"scoring_mode":"hybrid","scoring_top_k":500,
                  "scoring_semantic_weight":.5,"merge_threshold":.92,"allow_hosted":False,"title_representatives":5},
@@ -298,8 +300,9 @@ def cluster(x, opts, *, progress=None):
             return np.zeros(len(x), dtype=int)
         if count == len(x):
             return np.arange(len(x), dtype=int)
-        if algorithm == "density_tree_hierarchical":
-            tree = hierarchical_density_tree(x, progress=progress)
+        if algorithm in HIERARCHICAL_TREE_METHODS:
+            local_k = LOCAL_DENSITY_NEIGHBORS if algorithm == "density_tree_hierarchical_local" else None
+            tree = hierarchical_density_tree(x, density_neighbors=local_k, progress=progress)
             return cut_tree_coarse(*tree, count, minimum, progress=progress)
         if algorithm == "density_tree":
             tree = density_tree(x, progress=progress)

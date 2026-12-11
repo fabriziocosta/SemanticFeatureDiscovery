@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.1.13
+
+- Default new runs to hierarchical density trees with local 64-neighbor density.
+  Preserve saved clustering choices and keep the original global and standard methods.
+
 ## v0.1.12
 
 - Default to Hybrid shortlist scoring, or Lexical shortlist with a TF-IDF-only baseline.

@@ -57,7 +57,7 @@ function notify(text,error=false,{setupProgress=false}={}){
 function action(id,fn){$(id).addEventListener('click',()=>Promise.resolve().then(fn).catch(e=>notify(e.message,true)));}
 function field(section,k,value){
   const node=el('label',labels[k]??k);
-  const choices={reference_kind:[['hybrid','TF-IDF + model embeddings'],['lexical_only','TF-IDF only']],scoring_mode:[['exhaustive','Exhaustive'],['lexical','Lexical shortlist'],['hybrid','Hybrid shortlist']],tuning_scope:[['all','Tune all layout parameters'],['internal','Keep manual settings fixed']],method:[['imste','IMSTE'],['umap','UMAP']],umap_metric:[['euclidean','Euclidean'],['cosine','Cosine'],['manhattan','Manhattan']],cluster_selection_method:[['eom','eom'],['leaf','leaf']],algorithm:[['hdbscan','HDBSCAN'],['mst','MST cut'],['density_tree','Density tree'],['density_tree_hierarchical','Density tree (hierarchical)']]};
+  const choices={reference_kind:[['hybrid','TF-IDF + model embeddings'],['lexical_only','TF-IDF only']],scoring_mode:[['exhaustive','Exhaustive'],['lexical','Lexical shortlist'],['hybrid','Hybrid shortlist']],tuning_scope:[['all','Tune all layout parameters'],['internal','Keep manual settings fixed']],method:[['imste','IMSTE'],['umap','UMAP']],umap_metric:[['euclidean','Euclidean'],['cosine','Cosine'],['manhattan','Manhattan']],cluster_selection_method:[['eom','eom'],['leaf','leaf']],algorithm:[['hdbscan','HDBSCAN'],['mst','MST cut'],['density_tree','Density tree'],['density_tree_hierarchical','Density tree (hierarchical)'],['density_tree_hierarchical_local','Density tree (hierarchical, local density)']]};
   const input=choices[k]?el('select'):el('input');
   input.id=`${section}-${k}`;
   if(k==='reference_components')input.setAttribute('aria-describedby','reference-components-help');
@@ -111,6 +111,7 @@ function syncClusterMethod(){
   $('mst-help').hidden=method!=='mst';
   $('density-tree-help').hidden=method!=='density_tree';
   if($('hierarchical-density-help'))$('hierarchical-density-help').hidden=method!=='density_tree_hierarchical';
+  if($('local-hierarchical-density-help'))$('local-hierarchical-density-help').hidden=method!=='density_tree_hierarchical_local';
 }
 function syncScoringMode(){
   const selector=$('discovery-scoring_mode');

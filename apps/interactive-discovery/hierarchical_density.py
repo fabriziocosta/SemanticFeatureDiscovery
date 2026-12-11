@@ -44,6 +44,27 @@ def _density(index, floor, opening):
     return result
 
 
+def local_knn_density(index, floor, neighbors=64, progress=None):
+    """Sum inverse distances to the nearest other points in bounded batches."""
+    x = index.data
+    n = len(x)
+    density = np.zeros(n, dtype=float)
+    k = min(neighbors, n - 1)
+    if not k:
+        return density
+    block = max(1, min(8192, (1 << 20) // (k + 1)))
+    for start in range(0, n, block):
+        if progress:
+            progress(f"Measuring local density for {n:,} documents", start, n)
+        stop = min(n, start + block)
+        distances, indices = index.query(x[start:stop], k=k + 1)
+        # Remove self explicitly: ties can move self or omit it entirely.
+        distances[indices == np.arange(start, stop)[:, None]] = np.inf
+        nearest = np.partition(distances, k - 1, axis=1)[:, :k]
+        density[start:stop] = np.reciprocal(np.maximum(nearest, floor)).sum(axis=1)
+    return density
+
+
 def _local_parents(index, rank, neighbors, parent, weight):
     """Resolve points with an eligible parent in their exact local neighborhood."""
     x = index.data
@@ -94,17 +115,20 @@ def _prefix_parents(x, order, unresolved, parent, weight, eps):
     visit(0, len(order), unresolved)
 
 
-def hierarchical_density_tree(x, *, opening=.25, neighbors=32, parent_eps=.05, progress=None):
+def hierarchical_density_tree(x, *, opening=.25, neighbors=32, parent_eps=.05,
+                              density_neighbors=None, progress=None):
     """Return a single parent tree in the analysis embedding, without all pairs.
 
-    Density uses exact nearby contributions and grouped distant contributions.
+    Density uses exact nearby contributions and grouped distant contributions
+    unless density_neighbors is set, in which case only those neighbors count.
     Parent distances are measured between points; epsilon only controls search.
     Density ties are ranked by row index, guaranteeing exactly one root.
     """
     x = np.asarray(x, dtype=float, order="C")
     if x.ndim != 2 or not len(x) or not x.shape[1] or not np.isfinite(x).all():
         raise ValueError("A density tree needs finite coordinates.")
-    if not 0 <= opening < 1 or neighbors < 1 or parent_eps < 0:
+    if (not 0 <= opening < 1 or neighbors < 1 or parent_eps < 0
+            or (density_neighbors is not None and (type(density_neighbors) is not int or density_neighbors<1))):
         raise ValueError("Invalid hierarchical density-tree search settings.")
     n = len(x)
     parent = np.full(n, -1, dtype=np.int64)
@@ -116,7 +140,8 @@ def hierarchical_density_tree(x, *, opening=.25, neighbors=32, parent_eps=.05, p
     span = float(np.ptp(x, axis=0).max())
     floor = max(span * 1e-12, np.finfo(float).tiny) if span else np.finfo(float).eps
     index = cKDTree(x, leafsize=32)
-    density = _density(index, floor, opening)
+    density = (_density(index, floor, opening) if density_neighbors is None else
+               local_knn_density(index, floor, density_neighbors, progress))
     order = np.lexsort((np.arange(n), -density))
     rank = np.empty(n, dtype=np.int64)
     rank[order] = np.arange(n)
